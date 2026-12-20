@@ -367,21 +367,6 @@ function RestaurantManagementService:Init()
 
         if action == "PurchaseIngredient" then
             return false, "Ingredients are unlimited during the prototype"
-
-            local success, result = purchaseIngredient(
-                profile,
-                data.IngredientId,
-                data.Quantity
-            )
-
-            if not success then
-                return false, result
-            end
-
-            return true, {
-                Purchase = result,
-                Restaurants = getRestaurantData(player),
-            }
         end
 
         return false, "Unknown action"
