@@ -30,6 +30,8 @@ local RestaurantProfileTemplate = {
     Employees = {},
 
     SalesHistory = {},
+    SalesHistory = {},
+    Transactions = {},
 
     Settings = {
         OpeningHour = 8,

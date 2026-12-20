@@ -3,7 +3,7 @@ local PlayerProfileTemplate = {
     DataVersion = 1,
 
     Economy = {
-        Cash = 1000,
+        Cash = 2000,
     },
 
     Land = {
