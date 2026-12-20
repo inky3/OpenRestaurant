@@ -90,7 +90,9 @@ local function createPlot(plotId)
 
         plot:SetAttribute("OwnerUserId", player.UserId)
 
-        label.Text = player.Name .. "'s Restaurant"
+        -- The physical restaurant sign is the only owner branding.
+        -- Hide the plot locator completely after a successful claim.
+        sign.Enabled = false
         prompt.Enabled = false
         RestaurantService:CreateRestaurant(player, plot)
 
@@ -125,8 +127,8 @@ function PlotService:Init()
 
                 if plot then
                     plot:SetAttribute("OwnerUserId", 0)
-                    plot.PlotSign.TextLabel.Text =
-                        "Plot " .. plotId
+                    plot.PlotSign.TextLabel.Text = "Plot " .. plotId
+                    plot.PlotSign.Enabled = true
 
                     plot.ClaimPrompt.Enabled = true
                 end
