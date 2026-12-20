@@ -8,6 +8,10 @@ local RestaurantProfileService = require(
     Services:WaitForChild("RestaurantProfileService")
 )
 
+local PlayerProfileService = require(
+    Services:WaitForChild("PlayerProfileService")
+)
+
 local RestaurantService = require(
     Services:WaitForChild("RestaurantService")
 )
@@ -26,6 +30,8 @@ local MAX_INVENTORY_PER_INGREDIENT = 500
 local function getRestaurantData(player)
     local profiles = RestaurantProfileService:GetOwnedRestaurants(player)
     local result = {}
+    local playerProfile = PlayerProfileService:GetProfile(player)
+    local playerCash = playerProfile and playerProfile.Economy.Cash or 0
 
     for _, profile in ipairs(profiles) do
         table.insert(result, {
@@ -38,10 +44,12 @@ local function getRestaurantData(player)
             TotalOrders = profile.Business.TotalOrders,
             TotalCustomers = profile.Business.TotalCustomers,
             IsOpen = profile.Business.IsOpen,
+            PlayerCash = playerCash,
 
             Menu = profile.Menu.Items,
             Inventory = profile.Inventory.Ingredients,
             SalesHistory = profile.SalesHistory,
+            Transactions = profile.Transactions or {},
 
             Settings = profile.Settings,
             Ratings = profile.Ratings,
@@ -191,6 +199,52 @@ function RestaurantManagementService:Init()
             if model then
                 model:SetAttribute("IsOpen", data.IsOpen)
             end
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "Collect" then
+            local amount = data.Amount
+
+            if type(amount) ~= "number"
+                or amount ~= amount
+                or amount == math.huge
+                or amount == -math.huge
+                or amount ~= math.floor(amount)
+                or amount < 1 then
+                return false, "Enter a valid whole-number amount"
+            end
+
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not playerProfile then
+                return false, "Player profile is unavailable"
+            end
+
+            if amount > profile.Business.Balance then
+                return false, "Not enough restaurant funds"
+            end
+
+            -- Server-authoritative, one-way transfer: restaurant to player.
+            profile.Business.Balance -= amount
+            playerProfile.Economy.Cash += amount
+
+            profile.Transactions = profile.Transactions or {}
+            table.insert(profile.Transactions, {
+                Type = "Collection",
+                Amount = amount,
+                Timestamp = os.time(),
+                PlayerUserId = player.UserId,
+            })
+
+            print(
+                "[RestaurantFinance] Collected:",
+                amount,
+                "Restaurant:",
+                profile.Identity.Name,
+                "Player:",
+                player.Name
+            )
 
             return true, getRestaurantData(player)
         end
