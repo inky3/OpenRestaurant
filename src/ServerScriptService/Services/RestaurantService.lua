@@ -22,6 +22,32 @@ local function createPart(model, name, size, position, color, material)
     return part
 end
 
+local function createCylinder(model, name, size, position, color, material)
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Shape = Enum.PartType.Cylinder
+    part.Size = size
+    part.Position = position
+    part.Anchored = true
+    part.Color = color
+    part.Material = material or Enum.Material.Wood
+    part.Parent = model
+    return part
+end
+
+local function createSphere(model, name, size, position, color, material)
+    local part = Instance.new("Part")
+    part.Name = name
+    part.Shape = Enum.PartType.Ball
+    part.Size = size
+    part.Position = position
+    part.Anchored = true
+    part.Color = color
+    part.Material = material or Enum.Material.SmoothPlastic
+    part.Parent = model
+    return part
+end
+
 function RestaurantService:CreateRestaurant(player, plot)
     if not plot or plot:GetAttribute("OwnerUserId") ~= player.UserId then
         return
@@ -121,6 +147,33 @@ function RestaurantService:CreateRestaurant(player, plot)
     part("RoofRightTrim", Vector3.new(1, 1.5, depth),
         Vector3.new(width / 2 + 1, 13.25, 0), darkWood, Enum.Material.Wood)
 
+    -- Architectural finish: warm timber skirting, wall rails and ceiling beams.
+    part("BackWallSkirting", Vector3.new(width - 2, 0.55, 0.35),
+        Vector3.new(0, 2.0, depth / 2 - 0.65), darkWood, Enum.Material.Wood)
+    part("LeftWallSkirting", Vector3.new(0.35, 0.55, depth - 2),
+        Vector3.new(-width / 2 + 0.65, 2.0, 0), darkWood, Enum.Material.Wood)
+    part("RightWallSkirting", Vector3.new(0.35, 0.55, depth - 2),
+        Vector3.new(width / 2 - 0.65, 2.0, 0), darkWood, Enum.Material.Wood)
+
+    for index, x in ipairs({-15, -5, 5, 15}) do
+        part("CeilingBeam_" .. index, Vector3.new(0.45, 0.55, depth),
+            Vector3.new(x, 13.1, 0), darkWood, Enum.Material.Wood)
+    end
+
+    -- Front glazing and timber mullions create a storefront rather than blank wall slabs.
+    for sideIndex, x in ipairs({-15.5, 15.5}) do
+        part("StorefrontGlass_" .. sideIndex, Vector3.new(8.5, 5.2, 0.18),
+            Vector3.new(x, 5.5, -depth / 2 - 0.12), glass, Enum.Material.Glass)
+        for _, frameX in ipairs({x - 4.4, x, x + 4.4}) do
+            part("WindowFrameVertical", Vector3.new(0.22, 5.6, 0.3),
+                Vector3.new(frameX, 5.5, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+        end
+        part("WindowFrameTop", Vector3.new(8.9, 0.25, 0.3),
+            Vector3.new(x, 8.3, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+        part("WindowFrameBottom", Vector3.new(8.9, 0.25, 0.3),
+            Vector3.new(x, 2.7, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+    end
+
     -- Interior partition with a wide service opening between kitchen and dining.
     part("KitchenPartitionLeft", Vector3.new(1, 8, 9),
         Vector3.new(-2, 5.5, 7), wallColor)
@@ -159,25 +212,36 @@ function RestaurantService:CreateRestaurant(player, plot)
     part("Dishwasher", Vector3.new(3, 3, 2.5),
         Vector3.new(-8, 3.3, 1), Color3.fromRGB(130, 140, 143), Enum.Material.Metal)
 
-    -- Dining tables with simple four-seat arrangements.
+    -- Dining tables with shaped pedestal bases and individual chair details.
     local function makeTable(index, x, z)
-        part("DiningTable_" .. index, Vector3.new(5, 0.6, 4),
-            Vector3.new(x, 3.1, z), wood, Enum.Material.Wood)
-        part("DiningTableLeg_" .. index, Vector3.new(0.8, 2.5, 0.8),
-            Vector3.new(x, 1.8, z), darkWood, Enum.Material.Wood)
+        part("DiningTable_" .. index, Vector3.new(5.4, 0.35, 4.2),
+            Vector3.new(x, 3.15, z), wood, Enum.Material.Wood)
+        part("DiningTableInlay_" .. index, Vector3.new(4.9, 0.08, 3.7),
+            Vector3.new(x, 3.36, z), Color3.fromRGB(177, 129, 83), Enum.Material.Wood)
+        createCylinder(model, "PedestalBase_" .. index, Vector3.new(2.2, 0.35, 2.2),
+            center + Vector3.new(x, 1.75, z), darkWood)
+        createCylinder(model, "PedestalColumn_" .. index, Vector3.new(0.65, 2.2, 0.65),
+            center + Vector3.new(x, 2.45, z), darkWood)
 
         for seatIndex, offset in ipairs({
-            Vector3.new(-3.3, 2.3, 0),
-            Vector3.new(3.3, 2.3, 0),
-            Vector3.new(0, 2.3, -2.8),
-            Vector3.new(0, 2.3, 2.8),
+            Vector3.new(-3.45, 0, 0),
+            Vector3.new(3.45, 0, 0),
+            Vector3.new(0, 0, -2.9),
+            Vector3.new(0, 0, 2.9),
         }) do
-            part("DiningChair_" .. index .. "_" .. seatIndex,
-                Vector3.new(1.5, 1.5, 1.5),
-                Vector3.new(x, 0, z) + offset,
-                Color3.fromRGB(105, 73, 48),
-                Enum.Material.Wood
-            )
+            local seatPos = center + Vector3.new(x, 0, z) + offset
+            createCylinder(model, "ChairSeat_" .. index .. "_" .. seatIndex,
+                Vector3.new(1.8, 0.45, 1.8),
+                seatPos + Vector3.new(0, 2.25, 0),
+                Color3.fromRGB(112, 76, 48))
+            createCylinder(model, "ChairStem_" .. index .. "_" .. seatIndex,
+                Vector3.new(0.25, 1.7, 0.25),
+                seatPos + Vector3.new(0, 1.35, 0),
+                darkWood)
+            part("ChairBack_" .. index .. "_" .. seatIndex,
+                Vector3.new(1.7, 1.5, 0.25),
+                seatPos + Vector3.new(0, 3.0, 0.72),
+                Color3.fromRGB(92, 61, 40), Enum.Material.Wood)
         end
     end
 
@@ -193,8 +257,18 @@ function RestaurantService:CreateRestaurant(player, plot)
         Vector3.new(18, 5.65, -7), wood, Enum.Material.Wood)
 
     for index, z in ipairs({-12, -8, -4, 0}) do
-        part("BarStool_" .. index, Vector3.new(1.8, 2, 1.8),
-            Vector3.new(14.5, 2.3, z), Color3.fromRGB(115, 78, 49), Enum.Material.Wood)
+        createCylinder(model, "BarStoolSeat_" .. index,
+            Vector3.new(1.8, 0.4, 1.8),
+            center + Vector3.new(14.5, 2.65, z),
+            Color3.fromRGB(117, 78, 48))
+        createCylinder(model, "BarStoolStem_" .. index,
+            Vector3.new(0.3, 2, 0.3),
+            center + Vector3.new(14.5, 1.5, z),
+            metal, Enum.Material.Metal)
+        createCylinder(model, "BarStoolFoot_" .. index,
+            Vector3.new(1.3, 0.2, 1.3),
+            center + Vector3.new(14.5, 0.55, z),
+            metal, Enum.Material.Metal)
     end
 
     -- Warm ceiling lights mounted below the fixed roof.
