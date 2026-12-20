@@ -1,0 +1,15 @@
+
+# macOS
+.DS_Store
+
+# Roblox local place files
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+
+# Dependencies
+node_modules/
+
+# Temporary files
+*.log
