@@ -23,11 +23,12 @@ local function createPart(model, name, size, position, color, material)
 end
 
 local function createCylinder(model, name, size, position, color, material)
+    -- Public size is (diameter, height, diameter); Roblox cylinders use X as their axis.
     local part = Instance.new("Part")
     part.Name = name
     part.Shape = Enum.PartType.Cylinder
-    part.Size = size
-    part.Position = position
+    part.Size = Vector3.new(size.Y, size.X, size.Z)
+    part.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
     part.Anchored = true
     part.Color = color
     part.Material = material or Enum.Material.Wood
@@ -219,9 +220,9 @@ function RestaurantService:CreateRestaurant(player, plot)
         part("DiningTableInlay_" .. index, Vector3.new(4.9, 0.08, 3.7),
             Vector3.new(x, 3.36, z), Color3.fromRGB(177, 129, 83), Enum.Material.Wood)
         createCylinder(model, "PedestalBase_" .. index, Vector3.new(2.2, 0.35, 2.2),
-            center + Vector3.new(x, 1.75, z), darkWood)
+            center + Vector3.new(x, 2.12, z), darkWood)
         createCylinder(model, "PedestalColumn_" .. index, Vector3.new(0.65, 2.2, 0.65),
-            center + Vector3.new(x, 2.45, z), darkWood)
+            center + Vector3.new(x, 2.65, z), darkWood)
 
         for seatIndex, offset in ipairs({
             Vector3.new(-3.45, 0, 0),
@@ -232,15 +233,15 @@ function RestaurantService:CreateRestaurant(player, plot)
             local seatPos = center + Vector3.new(x, 0, z) + offset
             createCylinder(model, "ChairSeat_" .. index .. "_" .. seatIndex,
                 Vector3.new(1.8, 0.45, 1.8),
-                seatPos + Vector3.new(0, 2.25, 0),
+                seatPos + Vector3.new(0, 2.55, 0),
                 Color3.fromRGB(112, 76, 48))
             createCylinder(model, "ChairStem_" .. index .. "_" .. seatIndex,
                 Vector3.new(0.25, 1.7, 0.25),
-                seatPos + Vector3.new(0, 1.35, 0),
+                seatPos + Vector3.new(0, 2.0, 0),
                 darkWood)
             part("ChairBack_" .. index .. "_" .. seatIndex,
                 Vector3.new(1.7, 1.5, 0.25),
-                seatPos + Vector3.new(0, 3.0, 0.72),
+                seatPos + Vector3.new(0, 3.05, 0.72),
                 Color3.fromRGB(92, 61, 40), Enum.Material.Wood)
         end
     end
@@ -259,15 +260,15 @@ function RestaurantService:CreateRestaurant(player, plot)
     for index, z in ipairs({-12, -8, -4, 0}) do
         createCylinder(model, "BarStoolSeat_" .. index,
             Vector3.new(1.8, 0.4, 1.8),
-            center + Vector3.new(14.5, 2.65, z),
+            center + Vector3.new(14.5, 3.1, z),
             Color3.fromRGB(117, 78, 48))
         createCylinder(model, "BarStoolStem_" .. index,
             Vector3.new(0.3, 2, 0.3),
-            center + Vector3.new(14.5, 1.5, z),
+            center + Vector3.new(14.5, 2.1, z),
             metal, Enum.Material.Metal)
         createCylinder(model, "BarStoolFoot_" .. index,
             Vector3.new(1.3, 0.2, 1.3),
-            center + Vector3.new(14.5, 0.55, z),
+            center + Vector3.new(14.5, 2.05, z),
             metal, Enum.Material.Metal)
     end
 
