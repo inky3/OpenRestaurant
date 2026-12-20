@@ -277,6 +277,8 @@ local function actionButton(text, color, callback)
     return button
 end
 
+local render
+
 local function refreshAndRender()
     refreshData()
     render()
@@ -502,6 +504,88 @@ local function renderInventory()
     end
 end
 
+local function renderCollect()
+    local restaurant = selectedRestaurant
+
+    card("RESTAURANT BALANCE", "฿" .. restaurant.Balance)
+    card("PERSONAL WALLET", "฿" .. (restaurant.PlayerCash or 0))
+
+    sectionLabel("COLLECT EARNINGS")
+    message("Transfer money earned by this restaurant into your personal wallet. Deposits are not available.")
+
+    local amountInput = textInput("", "Enter whole amount")
+
+    actionButton("COLLECT EARNINGS", COLORS.Green, function()
+        if busy then
+            return
+        end
+
+        local amount = tonumber(amountInput.Text)
+
+        if not amount
+            or amount ~= amount
+            or amount == math.huge
+            or amount == -math.huge
+            or amount ~= math.floor(amount)
+            or amount < 1 then
+            message("Enter a valid positive whole-number amount.")
+            return
+        end
+
+        if amount > restaurant.Balance then
+            message("Not enough restaurant funds.")
+            return
+        end
+
+        busy = true
+
+        local success, result = invoke("Collect", {
+            RestaurantId = restaurant.RestaurantId,
+            Amount = amount,
+        })
+
+        busy = false
+
+        if not success then
+            warn("[Collect] Failed:", result)
+            message("Collection failed: " .. tostring(result))
+            return
+        end
+
+        refreshData()
+        render()
+
+        print("[Collect] Successfully collected ฿" .. amount)
+    end)
+
+    sectionLabel("COLLECTION HISTORY")
+
+    local transactions = restaurant.Transactions or {}
+    local found = false
+
+    for index = #transactions, 1, -1 do
+        local transaction = transactions[index]
+
+        if transaction.Type == "Collection" then
+            found = true
+
+            local dateText = os.date(
+                "%d %b %Y, %H:%M",
+                transaction.Timestamp
+            )
+
+            card(
+                "COLLECTED • " .. dateText,
+                "฿" .. transaction.Amount
+            )
+        end
+    end
+
+    if not found then
+        message("No collections yet.")
+    end
+end
+
 local function renderPlaceholder(tab)
     if tab == "Menu" then
         message("No menu items yet. Recipe creation will be part of the cooking system.")
@@ -510,7 +594,7 @@ local function renderPlaceholder(tab)
     end
 end
 
-function render()
+render = function()
     clearBody()
     heading.Text = selectedTab
 
@@ -527,6 +611,8 @@ function render()
         renderShop()
     elseif selectedTab == "Inventory" then
         renderInventory()
+    elseif selectedTab == "Collect" then
+        renderCollect()
     else
         renderPlaceholder(selectedTab)
     end
@@ -537,6 +623,7 @@ local tabs = {
     "Settings",
     "Shop",
     "Inventory",
+    "Collect",
     "Menu",
     "Sales",
 }
@@ -576,4 +663,4 @@ closeButton.MouseButton1Click:Connect(function()
     window.Visible = false
 end)
 
-print("[ManagementUI] Inventory and Shop interface loaded")
+print("[ManagementUI] Restaurant management interface loaded")
