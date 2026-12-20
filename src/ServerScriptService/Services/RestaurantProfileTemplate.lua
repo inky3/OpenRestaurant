@@ -1,4 +1,3 @@
-
 local RestaurantProfileTemplate = {
     DataVersion = 1,
 
@@ -29,7 +28,6 @@ local RestaurantProfileTemplate = {
 
     Employees = {},
 
-    SalesHistory = {},
     SalesHistory = {},
     Transactions = {},
 
