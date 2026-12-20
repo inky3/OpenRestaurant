@@ -38,8 +38,9 @@ local function createPlot(plotId)
 
     local sign = Instance.new("BillboardGui")
     sign.Name = "PlotSign"
-    sign.Size = UDim2.fromOffset(220, 70)
-    sign.StudsOffset = Vector3.new(0, 6, 0)
+    sign.Size = UDim2.fromOffset(150, 42)
+    sign.StudsOffset = Vector3.new(0, 4.5, 0)
+    sign.MaxDistance = 90
     sign.AlwaysOnTop = true
     sign.Adornee = plot
     sign.Parent = plot
@@ -47,9 +48,11 @@ local function createPlot(plotId)
     local label = Instance.new("TextLabel")
     label.Size = UDim2.fromScale(1, 1)
     label.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-    label.BackgroundTransparency = 0.15
+    label.BackgroundTransparency = 0.2
+    label.TextSize = 14
+    label.TextWrapped = true
     label.TextColor3 = Color3.new(1, 1, 1)
-    label.TextScaled = true
+    label.TextScaled = false
     label.Font = Enum.Font.GothamBold
     label.Text = "Plot " .. plotId .. "\nAVAILABLE"
     label.Parent = sign
@@ -87,7 +90,7 @@ local function createPlot(plotId)
 
         plot:SetAttribute("OwnerUserId", player.UserId)
 
-        label.Text = "Plot " .. plotId .. "\nOwned by " .. player.Name
+        label.Text = player.Name .. "'s Restaurant"
         prompt.Enabled = false
         RestaurantService:CreateRestaurant(player, plot)
 
