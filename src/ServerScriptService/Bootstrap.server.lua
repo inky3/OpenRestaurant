@@ -1,13 +1,15 @@
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Services = ServerScriptService:WaitForChild("Services")
+
+local PlayerProfileService = require(
+    Services:WaitForChild("PlayerProfileService")
+)
+
+PlayerProfileService:Init()
 
 print("================================")
-print(GameConfig.GAME_NAME)
-print("Maximum players:", GameConfig.MAX_PLAYERS)
-print("Maximum floors:", GameConfig.MAX_RESTAURANT_FLOORS)
-print("Starting land deeds:", GameConfig.STARTING_LAND_DEEDS)
-print("Game configuration loaded successfully!")
+print("OPEN RESTAURANT")
+print("Game server initialized!")
 print("================================")
