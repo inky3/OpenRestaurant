@@ -29,6 +29,7 @@ local MAX_PURCHASE_QUANTITY = 100
 local MAX_INVENTORY_PER_INGREDIENT = 500
 local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
+local UNLIMITED_INGREDIENT_STOCK = 999999
 
 local function getRestaurantData(player)
     local profiles = RestaurantProfileService:GetOwnedRestaurants(player)
@@ -37,6 +38,12 @@ local function getRestaurantData(player)
     local playerCash = playerProfile and playerProfile.Economy.Cash or 0
 
     for _, profile in ipairs(profiles) do
+        local displayedInventory = {}
+
+        for _, ingredient in ipairs(IngredientCatalog.All) do
+            displayedInventory[ingredient.Id] = UNLIMITED_INGREDIENT_STOCK
+        end
+
         table.insert(result, {
             RestaurantId = profile.Identity.RestaurantId,
             Name = profile.Identity.Name,
@@ -50,7 +57,7 @@ local function getRestaurantData(player)
             PlayerCash = playerCash,
 
             Menu = profile.Menu.Items,
-            Inventory = profile.Inventory.Ingredients,
+            Inventory = displayedInventory,
             SalesHistory = profile.SalesHistory,
             Transactions = profile.Transactions or {},
 
@@ -309,9 +316,7 @@ function RestaurantManagementService:Init()
                     return false, "Ingredient quantities must be above 0 and at most 100"
                 end
 
-                if quantity > (inventory[ingredient.Id] or 0) then
-                    return false, "Not enough " .. ingredient.Name .. " in inventory"
-                end
+                -- Prototype rule: ingredients are unlimited and are not consumed.
 
                 usedIds[ingredient.Id] = true
 
@@ -361,6 +366,8 @@ function RestaurantManagementService:Init()
         end
 
         if action == "PurchaseIngredient" then
+            return false, "Ingredients are unlimited during the prototype"
+
             local success, result = purchaseIngredient(
                 profile,
                 data.IngredientId,
