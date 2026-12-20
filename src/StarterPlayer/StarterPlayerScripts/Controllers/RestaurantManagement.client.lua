@@ -377,109 +377,8 @@ local function renderSettings()
 end
 
 local function renderShop()
-    sectionLabel("INGREDIENT SHOP")
-    message("Purchase ingredients for your restaurant. Prices are charged to your business balance.")
-
-    for _, ingredient in ipairs(catalog) do
-        local frame = create("Frame", {
-            Size = UDim2.new(1, 0, 0, 112),
-            BackgroundColor3 = COLORS.Panel,
-        }, body)
-        corner(frame, 8)
-
-        local icon = makeText(frame, ingredient.Icon, 25)
-        icon.Position = UDim2.fromOffset(12, 10)
-        icon.Size = UDim2.fromOffset(38, 35)
-
-        local name = makeText(
-            frame,
-            ingredient.Name,
-            14,
-            COLORS.Text,
-            Enum.Font.GothamBold
-        )
-        name.Position = UDim2.fromOffset(55, 8)
-        name.Size = UDim2.new(1, -65, 0, 22)
-
-        local description = makeText(
-            frame,
-            ingredient.Description,
-            10,
-            COLORS.Muted
-        )
-        description.Position = UDim2.fromOffset(55, 31)
-        description.Size = UDim2.new(1, -65, 0, 20)
-        description.TextTruncate = Enum.TextTruncate.AtEnd
-
-        local price = makeText(
-            frame,
-            "฿" .. ingredient.Price .. " / " .. ingredient.Unit,
-            11,
-            COLORS.Accent,
-            Enum.Font.GothamBold
-        )
-        price.Position = UDim2.fromOffset(12, 65)
-        price.Size = UDim2.new(0.42, 0, 0, 25)
-
-        local quantity = quantities[ingredient.Id] or 1
-
-        local quantityLabel = makeText(
-            frame,
-            "Qty: " .. quantity,
-            11,
-            COLORS.Text
-        )
-        quantityLabel.Position = UDim2.new(0.43, 0, 0, 65)
-        quantityLabel.Size = UDim2.new(0.22, 0, 0, 25)
-        quantityLabel.TextXAlignment = Enum.TextXAlignment.Center
-
-        local minus = create("TextButton", {
-            Position = UDim2.new(0.65, 0, 0, 65),
-            Size = UDim2.fromOffset(27, 27),
-            BackgroundColor3 = COLORS.Background,
-            Text = "-",
-            TextColor3 = COLORS.Text,
-            TextSize = 16,
-            Font = Enum.Font.GothamBold,
-        }, frame)
-        corner(minus, 5)
-
-        local plus = create("TextButton", {
-            Position = UDim2.new(0.65, 31, 0, 65),
-            Size = UDim2.fromOffset(27, 27),
-            BackgroundColor3 = COLORS.Background,
-            Text = "+",
-            TextColor3 = COLORS.Text,
-            TextSize = 16,
-            Font = Enum.Font.GothamBold,
-        }, frame)
-        corner(plus, 5)
-
-        minus.MouseButton1Click:Connect(function()
-            quantities[ingredient.Id] = math.max(1, quantity - 1)
-            render()
-        end)
-
-        plus.MouseButton1Click:Connect(function()
-            quantities[ingredient.Id] = math.min(100, quantity + 1)
-            render()
-        end)
-
-        local buy = create("TextButton", {
-            Position = UDim2.new(1, -88, 0, 65),
-            Size = UDim2.fromOffset(76, 27),
-            BackgroundColor3 = COLORS.Accent,
-            Text = "BUY",
-            TextColor3 = COLORS.Background,
-            TextSize = 11,
-            Font = Enum.Font.GothamBold,
-        }, frame)
-        corner(buy, 5)
-
-        buy.MouseButton1Click:Connect(function()
-            purchase(ingredient)
-        end)
-    end
+    sectionLabel("PROTOTYPE INGREDIENTS")
+    message("All catalog ingredients are currently unlimited and free. You can use them directly when creating recipes. Ingredient purchasing is disabled during the prototype.")
 end
 
 local function renderInventory()
@@ -494,7 +393,7 @@ local function renderInventory()
             foundStock = true
             card(
                 ingredient.Icon .. "  " .. ingredient.Name,
-                tostring(stock) .. " " .. ingredient.Unit
+                "Unlimited " .. ingredient.Unit
             )
         end
     end
