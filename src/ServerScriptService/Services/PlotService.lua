@@ -4,6 +4,10 @@ local Workspace = game:GetService("Workspace")
 
 local PlotService = {}
 
+local RestaurantService = require(
+    script.Parent:WaitForChild("RestaurantService")
+)
+
 local PLOT_COUNT = 10
 local PLOT_SIZE = 64
 local PLOT_SPACING = 90
@@ -85,6 +89,7 @@ local function createPlot(plotId)
 
         label.Text = "Plot " .. plotId .. "\nOwned by " .. player.Name
         prompt.Enabled = false
+        RestaurantService:CreateRestaurant(player, plot)
 
         print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
         print("Remaining deeds:", profile.Land.Deeds)

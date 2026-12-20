@@ -3,18 +3,32 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Services = ServerScriptService:WaitForChild("Services")
 
+-- Load services
 local PlayerProfileService = require(
     Services:WaitForChild("PlayerProfileService")
+)
+
+local RestaurantService = require(
+    Services:WaitForChild("RestaurantService")
+)
+
+local RestaurantManagementService = require(
+    Services:WaitForChild("RestaurantManagementService")
 )
 
 local PlotService = require(
     Services:WaitForChild("PlotService")
 )
 
+-- Initialize services
 PlayerProfileService:Init()
+RestaurantService:Init()
 PlotService:Init()
+RestaurantManagementService:Init()
 
+-- Server startup message
 print("================================")
 print("OPEN RESTAURANT")
 print("Game server initialized!")
+print("Restaurant Management ready!")
 print("================================")
