@@ -38,10 +38,10 @@ local function createPlot(plotId)
 
     local sign = Instance.new("BillboardGui")
     sign.Name = "PlotSign"
-    sign.Size = UDim2.fromOffset(150, 42)
-    sign.StudsOffset = Vector3.new(0, 4.5, 0)
-    sign.MaxDistance = 90
-    sign.AlwaysOnTop = true
+    sign.Size = UDim2.fromOffset(120, 34)
+    sign.StudsOffset = Vector3.new(0, 4, 0)
+    sign.MaxDistance = 55
+    sign.AlwaysOnTop = false
     sign.Adornee = plot
     sign.Parent = plot
 
@@ -54,7 +54,7 @@ local function createPlot(plotId)
     label.TextColor3 = Color3.new(1, 1, 1)
     label.TextScaled = false
     label.Font = Enum.Font.GothamBold
-    label.Text = "Plot " .. plotId .. "\nAVAILABLE"
+    label.Text = "Plot " .. plotId
     label.Parent = sign
 
     local prompt = Instance.new("ProximityPrompt")
@@ -126,7 +126,7 @@ function PlotService:Init()
                 if plot then
                     plot:SetAttribute("OwnerUserId", 0)
                     plot.PlotSign.TextLabel.Text =
-                        "Plot " .. plotId .. "\nAVAILABLE"
+                        "Plot " .. plotId
 
                     plot.ClaimPrompt.Enabled = true
                 end
