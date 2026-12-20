@@ -586,10 +586,219 @@ local function renderCollect()
     end
 end
 
+local function renderMenu()
+    local restaurant = selectedRestaurant
+    local ingredientInputs = {}
+
+    sectionLabel("CREATE NEW DISH")
+    message("Choose ingredients from your current stock. Enter the amount used per serving. Empty fields are ignored.")
+
+    local nameInput = textInput("", "Dish name")
+    local priceInput = textInput("", "Selling price (฿)")
+
+    sectionLabel("AVAILABLE INGREDIENTS")
+
+    local availableCount = 0
+
+    for _, ingredient in ipairs(catalog) do
+        local stock = restaurant.Inventory[ingredient.Id] or 0
+
+        if stock > 0 then
+            availableCount += 1
+
+            local row = create("Frame", {
+                Size = UDim2.new(1, 0, 0, 62),
+                BackgroundColor3 = COLORS.Panel,
+            }, body)
+            corner(row, 7)
+
+            local ingredientName = makeText(
+                row,
+                ingredient.Icon .. "  " .. ingredient.Name,
+                13,
+                COLORS.Text,
+                Enum.Font.GothamBold
+            )
+            ingredientName.Position = UDim2.fromOffset(12, 5)
+            ingredientName.Size = UDim2.new(0.58, -12, 0, 24)
+
+            local stockText = makeText(
+                row,
+                "Stock: " .. tostring(stock) .. " " .. ingredient.Unit,
+                10,
+                COLORS.Muted
+            )
+            stockText.Position = UDim2.fromOffset(12, 30)
+            stockText.Size = UDim2.new(0.58, -12, 0, 20)
+
+            local quantityInput = create("TextBox", {
+                Position = UDim2.new(1, -112, 0.5, -17),
+                Size = UDim2.fromOffset(98, 34),
+                BackgroundColor3 = COLORS.Background,
+                Text = "",
+                PlaceholderText = "Amount",
+                TextColor3 = COLORS.Text,
+                PlaceholderColor3 = COLORS.Muted,
+                TextSize = 12,
+                Font = Enum.Font.Gotham,
+                ClearTextOnFocus = false,
+            }, row)
+            corner(quantityInput, 6)
+
+            ingredientInputs[ingredient.Id] = quantityInput
+        end
+    end
+
+    if availableCount == 0 then
+        message("You have no ingredients in stock. Visit the Shop first.")
+    else
+        actionButton("CREATE RECIPE", COLORS.Green, function()
+            if busy then
+                return
+            end
+
+            local price = tonumber(priceInput.Text)
+            local ingredients = {}
+
+            for ingredientId, input in pairs(ingredientInputs) do
+                local raw = input.Text:gsub(",", ".")
+                if raw ~= "" then
+                    local quantity = tonumber(raw)
+
+                    if not quantity or quantity <= 0 then
+                        message("Ingredient amounts must be positive numbers.")
+                        return
+                    end
+
+                    table.insert(ingredients, {
+                        IngredientId = ingredientId,
+                        Quantity = quantity,
+                    })
+                end
+            end
+
+            if #ingredients == 0 then
+                message("Choose at least one ingredient.")
+                return
+            end
+
+            if not price or price ~= math.floor(price) or price < 1 then
+                message("Enter a valid whole-number selling price.")
+                return
+            end
+
+            busy = true
+
+            local success, result = invoke("CreateRecipe", {
+                RestaurantId = restaurant.RestaurantId,
+                Name = nameInput.Text,
+                Price = price,
+                Ingredients = ingredients,
+            })
+
+            busy = false
+
+            if not success then
+                message("Could not create recipe: " .. tostring(result))
+                return
+            end
+
+            refreshData()
+            render()
+            print("[Menu] Recipe created successfully")
+        end)
+    end
+
+    sectionLabel("YOUR MENU")
+
+    local recipes = restaurant.Menu or {}
+
+    if #recipes == 0 then
+        message("Your menu is empty. Create your first dish above.")
+    else
+        for _, recipe in ipairs(recipes) do
+            local frame = create("Frame", {
+                Size = UDim2.new(1, 0, 0, 76),
+                BackgroundColor3 = COLORS.Panel,
+            }, body)
+            corner(frame, 8)
+
+            local recipeName = makeText(
+                frame,
+                recipe.Name,
+                14,
+                COLORS.Text,
+                Enum.Font.GothamBold
+            )
+            recipeName.Position = UDim2.fromOffset(12, 8)
+            recipeName.Size = UDim2.new(1, -115, 0, 24)
+
+            local details = {}
+            for _, ingredient in ipairs(recipe.Ingredients or {}) do
+                table.insert(
+                    details,
+                    ingredient.Name .. " " .. tostring(ingredient.Quantity) .. " " .. ingredient.Unit
+                )
+            end
+
+            local detailText = makeText(
+                frame,
+                table.concat(details, " • "),
+                10,
+                COLORS.Muted
+            )
+            detailText.Position = UDim2.fromOffset(12, 35)
+            detailText.Size = UDim2.new(1, -125, 0, 28)
+            detailText.TextTruncate = Enum.TextTruncate.AtEnd
+
+            local priceText = makeText(
+                frame,
+                "฿" .. tostring(recipe.Price),
+                13,
+                COLORS.Accent,
+                Enum.Font.GothamBold
+            )
+            priceText.Position = UDim2.new(1, -105, 0, 8)
+            priceText.Size = UDim2.fromOffset(92, 22)
+            priceText.TextXAlignment = Enum.TextXAlignment.Right
+
+            local deleteButton = create("TextButton", {
+                Position = UDim2.new(1, -82, 0, 39),
+                Size = UDim2.fromOffset(70, 27),
+                BackgroundColor3 = COLORS.Red,
+                Text = "DELETE",
+                TextColor3 = COLORS.Text,
+                TextSize = 10,
+                Font = Enum.Font.GothamBold,
+            }, frame)
+            corner(deleteButton, 5)
+
+            deleteButton.MouseButton1Click:Connect(function()
+                if busy then
+                    return
+                end
+
+                busy = true
+                local success, result = invoke("DeleteRecipe", {
+                    RestaurantId = restaurant.RestaurantId,
+                    RecipeId = recipe.RecipeId,
+                })
+                busy = false
+
+                if not success then
+                    message("Could not delete recipe: " .. tostring(result))
+                    return
+                end
+
+                refreshData()
+                render()
+            end)
+        end
+    end
+end
+
 local function renderPlaceholder(tab)
-    if tab == "Menu" then
-        message("No menu items yet. Recipe creation will be part of the cooking system.")
-    elseif tab == "Sales" then
+    if tab == "Sales" then
         message("No transactions recorded yet. Sales history will appear when customers start ordering.")
     end
 end
@@ -613,6 +822,8 @@ render = function()
         renderInventory()
     elseif selectedTab == "Collect" then
         renderCollect()
+    elseif selectedTab == "Menu" then
+        renderMenu()
     else
         renderPlaceholder(selectedTab)
     end
