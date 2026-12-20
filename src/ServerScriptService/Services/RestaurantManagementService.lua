@@ -1,5 +1,6 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -26,6 +27,8 @@ local remoteFunction
 
 local MAX_PURCHASE_QUANTITY = 100
 local MAX_INVENTORY_PER_INGREDIENT = 500
+local MAX_RECIPE_INGREDIENTS = 10
+local MAX_RECIPE_PRICE = 100000
 
 local function getRestaurantData(player)
     local profiles = RestaurantProfileService:GetOwnedRestaurants(player)
@@ -247,6 +250,114 @@ function RestaurantManagementService:Init()
             )
 
             return true, getRestaurantData(player)
+        end
+
+        if action == "CreateRecipe" then
+            local name = data.Name
+            local price = data.Price
+            local submittedIngredients = data.Ingredients
+
+            if type(name) ~= "string" then
+                return false, "Enter a valid dish name"
+            end
+
+            name = name:match("^%s*(.-)%s*$")
+
+            if #name < 2 or #name > 40 then
+                return false, "Dish name must be 2–40 characters"
+            end
+
+            if type(price) ~= "number"
+                or price ~= price
+                or price == math.huge
+                or price == -math.huge
+                or price ~= math.floor(price)
+                or price < 1
+                or price > MAX_RECIPE_PRICE then
+                return false, "Price must be a whole number between 1 and 100000"
+            end
+
+            if type(submittedIngredients) ~= "table"
+                or #submittedIngredients < 1
+                or #submittedIngredients > MAX_RECIPE_INGREDIENTS then
+                return false, "Choose between 1 and 10 ingredients"
+            end
+
+            local inventory = profile.Inventory.Ingredients
+            local recipeIngredients = {}
+            local usedIds = {}
+
+            for _, submitted in ipairs(submittedIngredients) do
+                if type(submitted) ~= "table"
+                    or type(submitted.IngredientId) ~= "string" then
+                    return false, "Invalid recipe ingredient"
+                end
+
+                local ingredient = IngredientCatalog.Get(submitted.IngredientId)
+                local quantity = submitted.Quantity
+
+                if not ingredient or usedIds[submitted.IngredientId] then
+                    return false, "Invalid or duplicated ingredient"
+                end
+
+                if type(quantity) ~= "number"
+                    or quantity ~= quantity
+                    or quantity == math.huge
+                    or quantity == -math.huge
+                    or quantity <= 0
+                    or quantity > 100 then
+                    return false, "Ingredient quantities must be above 0 and at most 100"
+                end
+
+                if quantity > (inventory[ingredient.Id] or 0) then
+                    return false, "Not enough " .. ingredient.Name .. " in inventory"
+                end
+
+                usedIds[ingredient.Id] = true
+
+                table.insert(recipeIngredients, {
+                    IngredientId = ingredient.Id,
+                    Name = ingredient.Name,
+                    Quantity = math.floor(quantity * 100 + 0.5) / 100,
+                    Unit = ingredient.Unit,
+                })
+            end
+
+            local recipe = {
+                RecipeId = HttpService:GenerateGUID(false),
+                Name = name,
+                Price = price,
+                Ingredients = recipeIngredients,
+                CreatedAt = os.time(),
+            }
+
+            table.insert(profile.Menu.Items, recipe)
+
+            print(
+                "[Recipe] Created:",
+                recipe.Name,
+                "Restaurant:",
+                profile.Identity.Name
+            )
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "DeleteRecipe" then
+            local recipeId = data.RecipeId
+
+            if type(recipeId) ~= "string" then
+                return false, "Invalid recipe"
+            end
+
+            for index, recipe in ipairs(profile.Menu.Items) do
+                if recipe.RecipeId == recipeId then
+                    table.remove(profile.Menu.Items, index)
+                    return true, getRestaurantData(player)
+                end
+            end
+
+            return false, "Recipe not found"
         end
 
         if action == "PurchaseIngredient" then
