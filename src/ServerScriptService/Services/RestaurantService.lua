@@ -213,62 +213,59 @@ function RestaurantService:CreateRestaurant(player, plot)
     part("Dishwasher", Vector3.new(3, 3, 2.5),
         Vector3.new(-8, 3.3, 1), Color3.fromRGB(130, 140, 143), Enum.Material.Metal)
 
-    -- Dining tables with shaped pedestal bases and individual chair details.
-    local function makeTable(index, x, z)
-        part("DiningTable_" .. index, Vector3.new(5.4, 0.35, 4.2),
-            Vector3.new(x, 3.15, z), wood, Enum.Material.Wood)
-        part("DiningTableInlay_" .. index, Vector3.new(4.9, 0.08, 3.7),
-            Vector3.new(x, 3.36, z), Color3.fromRGB(177, 129, 83), Enum.Material.Wood)
-        createCylinder(model, "PedestalBase_" .. index, Vector3.new(2.2, 0.35, 2.2),
-            center + Vector3.new(x, 2.12, z), darkWood)
-        createCylinder(model, "PedestalColumn_" .. index, Vector3.new(0.65, 2.2, 0.65),
-            center + Vector3.new(x, 2.65, z), darkWood)
-
-        for seatIndex, offset in ipairs({
-            Vector3.new(-3.45, 0, 0),
-            Vector3.new(3.45, 0, 0),
-            Vector3.new(0, 0, -2.9),
-            Vector3.new(0, 0, 2.9),
+    -- Three spaced two-seat dining tables.
+    local function makeDiningTable(index, x, z)
+        part("DiningTableTop_" .. index, Vector3.new(4.4, 0.35, 3.2),
+            Vector3.new(x, 3.25, z), wood, Enum.Material.Wood)
+        part("DiningTableApron_" .. index, Vector3.new(3.8, 0.35, 2.6),
+            Vector3.new(x, 2.9, z), darkWood, Enum.Material.Wood)
+        for _, offset in ipairs({
+            Vector3.new(-1.75, 2.0, -1.15), Vector3.new(1.75, 2.0, -1.15),
+            Vector3.new(-1.75, 2.0, 1.15), Vector3.new(1.75, 2.0, 1.15),
         }) do
-            local seatPos = center + Vector3.new(x, 0, z) + offset
-            createCylinder(model, "ChairSeat_" .. index .. "_" .. seatIndex,
-                Vector3.new(1.8, 0.45, 1.8),
-                seatPos + Vector3.new(0, 2.55, 0),
-                Color3.fromRGB(112, 76, 48))
-            createCylinder(model, "ChairStem_" .. index .. "_" .. seatIndex,
-                Vector3.new(0.25, 1.7, 0.25),
-                seatPos + Vector3.new(0, 2.0, 0),
-                darkWood)
-            part("ChairBack_" .. index .. "_" .. seatIndex,
+            part("DiningTableLeg_" .. index, Vector3.new(0.22, 1.8, 0.22),
+                Vector3.new(x, 0, z) + offset, darkWood, Enum.Material.Wood)
+        end
+
+        for seatIndex, side in ipairs({-1, 1}) do
+            local chairX = x + side * 3.35
+            part("DiningChairSeat_" .. index .. "_" .. seatIndex,
+                Vector3.new(1.7, 0.35, 1.7),
+                Vector3.new(chairX, 2.45, z),
+                Color3.fromRGB(111, 75, 48), Enum.Material.Wood)
+            part("DiningChairBack_" .. index .. "_" .. seatIndex,
                 Vector3.new(1.7, 1.5, 0.25),
-                seatPos + Vector3.new(0, 3.05, 0.72),
-                Color3.fromRGB(92, 61, 40), Enum.Material.Wood)
+                Vector3.new(chairX, 3.2, z + 0.72),
+                Color3.fromRGB(83, 57, 40), Enum.Material.Wood)
+            for _, legOffset in ipairs({
+                Vector3.new(-0.62, 1.7, -0.58), Vector3.new(0.62, 1.7, -0.58),
+                Vector3.new(-0.62, 1.7, 0.58), Vector3.new(0.62, 1.7, 0.58),
+            }) do
+                part("DiningChairLeg_" .. index .. "_" .. seatIndex,
+                    Vector3.new(0.18, 1.2, 0.18),
+                    Vector3.new(chairX, 0, z) + legOffset,
+                    darkWood, Enum.Material.Wood)
+            end
         end
     end
 
-    makeTable(1, 9, 9)
-    makeTable(2, 16, 9)
-    makeTable(3, 9, 0)
-    makeTable(4, 16, 0)
+    makeDiningTable(1, 8, 8)
+    makeDiningTable(2, 15, 8)
+    makeDiningTable(3, 8, 0)
 
-    -- Bar counter along the right side of the dining room.
-    part("BarCounter", Vector3.new(4, 4, 13),
-        Vector3.new(18, 3.5, -7), darkWood, Enum.Material.Wood)
-    part("BarTop", Vector3.new(4.6, 0.35, 13.6),
-        Vector3.new(18, 5.65, -7), wood, Enum.Material.Wood)
-
-    for index, z in ipairs({-12, -8, -4, 0}) do
+    -- Three bar stools with vertical pedestals and clear spacing.
+    for index, z in ipairs({-11, -6, -1}) do
         createCylinder(model, "BarStoolSeat_" .. index,
-            Vector3.new(1.8, 0.4, 1.8),
-            center + Vector3.new(14.5, 3.1, z),
+            Vector3.new(1.5, 0.35, 1.5),
+            center + Vector3.new(13.5, 3.25, z),
             Color3.fromRGB(117, 78, 48))
         createCylinder(model, "BarStoolStem_" .. index,
-            Vector3.new(0.3, 2, 0.3),
-            center + Vector3.new(14.5, 2.1, z),
+            Vector3.new(0.22, 2.4, 0.22),
+            center + Vector3.new(13.5, 2.0, z),
             metal, Enum.Material.Metal)
         createCylinder(model, "BarStoolFoot_" .. index,
-            Vector3.new(1.3, 0.2, 1.3),
-            center + Vector3.new(14.5, 2.05, z),
+            Vector3.new(1.0, 0.16, 1.0),
+            center + Vector3.new(13.5, 0.85, z),
             metal, Enum.Material.Metal)
     end
 
@@ -294,23 +291,32 @@ function RestaurantService:CreateRestaurant(player, plot)
     -- Owner sign on the front facade.
     local sign = part(
         "OwnerSign",
-        Vector3.new(18, 3, 0.5),
-        Vector3.new(0, 9, -depth / 2 - 0.6),
-        Color3.fromRGB(48, 43, 38)
+        Vector3.new(12, 1.8, 0.35),
+        Vector3.new(0, 9.4, -depth / 2 - 0.35),
+        darkWood,
+        Enum.Material.Wood
     )
 
     local gui = Instance.new("SurfaceGui")
+    gui.Name = "OwnerSignGui"
     gui.Face = Enum.NormalId.Front
+    gui.CanvasSize = Vector2.new(1200, 180)
+    gui.LightInfluence = 0
     gui.Parent = sign
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.fromScale(1, 1)
     label.BackgroundTransparency = 1
     label.Text = restaurantName
-    label.TextColor3 = Color3.new(1, 1, 1)
+    label.TextColor3 = Color3.fromRGB(255, 244, 224)
     label.TextScaled = true
-    label.Font = Enum.Font.GothamBold
+    label.Font = Enum.Font.GothamSemibold
     label.Parent = gui
+
+    local textConstraint = Instance.new("UITextSizeConstraint")
+    textConstraint.MinTextSize = 18
+    textConstraint.MaxTextSize = 48
+    textConstraint.Parent = label
 
     model.Parent = restaurantsFolder
 
