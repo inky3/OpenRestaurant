@@ -287,7 +287,7 @@ function RestaurantService:CreateRestaurant(player, plot)
             boxCFrame.Position.X,
             center.Y + 1.5 + 2.15,
             boxCFrame.Position.Z
-        ) * CFrame.Angles(0, math.rad(chairModel:GetPivot().Rotation:ToOrientation()), 0)
+        )
         seat.Transparency = 1
         seat.Anchored = true
         seat.CanCollide = false
