@@ -248,13 +248,11 @@ function RestaurantService:CreateRestaurant(player, plot)
                 descendant.CanTouch = true
                 descendant.CanQuery = true
 
-                if tint then
+                -- Preserve imported mesh textures and SurfaceAppearance maps.
+                -- Only recolor plain Parts; tinting MeshParts can wash out their texture.
+                if tint and not descendant:IsA("MeshPart") then
                     descendant.Color = tint
                     descendant.Material = material or Enum.Material.Wood
-                end
-
-                if descendant:IsA("MeshPart") then
-                    descendant.TextureID = ""
                 end
             end
         end
@@ -279,15 +277,19 @@ function RestaurantService:CreateRestaurant(player, plot)
         local seat = Instance.new("Seat")
         seat.Name = seatName
         seat.Size = Vector3.new(
-            math.max(1.8, boxSize.X * 0.82),
-            0.45,
-            math.max(1.8, boxSize.Z * 0.82)
+            math.max(1.4, boxSize.X * 0.78),
+            0.35,
+            math.max(1.4, boxSize.Z * 0.78)
         )
+
+        -- Match the invisible seat's facing direction to the chair mesh.
+        local _, chairYaw, _ = chairModel:GetPivot():ToOrientation()
+        local seatHeight = math.clamp(boxSize.Y * 0.42, 1.25, 1.65)
         seat.CFrame = CFrame.new(
             boxCFrame.Position.X,
-            center.Y + 1.5 + 2.15,
+            center.Y + 1.5 + seatHeight,
             boxCFrame.Position.Z
-        )
+        ) * CFrame.Angles(0, chairYaw, 0)
         seat.Transparency = 1
         seat.Anchored = true
         seat.CanCollide = false
