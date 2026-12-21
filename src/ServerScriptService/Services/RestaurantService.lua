@@ -213,61 +213,90 @@ function RestaurantService:CreateRestaurant(player, plot)
     part("Dishwasher", Vector3.new(3, 3, 2.5),
         Vector3.new(-8, 3.3, 1), Color3.fromRGB(130, 140, 143), Enum.Material.Metal)
 
-    -- Three spaced two-seat dining tables.
-    local function makeDiningTable(index, x, z)
-        part("DiningTableTop_" .. index, Vector3.new(4.4, 0.35, 3.2),
-            Vector3.new(x, 3.25, z), wood, Enum.Material.Wood)
-        part("DiningTableApron_" .. index, Vector3.new(3.8, 0.35, 2.6),
-            Vector3.new(x, 2.9, z), darkWood, Enum.Material.Wood)
-        for _, offset in ipairs({
-            Vector3.new(-1.75, 2.0, -1.15), Vector3.new(1.75, 2.0, -1.15),
-            Vector3.new(-1.75, 2.0, 1.15), Vector3.new(1.75, 2.0, 1.15),
-        }) do
-            part("DiningTableLeg_" .. index, Vector3.new(0.22, 1.8, 0.22),
-                Vector3.new(x, 0, z) + offset, darkWood, Enum.Material.Wood)
+    -- Imported furniture templates. These replace the old procedural placeholders.
+    local ServerStorage = game:GetService("ServerStorage")
+    local templates = ServerStorage:WaitForChild("Templates")
+
+    local function placeTemplate(templateName, instanceName, targetPosition, yawDegrees)
+        local template = templates:FindFirstChild(templateName)
+        if not template then
+            warn("[RestaurantService] Missing furniture template:", templateName)
+            return nil
         end
 
-        for seatIndex, side in ipairs({-1, 1}) do
-            local chairX = x + side * 3.35
-            part("DiningChairSeat_" .. index .. "_" .. seatIndex,
-                Vector3.new(1.7, 0.35, 1.7),
-                Vector3.new(chairX, 2.45, z),
-                Color3.fromRGB(111, 75, 48), Enum.Material.Wood)
-            part("DiningChairBack_" .. index .. "_" .. seatIndex,
-                Vector3.new(1.7, 1.5, 0.25),
-                Vector3.new(chairX, 3.2, z + 0.72),
-                Color3.fromRGB(83, 57, 40), Enum.Material.Wood)
-            for _, legOffset in ipairs({
-                Vector3.new(-0.62, 1.7, -0.58), Vector3.new(0.62, 1.7, -0.58),
-                Vector3.new(-0.62, 1.7, 0.58), Vector3.new(0.62, 1.7, 0.58),
-            }) do
-                part("DiningChairLeg_" .. index .. "_" .. seatIndex,
-                    Vector3.new(0.18, 1.2, 0.18),
-                    Vector3.new(chairX, 0, z) + legOffset,
-                    darkWood, Enum.Material.Wood)
+        local clone = template:Clone()
+        clone.Name = instanceName
+        clone.Parent = model
+
+        local boxCFrame, boxSize = clone:GetBoundingBox()
+        local rotation = CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
+        local targetBoxCFrame = CFrame.new(targetPosition) * rotation
+        local pivot = clone:GetPivot()
+        local boxOffset = pivot:PointToObjectSpace(boxCFrame.Position)
+
+        clone:PivotTo(targetBoxCFrame * CFrame.new(-boxOffset))
+
+        -- Anchor imported geometry for a stable restaurant layout.
+        for _, descendant in ipairs(clone:GetDescendants()) do
+            if descendant:IsA("BasePart") then
+                descendant.Anchored = true
+                descendant.CanTouch = true
+                descendant.CanQuery = true
             end
         end
+
+        return clone, boxSize
     end
 
-    makeDiningTable(1, 8, 8)
-    makeDiningTable(2, 15, 8)
-    makeDiningTable(3, 8, 0)
+    local floorY = center.Y + 1.5
 
-    -- Three bar stools with vertical pedestals and clear spacing.
-    for index, z in ipairs({-11, -6, -1}) do
-        createCylinder(model, "BarStoolSeat_" .. index,
-            Vector3.new(1.5, 0.35, 1.5),
-            center + Vector3.new(13.5, 3.25, z),
-            Color3.fromRGB(117, 78, 48))
-        createCylinder(model, "BarStoolStem_" .. index,
-            Vector3.new(0.22, 2.4, 0.22),
-            center + Vector3.new(13.5, 2.0, z),
-            metal, Enum.Material.Metal)
-        createCylinder(model, "BarStoolFoot_" .. index,
-            Vector3.new(1.0, 0.16, 1.0),
-            center + Vector3.new(13.5, 0.85, z),
-            metal, Enum.Material.Metal)
+    -- Dining tables with chairs on opposing sides and clear walking lanes.
+    local diningTablePositions = {
+        Vector3.new(7, floorY, 3),
+        Vector3.new(16, floorY, 3),
+    }
+
+    for index, position in ipairs(diningTablePositions) do
+        local tableModel, tableSize = placeTemplate(
+            "DiningTable",
+            "DiningTable_" .. index,
+            position,
+            0
+        )
+
+        if tableModel and tableSize then
+            local halfWidth = math.max(tableSize.X / 2, 2)
+            local halfDepth = math.max(tableSize.Z / 2, 1.25)
+            local chairGap = 1.0
+
+            placeTemplate(
+                "DiningChair",
+                "DiningChair_" .. index .. "_Left",
+                position + Vector3.new(-halfWidth - chairGap, 0, 0),
+                90
+            )
+            placeTemplate(
+                "DiningChair",
+                "DiningChair_" .. index .. "_Right",
+                position + Vector3.new(halfWidth + chairGap, 0, 0),
+                -90
+            )
+        end
     end
+
+    -- Green booth seating against the rear dining wall.
+    placeTemplate(
+        "BootBench",
+        "BoothBench_Left",
+        center + Vector3.new(7, floorY - center.Y, 12),
+        180
+    )
+    placeTemplate(
+        "BootBench",
+        "BoothBench_Right",
+        center + Vector3.new(17, floorY - center.Y, 12),
+        180
+    )
 
     -- Warm ceiling lights mounted below the fixed roof.
     for index, offset in ipairs({
