@@ -217,7 +217,15 @@ function RestaurantService:CreateRestaurant(player, plot)
     local ServerStorage = game:GetService("ServerStorage")
     local templates = ServerStorage:WaitForChild("Templates")
 
-    local function placeTemplate(templateName, instanceName, targetPosition, yawDegrees)
+    local function placeTemplate(
+        templateName,
+        instanceName,
+        targetPosition,
+        yawDegrees,
+        scale,
+        tint,
+        material
+    )
         local template = templates:FindFirstChild(templateName)
         if not template then
             warn("[RestaurantService] Missing furniture template:", templateName)
@@ -228,32 +236,76 @@ function RestaurantService:CreateRestaurant(player, plot)
         clone.Name = instanceName
         clone.Parent = model
 
-        local boxCFrame, boxSize = clone:GetBoundingBox()
-        local rotation = CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
-        local targetBoxCFrame = CFrame.new(targetPosition) * rotation
-        local pivot = clone:GetPivot()
-        local boxOffset = pivot:PointToObjectSpace(boxCFrame.Position)
+        if scale and clone:IsA("Model") then
+            clone:ScaleTo(scale)
+        end
 
-        clone:PivotTo(targetBoxCFrame * CFrame.new(-boxOffset))
-
-        -- Anchor imported geometry for a stable restaurant layout.
+        -- Imported GLB assets may arrive without embedded texture maps.
+        -- Apply the project's furniture palette consistently to their mesh parts.
         for _, descendant in ipairs(clone:GetDescendants()) do
             if descendant:IsA("BasePart") then
                 descendant.Anchored = true
                 descendant.CanTouch = true
                 descendant.CanQuery = true
+
+                if tint then
+                    descendant.Color = tint
+                    descendant.Material = material or Enum.Material.Wood
+                end
+
+                if descendant:IsA("MeshPart") then
+                    descendant.TextureID = ""
+                end
             end
         end
+
+        local boxCFrame, boxSize = clone:GetBoundingBox()
+        local rotation = CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
+        local targetBoxCFrame = CFrame.new(
+            targetPosition.X,
+            targetPosition.Y + boxSize.Y / 2,
+            targetPosition.Z
+        ) * rotation
+
+        local pivot = clone:GetPivot()
+        local boxOffset = pivot:PointToObjectSpace(boxCFrame.Position)
+        clone:PivotTo(targetBoxCFrame * CFrame.new(-boxOffset))
 
         return clone, boxSize
     end
 
+    local function addChairSeat(chairModel, seatName)
+        local boxCFrame, boxSize = chairModel:GetBoundingBox()
+        local seat = Instance.new("Seat")
+        seat.Name = seatName
+        seat.Size = Vector3.new(
+            math.max(1.8, boxSize.X * 0.82),
+            0.45,
+            math.max(1.8, boxSize.Z * 0.82)
+        )
+        seat.CFrame = CFrame.new(
+            boxCFrame.Position.X,
+            center.Y + 1.5 + 2.15,
+            boxCFrame.Position.Z
+        ) * CFrame.Angles(0, math.rad(chairModel:GetPivot().Rotation:ToOrientation()), 0)
+        seat.Transparency = 1
+        seat.Anchored = true
+        seat.CanCollide = false
+        seat.CanTouch = true
+        seat.Parent = chairModel
+    end
+
     local floorY = center.Y + 1.5
 
-    -- Dining tables with chairs on opposing sides and clear walking lanes.
+    -- Imported furniture, scaled to Roblox avatar proportions and grounded on the floor.
+    local walnut = Color3.fromRGB(104, 67, 47)
+    local upholstery = Color3.fromRGB(216, 203, 179)
+    local boothGreen = Color3.fromRGB(40, 83, 66)
+    local metalColor = Color3.fromRGB(37, 40, 43)
+
     local diningTablePositions = {
-        center + Vector3.new(7, floorY - center.Y, 3),
-        center + Vector3.new(16, floorY - center.Y, 3),
+        center + Vector3.new(7, floorY - center.Y, 2),
+        center + Vector3.new(16, floorY - center.Y, 2),
     }
 
     for index, position in ipairs(diningTablePositions) do
@@ -261,41 +313,63 @@ function RestaurantService:CreateRestaurant(player, plot)
             "DiningTable",
             "DiningTable_" .. index,
             position,
-            0
+            0,
+            1.55,
+            walnut,
+            Enum.Material.Wood
         )
 
         if tableModel and tableSize then
-            local halfWidth = math.max(tableSize.X / 2, 2)
-            local halfDepth = math.max(tableSize.Z / 2, 1.25)
+            local halfWidth = math.max(tableSize.X / 2, 2.2)
             local chairGap = 1.0
 
-            placeTemplate(
+            local leftChair = placeTemplate(
                 "DiningChair",
                 "DiningChair_" .. index .. "_Left",
                 position + Vector3.new(-halfWidth - chairGap, 0, 0),
-                90
+                90,
+                1.9,
+                upholstery,
+                Enum.Material.Fabric
             )
-            placeTemplate(
+
+            local rightChair = placeTemplate(
                 "DiningChair",
                 "DiningChair_" .. index .. "_Right",
                 position + Vector3.new(halfWidth + chairGap, 0, 0),
-                -90
+                -90,
+                1.9,
+                upholstery,
+                Enum.Material.Fabric
             )
+
+            if leftChair then
+                addChairSeat(leftChair, "SitSeat")
+            end
+            if rightChair then
+                addChairSeat(rightChair, "SitSeat")
+            end
         end
     end
 
-    -- Green booth seating against the rear dining wall.
+    -- Booths along the rear wall, kept clear of the table seating lane.
     placeTemplate(
         "BootBench",
         "BoothBench_Left",
-        center + Vector3.new(7, floorY - center.Y, 12),
-        180
+        center + Vector3.new(7, floorY - center.Y, 13),
+        180,
+        1.55,
+        boothGreen,
+        Enum.Material.Fabric
     )
     placeTemplate(
         "BootBench",
         "BoothBench_Right",
-        center + Vector3.new(17, floorY - center.Y, 12),
-        180
+        center + Vector3.new(17, floorY - center.Y, 13),
+        180,
+        1.55,
+        boothGreen,
+        Enum.Material.Fabric
     )
 
     -- Warm ceiling lights mounted below the fixed roof.
