@@ -248,11 +248,15 @@ function RestaurantService:CreateRestaurant(player, plot)
                 descendant.CanTouch = true
                 descendant.CanQuery = true
 
-                -- Preserve imported mesh textures and SurfaceAppearance maps.
-                -- Only recolor plain Parts; tinting MeshParts can wash out their texture.
-                if tint and not descendant:IsA("MeshPart") then
-                    descendant.Color = tint
-                    descendant.Material = material or Enum.Material.Wood
+                -- Keep authored texture maps when present. Some imported meshes have
+                -- no texture at all, so give those meshes the furniture palette instead.
+                if tint then
+                    local hasSurfaceAppearance = descendant:FindFirstChildOfClass("SurfaceAppearance") ~= nil
+                    local hasTexture = descendant:IsA("MeshPart") and descendant.TextureID ~= ""
+                    if not hasSurfaceAppearance and not hasTexture then
+                        descendant.Color = tint
+                        descendant.Material = material or Enum.Material.SmoothPlastic
+                    end
                 end
             end
         end
@@ -282,9 +286,9 @@ function RestaurantService:CreateRestaurant(player, plot)
             math.max(1.4, boxSize.Z * 0.78)
         )
 
-        -- Match the invisible seat's facing direction to the chair mesh.
+        -- Place the seat at a realistic sitting height above the floor.
         local _, chairYaw, _ = chairModel:GetPivot():ToOrientation()
-        local seatHeight = math.clamp(boxSize.Y * 0.42, 1.25, 1.65)
+        local seatHeight = math.clamp(boxSize.Y * 0.34, 1.05, 1.4)
         seat.CFrame = CFrame.new(
             boxCFrame.Position.X,
             center.Y + 1.5 + seatHeight,
@@ -329,7 +333,7 @@ function RestaurantService:CreateRestaurant(player, plot)
                 "DiningChair",
                 "DiningChair_" .. index .. "_Left",
                 position + Vector3.new(-halfWidth - chairGap, 0, 0),
-                90,
+                -90,
                 1.9,
                 upholstery,
                 Enum.Material.Fabric
@@ -339,7 +343,7 @@ function RestaurantService:CreateRestaurant(player, plot)
                 "DiningChair",
                 "DiningChair_" .. index .. "_Right",
                 position + Vector3.new(halfWidth + chairGap, 0, 0),
-                -90,
+                90,
                 1.9,
                 upholstery,
                 Enum.Material.Fabric
