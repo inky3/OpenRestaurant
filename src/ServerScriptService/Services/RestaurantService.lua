@@ -252,8 +252,8 @@ function RestaurantService:CreateRestaurant(player, plot)
 
     -- Dining tables with chairs on opposing sides and clear walking lanes.
     local diningTablePositions = {
-        Vector3.new(7, floorY, 3),
-        Vector3.new(16, floorY, 3),
+        center + Vector3.new(7, floorY - center.Y, 3),
+        center + Vector3.new(16, floorY - center.Y, 3),
     }
 
     for index, position in ipairs(diningTablePositions) do
