@@ -1,4 +1,5 @@
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -25,6 +26,22 @@ local CustomerService = require(
     Services:WaitForChild("CustomerService")
 )
 
+local EmployeeRules = require(
+    Services:WaitForChild("EmployeeRules")
+)
+
+local EmployeeService = require(
+    Services:WaitForChild("EmployeeService")
+)
+
+local KitchenService = require(
+    Services:WaitForChild("KitchenService")
+)
+
+local CookingRules = require(
+    Services:WaitForChild("CookingRules")
+)
+
 local FurnitureService = require(
     Services:WaitForChild("FurnitureService")
 )
@@ -49,6 +66,28 @@ local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
 local MAX_HISTORY = 50
 local UNLIMITED_INGREDIENT_STOCK = 999999
+
+local function describeChefs(chefs)
+    local result = {}
+
+    for _, chef in ipairs(chefs) do
+        local traits = {}
+
+        for _, name in ipairs(chef.Traits) do
+            table.insert(traits, (EmployeeRules.IsGoodTrait(name) and "+ " or "- ") .. name)
+        end
+
+        table.insert(result, {
+            Name = chef.Name,
+            Skill = chef.Skill,
+            Fee = chef.Fee,
+            Share = math.floor(EmployeeRules.GetStats(chef).Share * 100 + 0.5),
+            Traits = table.concat(traits, "   "),
+        })
+    end
+
+    return result
+end
 
 local function getRestaurantData(player)
     local profiles = RestaurantProfileService:GetOwnedRestaurants(player)
@@ -83,6 +122,9 @@ local function getRestaurantData(player)
 
             Settings = profile.Settings,
             Ratings = profile.Ratings,
+            Stars = CookingRules.GetStars(profile.Ratings),
+            Employees = describeChefs(profile.Employees),
+            Candidates = describeChefs(EmployeeService:GetCandidates(profile)),
         })
     end
 
@@ -106,6 +148,15 @@ local function getPublicCatalog()
     end
 
     return result
+end
+
+-- The hints on the player's screen use this.
+local function updateMenuSize(player, profile)
+    local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    if model then
+        model:SetAttribute("MenuSize", #profile.Menu.Items)
+    end
 end
 
 local function isValidPrice(price)
@@ -238,6 +289,43 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
+        if action == "HireChef" or action == "FireChef" or action == "RefreshChefs" then
+            local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not model or not playerProfile then
+                return false, "Restaurant building not found"
+            end
+
+            local success, problem
+
+            if action == "HireChef" then
+                success, problem = EmployeeService:Hire(model, profile, playerProfile, data.Index)
+            elseif action == "FireChef" then
+                success, problem = EmployeeService:Fire(profile, data.Index)
+            else
+                success, problem = EmployeeService:RefreshCandidates(profile, playerProfile)
+            end
+
+            if not success then
+                return false, problem
+            end
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "SetHelper" then
+            local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+            local helper = type(data.UserId) == "number" and Players:GetPlayerByUserId(data.UserId)
+
+            if not model or not helper or helper == player or type(data.IsHelper) ~= "boolean" then
+                return false, "Player not found"
+            end
+
+            KitchenService:SetHelper(model, helper, data.IsHelper)
+            return true, getRestaurantData(player)
+        end
+
         if action == "Collect" then
             local amount = data.Amount
 
@@ -361,7 +449,9 @@ function RestaurantManagementService:Init()
                 CreatedAt = os.time(),
             }
 
+            recipe.FairPrice = math.floor(CookingRules.GetFairPrice(recipe))
             table.insert(profile.Menu.Items, recipe)
+            updateMenuSize(player, profile)
 
             print(
                 "[Recipe] Created:",
@@ -381,6 +471,7 @@ function RestaurantManagementService:Init()
             end
 
             table.remove(profile.Menu.Items, index)
+            updateMenuSize(player, profile)
             return true, getRestaurantData(player)
         end
 

@@ -1,0 +1,117 @@
+
+-- Characters that customers and chefs share: creating, walking, talking.
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+local WALK_ANIMATION = "rbxassetid://507777826"
+
+local SKIN_COLORS = {
+    Color3.fromRGB(240, 205, 175), Color3.fromRGB(205, 155, 115),
+    Color3.fromRGB(150, 100, 70), Color3.fromRGB(95, 65, 45),
+}
+
+local Npc = {}
+
+-- Yields. The restaurant may be gone by the time it returns.
+function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
+    local skin = SKIN_COLORS[math.random(#SKIN_COLORS)]
+
+    local description = Instance.new("HumanoidDescription")
+    description.HeadColor = skin
+    description.LeftArmColor = skin
+    description.RightArmColor = skin
+    description.TorsoColor = shirtColor
+    description.LeftLegColor = trouserColor
+    description.RightLegColor = trouserColor
+
+    local npc = Players:CreateHumanoidModelFromDescriptionAsync(
+        description, Enum.HumanoidRigType.R15
+    )
+    npc.Name = name
+
+    local humanoid = npc:FindFirstChildOfClass("Humanoid")
+    humanoid.WalkSpeed = walkSpeed
+    humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+
+    local bubble = Instance.new("BillboardGui")
+    bubble.Name = "Bubble"
+    bubble.Size = UDim2.fromOffset(190, 48)
+    bubble.StudsOffset = Vector3.new(0, 2.6, 0)
+    bubble.MaxDistance = 70
+    bubble.AlwaysOnTop = true
+    bubble.Enabled = false
+    bubble.Parent = npc:FindFirstChild("Head")
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundColor3 = Color3.fromRGB(255, 252, 244)
+    label.TextColor3 = Color3.fromRGB(45, 40, 35)
+    label.TextSize = 14
+    label.TextWrapped = true
+    label.Font = Enum.Font.GothamBold
+    label.Parent = bubble
+
+    npc:PivotTo(CFrame.new(position))
+    npc.Parent = parent
+
+    if npc:IsDescendantOf(Workspace) then
+        npc.HumanoidRootPart:SetNetworkOwner(nil)
+    end
+
+    return npc, humanoid
+end
+
+function Npc.Say(npc, text)
+    local head = npc:FindFirstChild("Head")
+
+    if head then
+        head.Bubble.TextLabel.Text = text
+        head.Bubble.Enabled = true
+    end
+end
+
+function Npc.LoadAnimation(humanoid, id)
+    local animation = Instance.new("Animation")
+    animation.AnimationId = id
+
+    local track = humanoid:FindFirstChildOfClass("Animator"):LoadAnimation(animation)
+    track.Looped = true
+
+    return track
+end
+
+-- Returns false if the character was removed on the way.
+function Npc.Walk(npc, humanoid, points)
+    if not npc:IsDescendantOf(Workspace) then
+        return false
+    end
+
+    local track = Npc.LoadAnimation(humanoid, WALK_ANIMATION)
+    track:Play()
+
+    for _, point in ipairs(points) do
+        local deadline = os.clock() + 7
+        humanoid:MoveTo(point)
+
+        while npc:IsDescendantOf(Workspace) do
+            local offset = npc:GetPivot().Position - point
+
+            if Vector3.new(offset.X, 0, offset.Z).Magnitude < 1 then
+                break
+            end
+
+            if os.clock() > deadline then
+                npc:PivotTo(CFrame.new(point))
+                break
+            end
+
+            task.wait(0.1)
+        end
+    end
+
+    track:Stop()
+
+    return npc:IsDescendantOf(Workspace)
+end
+
+return Npc

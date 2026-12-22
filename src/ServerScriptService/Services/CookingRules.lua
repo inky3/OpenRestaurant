@@ -11,6 +11,8 @@ local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
 local MAX_FAIR_PRICE = 400
 
+local WEIGHTS = { Taste = 2, Service = 2, Price = 2, Decoration = 1, Variety = 1, Creativity = 1 }
+
 local GOOD_PAIRS = {
     egg = { "rice", "flour", "tomato", "milk", "noodle", "onion" },
     rice = { "chicken", "beef", "shrimp", "garlic" },
@@ -92,8 +94,24 @@ function CookingRules.GetTaste(recipe)
     return math.clamp(taste, 1, 5)
 end
 
--- quality: 0 to 1, how well the player did at the kitchen stations.
-function CookingRules.Review(recipe, price, quality, waitSeconds)
+-- The food, the wait and the price matter twice as much as the rest.
+-- Works for one review and for a restaurant's ratings. 0 means never rated.
+function CookingRules.GetStars(ratings)
+    local total, weights = 0, 0
+
+    for key, weight in pairs(WEIGHTS) do
+        if ratings[key] > 0 then
+            total += ratings[key] * weight
+            weights += weight
+        end
+    end
+
+    return weights > 0 and total / weights or 3
+end
+
+-- quality: 0 to 1, how well the cook did at the kitchen stations.
+-- decorCount and menuSize describe the restaurant.
+function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize)
     local review = {
         Taste = math.max(1, CookingRules.GetTaste(recipe) * (0.4 + 0.6 * quality)),
         Service = math.clamp(5 - 4 * waitSeconds / CookingRules.PATIENCE_SECONDS, 1, 5),
@@ -102,7 +120,11 @@ function CookingRules.Review(recipe, price, quality, waitSeconds)
         ),
     }
 
-    review.Overall = (review.Taste + review.Service + review.Price) / 3
+    review.Decoration = math.min(1 + decorCount * 0.3, 5)
+    review.Variety = math.min(1 + menuSize * 0.8, 5)
+    review.Creativity = math.min(1 + #recipe.Ingredients * 0.8, 5)
+
+    review.Overall = CookingRules.GetStars(review)
     review.Tip = review.Overall >= 4 and math.floor(price * 0.15) or 0
 
     if quality < 0.4 then
@@ -126,9 +148,14 @@ end
 function CookingRules.AddReview(ratings, review)
     local count = ratings.ReviewCount
 
-    for _, key in ipairs({ "Taste", "Service", "Price" }) do
-        local value = review[key] or (count > 0 and ratings[key] or 3)
-        ratings[key] = (ratings[key] * count + value) / (count + 1)
+    for key in pairs(WEIGHTS) do
+        local value = review[key]
+
+        if value and ratings[key] == 0 then
+            ratings[key] = value -- 0 means never rated
+        elseif value then
+            ratings[key] = (ratings[key] * count + value) / (count + 1)
+        end
     end
 
     ratings.ReviewCount = count + 1

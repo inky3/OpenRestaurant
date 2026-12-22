@@ -79,6 +79,7 @@ local function addToRestaurant(model, entry)
         station.CanCollide = false
         station.Anchored = true
         station:SetAttribute("Step", item.Station)
+        station:SetAttribute("Uid", entry.Uid)
         station:SetAttribute("OwnerUserId", model:GetAttribute("OwnerUserId"))
         station.Parent = built
         CollectionService:AddTag(station, "KitchenStation")
@@ -98,6 +99,24 @@ local function findEntry(layout, uid)
             return entry, index
         end
     end
+end
+
+-- The closest station for a cooking step. A kitchen can have several.
+function FurnitureService:FindStation(ownerUserId, step, position)
+    local best, bestDistance
+
+    for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
+        if station:GetAttribute("OwnerUserId") == ownerUserId
+            and station:GetAttribute("Step") == step then
+            local distance = (station.Position - position).Magnitude
+
+            if not best or distance < bestDistance then
+                best, bestDistance = station, distance
+            end
+        end
+    end
+
+    return best
 end
 
 function FurnitureService:Build(model, profile)

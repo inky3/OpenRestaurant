@@ -105,10 +105,10 @@ function LayoutRules.CanPlace(layout, id, x, z, r, ignoredUid)
     return true
 end
 
--- Walks from the entrance to the free cell beside the item that is closest to the
+-- Walks from the entrance (or from fromX, fromZ in studs) to the free cell beside the item that is closest to the
 -- target (the item's middle by default). Returns { { X, Z }, ... } in studs from the
 -- middle of the plot, only the corners, or nil if there is no way.
-function LayoutRules.FindPath(layout, entry, targetX, targetZ)
+function LayoutRules.FindPath(layout, entry, targetX, targetZ, fromX, fromZ)
     local occupied = LayoutRules.GetOccupied(layout)
     local width, depth = LayoutRules.GetFootprint(entry.Id, entry.R)
 
@@ -117,6 +117,12 @@ function LayoutRules.FindPath(layout, entry, targetX, targetZ)
     end
 
     local start = { X = ENTRANCE.MaxX, Z = 1 }
+
+    if fromX then
+        start.X = math.clamp(math.floor(fromX / CELL + COLUMNS / 2) + 1, 1, COLUMNS)
+        start.Z = math.clamp(math.floor(fromZ / CELL + ROWS / 2) + 1, 1, ROWS)
+    end
+
     local queue = { start }
     local seen = { [key(start.X, start.Z)] = true }
     local best, bestDistance

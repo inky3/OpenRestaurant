@@ -149,6 +149,7 @@ end
 function methods:MoveTo(p) self.Parent:PivotTo(CFrame.new(p)) end
 function methods:Sit(h) h.Sit = true end
 function methods:EquipTool(t) t.Parent = self.Parent end
+function methods:GetPlayingAnimationTracks() return {} end
 function methods:LoadAnimation() return { Play = function() end, Stop = function() end } end
 Instance = { new = new }
 
@@ -232,7 +233,7 @@ for _, name in ipairs({ "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "CookingRules", "CustomerService", "FurnitureService", "IngredientCatalog", "KitchenService", "NameFilter", "PartModels",
+for _, name in ipairs({ "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenService", "NameFilter", "Npc", "PartModels",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -311,6 +312,7 @@ assert(model(ink), "claiming builds a restaurant")
 local id = data(ink).RestaurantId
 
 -- Menu
+math.randomseed(tonumber(arg and arg[1]) or 1)
 assert(not call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }), "cannot open without a menu")
 assert(dish(ink), "a 16-letter Thai name is allowed")
 for _, bad in ipairs({ { Name = "badword soup" }, { Name = "\255\255\255" }, { Name = 5 }, { Method = "Nuke" },
@@ -327,7 +329,7 @@ assert(data(ink).Menu[1].Price == 80)
 
 -- Cook and serve
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
-run(30, function() return waitingCustomer(ink) end)
+run(120, function() return waitingCustomer(ink) end)
 local customer = assert(waitingCustomer(ink), "a customer orders")
 use(ink, "Stove")
 assert(lastToast[ink]:find("fridge"), "must take the order first")
@@ -350,7 +352,7 @@ assert(ink.Character:FindFirstChild("ข้าวผัดกะเพราไ�
 
 local stranger = join("Stranger", 2)
 station(ink, "Storage").StationPrompt.Triggered:Fire(stranger)
-assert(lastToast[stranger]:find("not your kitchen"))
+assert(lastToast[stranger]:find("Ask the owner"))
 assert(not call(stranger, "Collect", { RestaurantId = id, Amount = 1 }), "only the owner collects")
 
 local prompt = customer.HumanoidRootPart.ServePrompt
@@ -358,10 +360,44 @@ prompt.Triggered:Fire(ink)
 prompt.Triggered:Fire(ink)
 local d = data(ink)
 assert(d.Balance == 92, "price plus 15% tip, paid once: " .. d.Balance)
-assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount == 1)
+assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
 assert(not ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the plate is gone")
 assert(call(ink, "Collect", { RestaurantId = id, Amount = 92 }))
 assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2092)
+
+-- A friend helps
+assert(not call(stranger, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }), "only the owner adds helpers")
+assert(not call(ink, "SetHelper", { RestaurantId = id, UserId = 99, IsHelper = true }))
+assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }))
+run(120, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
+local function useAt(p, owner, step)
+    local s = station(owner, step)
+    p.Character:PivotTo(CFrame.new(s.Position))
+    s.StationPrompt.Triggered:Fire(p)
+end
+useAt(stranger, ink, "Storage")
+assert(lastStatus[stranger].Dish, "the helper has an order")
+local order = model(ink):GetAttribute("WaitingOrders")
+assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = false }))
+assert(lastStatus[stranger] == nil and model(ink):GetAttribute("WaitingOrders") == order + 1, "the order is free again")
+assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }))
+useAt(stranger, ink, "Storage")
+useAt(stranger, ink, "Prep") run(2) finish(stranger, 1)
+useAt(stranger, ink, "Stove") run(7) finish(stranger, 1)
+useAt(stranger, ink, "Plate")
+local before = data(ink).Balance
+for _, c in ipairs(model(ink):GetChildren()) do
+    local serve = c.Name == "Customer" and c.HumanoidRootPart:FindFirstChild("ServePrompt")
+    if serve then serve.Triggered:Fire(stranger) end
+end
+local cash = require(folder.PlayerProfileService):GetProfile(stranger).Economy.Cash
+assert(cash > 2000 and data(ink).Balance > before, "helper and owner both earn")
+local sale = data(ink).SalesHistory[#data(ink).SalesHistory]
+assert(cash - 2000 + data(ink).Balance - before == sale.Amount, "no money appears or disappears")
+assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = false }))
+local start = data(ink).PlayerCash
+assert(call(ink, "Collect", { RestaurantId = id, Amount = data(ink).Balance }))
+local extra = data(ink).PlayerCash - start
 
 -- Editing the layout
 local function edit(action, d)
@@ -373,7 +409,7 @@ call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }), "no editing with customers inside")
 run(200)
 assert(edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }))
-assert(data(ink).PlayerCash == 2032)
+assert(data(ink).PlayerCash == 2032 + extra)
 for _, bad in ipairs({ { X = 19, Z = 12 }, { X = 10, Z = 1 }, { X = 0, Z = 5 }, { X = 21, Z = 5 }, { X = 1.5, Z = 7 },
     { X = 0 / 0, Z = 7 }, { X = math.huge, Z = 7 }, { X = "1", Z = 7 }, { X = 2, Z = 8, R = 4 }, { X = 2, Z = 8, Id = "Castle" } }) do
     assert(not edit("PlaceFurniture", { Id = bad.Id or "Plant", X = bad.X, Z = bad.Z, R = bad.R or 0 }), "bad spot accepted")
@@ -383,14 +419,14 @@ local plantUid = data(ink).Layout[#data(ink).Layout].Uid
 assert(edit("MoveFurniture", { Uid = plantUid, X = 19, Z = 13, R = 1 }))
 assert(edit("SellFurniture", { Uid = plantUid }))
 assert(not edit("SellFurniture", { Uid = plantUid }), "sold twice")
-assert(data(ink).PlayerCash == 2062, "half the price back")
+assert(data(ink).PlayerCash == 2062 + extra, "half the price back")
 local stove
 for _, entry in ipairs(data(ink).Layout) do if entry.Id == "Stove" then stove = entry end end
 assert(edit("SellFurniture", { Uid = stove.Uid }))
 local opened, why = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
 assert(not opened and why:find("stove"), "cannot open without a stove")
 assert(edit("PlaceFurniture", { Id = "Stove", X = 4, Z = 15, R = 0 }))
-assert(data(ink).PlayerCash == 1662)
+assert(data(ink).PlayerCash == 1662 + extra)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
 -- Ignored customers leave, free their seats and lower the rating
@@ -403,6 +439,29 @@ end
 assert(data(ink).Ratings.ReviewCount > 6, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
+-- Chefs run the restaurant alone
+local function chefs()
+    local n = 0
+    for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Chef" then n = n + 1 end end
+    return n
+end
+for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not call(ink, "HireChef", { RestaurantId = id, Index = bad })) end
+local fee, wallet = data(ink).Candidates[1].Fee, data(ink).PlayerCash
+assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
+assert(data(ink).PlayerCash == wallet - fee and #data(ink).Candidates == 2 and #data(ink).Employees == 1)
+local orders = data(ink).TotalOrders
+run(400)
+assert(chefs() == 1 and data(ink).TotalOrders >= orders + 5, "the chef serves: " .. data(ink).TotalOrders - orders)
+assert(data(ink).TotalExpenses > 0, "the chef is paid")
+assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
+run(20)
+assert(call(ink, "FireChef", { RestaurantId = id, Index = 1 }))
+run(60)
+assert(chefs() == 1 and #data(ink).Employees == 1, "a fired chef leaves")
+assert(not call(ink, "FireChef", { RestaurantId = id, Index = 2 }))
+assert(call(ink, "RefreshChefs", { RestaurantId = id }) and #data(ink).Candidates == 3)
+local savedCash = data(ink).PlayerCash
+
 -- Leaving removes the building; coming back restores the restaurant on any plot
 leave(ink)
 assert(not workspace.Restaurants:FindFirstChild("Restaurant_1"), "the building is removed")
@@ -411,7 +470,9 @@ assert(model(stranger), "the plot can be claimed again")
 ink = join("Ink", 1)
 claim(ink, 20)
 assert(model(ink) and data(ink).Menu[1].Name == "ข้าวผัดกะเพราไก่", "the menu was saved")
-assert(data(ink).PlayerCash == 1662, "the wallet was saved")
+assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
+run(5)
+assert(chefs() == 1, "chefs come back")
 assert(#data(ink).Layout == 19, "the layout was saved")
 assert(not data(ink).IsOpen, "it reopens closed")
 
@@ -423,7 +484,7 @@ ink = join("Ink", 1)
 assert(ink:GetAttribute("SaveDisabled"))
 claim(ink, 5)
 leave(ink)
-assert(database.Player_1.Economy.Cash == 1662, "a failed load never overwrites the save")
+assert(database.Player_1.Economy.Cash == savedCash, "a failed load never overwrites the save")
 
 -- The grid
 local Layout = require(shared.LayoutRules)
@@ -439,6 +500,14 @@ assert(not Layout.FindPath(walled, walled[1]), "walls block customers")
 table.remove(walled, 10)
 local path = assert(Layout.FindPath(walled, walled[1]), "one gap is enough")
 for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
+
+local EmployeeRules = require(folder.EmployeeRules)
+for _ = 1, 500 do
+    local c = EmployeeRules.CreateCandidate()
+    local stats = EmployeeRules.GetStats(c)
+    assert(#c.Traits >= 1 and #c.Traits <= 3)
+    assert(stats.Speed > 0 and stats.Quality > 0 and stats.Quality < 1 and stats.Share < 0.5 and stats.BurnChance >= 0)
+end
 
 -- Taste
 local Rules = require(folder.CookingRules)

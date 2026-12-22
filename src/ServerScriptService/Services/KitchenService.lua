@@ -6,12 +6,16 @@ local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
+local DishModel = require(script.Parent.DishModel)
+local FurnitureService = require(script.Parent.FurnitureService)
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
-local PartModels = require(script.Parent.PartModels)
+local PlayerProfileService = require(script.Parent.PlayerProfileService)
 
 local KitchenService = {}
 
 local MAX_STATION_DISTANCE = 16
+local SECONDS_PER_DISH = 30
+local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 
 local STATIONS = {
     Storage = { Action = "Take order & ingredients" },
@@ -31,26 +35,6 @@ local event
 
 -- [player] = { Order, Steps, Index, Scores, Token, Minigame, Plate }
 local jobs = {}
-
--- The closest station for a step. A kitchen can have several.
-local function findStation(player, step)
-    local character = player.Character
-    local position = character and character:GetPivot().Position or Vector3.new(0, 0, 0)
-    local best, bestDistance
-
-    for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
-        if station:GetAttribute("OwnerUserId") == player.UserId
-            and station:GetAttribute("Step") == step then
-            local distance = (station.Position - position).Magnitude
-
-            if not best or distance < bestDistance then
-                best, bestDistance = station, distance
-            end
-        end
-    end
-
-    return best
-end
 
 local function toast(player, text)
     event:FireClient(player, "Toast", text)
@@ -75,7 +59,12 @@ local function sendStatus(player)
 
     if step ~= "Serve" then
         -- Highlight the furniture, not the invisible part inside it.
-        local station = findStation(player, step)
+        local character = player.Character
+        local station = FurnitureService:FindStation(
+            job.Order.Model:GetAttribute("OwnerUserId"),
+            step,
+            character and character:GetPivot().Position or Vector3.new(0, 0, 0)
+        )
         target = station and station.Parent
     end
 
@@ -84,6 +73,11 @@ local function sendStatus(player)
         Text = getHint(job),
         Target = target,
     })
+end
+
+local function canCook(player, model)
+    return model:GetAttribute("OwnerUserId") == player.UserId
+        or model:GetAttribute("Helper_" .. player.UserId) == true
 end
 
 local function clearJob(player)
@@ -121,68 +115,7 @@ local function givePlate(player, job)
         return
     end
 
-    local tool = Instance.new("Tool")
-    tool.Name = job.Order.Recipe.Name
-    tool.CanBeDropped = false
-
-    local handle = Instance.new("Part")
-    handle.Name = "Handle"
-    handle.Size = Vector3.new(0.4, 0.2, 0.4)
-    handle.Transparency = 1
-    handle.CanCollide = false
-    handle.Massless = true
-    handle.Parent = tool
-
-    local function attach(part, offset)
-        part.Anchored = false
-        part.CanCollide = false
-        part.Massless = true
-        part.CFrame = handle.CFrame * offset
-
-        local weld = Instance.new("WeldConstraint")
-        weld.Part0 = handle
-        weld.Part1 = part
-        weld.Parent = part
-
-        part.Parent = tool
-    end
-
-    -- Boiled dishes come in a bowl, everything else on a flat plate.
-    local height = job.Order.Recipe.Method == "Boil" and 0.7 or 0.2
-
-    local dish = Instance.new("Part")
-    dish.Shape = Enum.PartType.Cylinder
-    dish.Size = Vector3.new(height, 2.4, 2.4)
-    dish.Color = Color3.fromRGB(245, 245, 240)
-    dish.Material = Enum.Material.SmoothPlastic
-    attach(dish, CFrame.Angles(0, 0, math.rad(90)))
-
-    -- Badly cooked food looks burnt.
-    local burnt = (1 - getQuality(job)) * 0.85
-    local portions = {}
-
-    for _, item in ipairs(job.Order.Recipe.Ingredients) do
-        for _ = 1, math.min(item.Quantity, 3) do
-            table.insert(portions, item.IngredientId)
-        end
-    end
-
-    for index, id in ipairs(portions) do
-        -- A spiral, so any number of portions spreads over the plate.
-        local angle = index * 2.4
-        local radius = 0.75 * math.sqrt((index - 1) / #portions)
-        local spot = CFrame.new(
-            math.cos(angle) * radius,
-            height / 2 + (index % 3) * 0.06,
-            math.sin(angle) * radius
-        ) * CFrame.Angles(0, angle, 0)
-
-        for _, piece in ipairs(PartModels.Food[id]():GetChildren()) do
-            piece.Color = piece.Color:Lerp(Color3.fromRGB(25, 20, 18), burnt)
-            attach(piece, spot * piece.CFrame)
-        end
-    end
-
+    local tool = DishModel.Create(job.Order.Recipe, getQuality(job))
     tool.Parent = player:FindFirstChildOfClass("Backpack")
     humanoid:EquipTool(tool)
     job.Plate = tool
@@ -234,10 +167,12 @@ end
 
 local function onStation(player, station)
     local step = station:GetAttribute("Step")
-    local model = Workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+    local model = Workspace.Restaurants:FindFirstChild(
+        "Restaurant_" .. station:GetAttribute("OwnerUserId")
+    )
 
-    if not model or station:GetAttribute("OwnerUserId") ~= player.UserId then
-        toast(player, "This is not your kitchen")
+    if not model or not canCook(player, model) then
+        toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
         return
     end
 
@@ -249,12 +184,12 @@ local function onStation(player, station)
             return
         end
 
-        local order = CustomerService:TakeNextOrder(model)
+        local order = CustomerService:TakeNextOrder(model, SECONDS_PER_DISH)
 
         if not order then
             toast(player, model:GetAttribute("IsOpen")
                 and "No orders waiting"
-                or "Open your restaurant first: MANAGE > Settings")
+                or "The restaurant is closed. The owner opens it in MANAGE > Settings")
             return
         end
 
@@ -269,7 +204,9 @@ local function onStation(player, station)
         return
     end
 
-    if job.Steps[job.Index] ~= step then
+    if job.Order.Model ~= model then
+        toast(player, "Finish your order in the other restaurant first")
+    elseif job.Steps[job.Index] ~= step then
         toast(player, "Next: " .. getHint(job))
     elseif step == "Plate" then
         advance(player, job)
@@ -317,8 +254,19 @@ local function onServeRequested(player, order)
         return
     end
 
-    local review = CustomerService:Serve(order, getQuality(job))
+    local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
+    local review = CustomerService:Serve(order, getQuality(job), isHelper and HELPER_SHARE or 0)
     clearJob(player)
+
+    local profile = PlayerProfileService:GetProfile(player)
+
+    if review and isHelper and profile then
+        profile.Economy.Cash += review.Cut
+        toast(player, string.format(
+            "%.1f ★  %s  You earned ฿%d", review.Overall, review.Comment, review.Cut
+        ))
+        return
+    end
 
     if review then
         toast(player, string.format(
@@ -362,7 +310,35 @@ local function welcomeOwner(model)
     local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
 
     if owner then
-        toast(owner, "Create a dish in MANAGE > Menu, then open in MANAGE > Settings")
+        toast(owner, "Welcome to your restaurant!")
+    end
+end
+
+-- Gives the order back, so someone else can cook it.
+function KitchenService:DropJob(player)
+    local job = jobs[player]
+
+    if job then
+        clearJob(player)
+        CustomerService:ReleaseOrder(job.Order)
+    end
+end
+
+-- Helpers are only for this visit; nothing is saved.
+function KitchenService:SetHelper(model, player, isHelper)
+    model:SetAttribute("Helper_" .. player.UserId, isHelper or nil)
+
+    if isHelper then
+        toast(player, "You can now cook at " .. model:GetAttribute("RestaurantName")
+            .. " and earn " .. HELPER_SHARE * 100 .. "% of each dish you serve")
+        return
+    end
+
+    local job = jobs[player]
+
+    if job and job.Order.Model == model then
+        KitchenService:DropJob(player)
+        toast(player, "You are no longer a helper here")
     end
 end
 
@@ -380,7 +356,7 @@ function KitchenService:Init()
     Workspace.Restaurants.ChildAdded:Connect(welcomeOwner)
 
     Players.PlayerRemoving:Connect(function(player)
-        jobs[player] = nil
+        KitchenService:DropJob(player)
     end)
 
     print("[Kitchen] Service initialized")

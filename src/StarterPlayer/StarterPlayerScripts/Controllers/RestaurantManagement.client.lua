@@ -310,17 +310,22 @@ local function renderOverview()
 
     local ratings = restaurant.Ratings
 
+    local function rating(key)
+        return ratings[key] > 0 and string.format("%.1f", ratings[key]) or "–"
+    end
+
     if ratings.ReviewCount == 0 then
         card("RATING", "No reviews yet")
     else
         card(
             string.format(
-                "RATING • taste %.1f • service %.1f • price %.1f",
-                ratings.Taste, ratings.Service, ratings.Price
+                "taste %s • service %s • price %s • decor %s • variety %s • creativity %s",
+                rating("Taste"), rating("Service"), rating("Price"),
+                rating("Decoration"), rating("Variety"), rating("Creativity")
             ),
             string.format(
                 "%.1f ★ (%d reviews)",
-                (ratings.Taste + ratings.Service + ratings.Price) / 3,
+                restaurant.Stars,
                 ratings.ReviewCount
             )
         )
@@ -374,9 +379,75 @@ local function renderSettings()
     )
 end
 
-local function renderShop()
-    sectionLabel("PROTOTYPE INGREDIENTS")
-    message("All catalog ingredients are currently unlimited and free. You can use them directly when creating recipes. Ingredient purchasing is disabled during the prototype.")
+local function act(action, data)
+    if busy then
+        return
+    end
+
+    busy = true
+    data.RestaurantId = selectedRestaurant.RestaurantId
+    local success, result = invoke(action, data)
+    busy = false
+
+    if success then
+        refreshAndRender()
+    else
+        showProblem(tostring(result))
+    end
+end
+
+local function renderStaff()
+    local restaurant = selectedRestaurant
+
+    card("PERSONAL WALLET", "฿" .. restaurant.PlayerCash)
+    sectionLabel("YOUR CHEFS")
+
+    if #restaurant.Employees == 0 then
+        message("No chefs yet. A chef cooks and serves on their own, and earns a share of each sale. You cook better and faster.")
+    end
+
+    for index, chef in ipairs(restaurant.Employees) do
+        card(chef.Traits, string.format("%s • skill %d%% • earns %d%%", chef.Name, chef.Skill, chef.Share))
+        actionButton("LET " .. string.upper(chef.Name) .. " GO", COLORS.Red, function()
+            act("FireChef", { Index = index })
+        end)
+    end
+
+    sectionLabel("LOOKING FOR WORK")
+
+    for index, chef in ipairs(restaurant.Candidates) do
+        card(chef.Traits, string.format("%s • skill %d%% • earns %d%%", chef.Name, chef.Skill, chef.Share))
+        actionButton("HIRE FOR ฿" .. chef.Fee, COLORS.Green, function()
+            act("HireChef", { Index = index })
+        end)
+    end
+
+    actionButton("MEET NEW PEOPLE (฿20)", COLORS.Accent, function()
+        act("RefreshChefs", {})
+    end)
+
+    sectionLabel("FRIENDS WHO CAN COOK HERE")
+
+    local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+    local others = Players:GetPlayers()
+
+    if #others == 1 then
+        message("Nobody else is on this server. Helpers earn 30% of each dish they serve.")
+    end
+
+    for _, other in ipairs(others) do
+        if other ~= player and model then
+            local isHelper = model:GetAttribute("Helper_" .. other.UserId) == true
+
+            actionButton(
+                (isHelper and "REMOVE " or "ADD ") .. other.DisplayName,
+                isHelper and COLORS.Red or COLORS.Green,
+                function()
+                    act("SetHelper", { UserId = other.UserId, IsHelper = not isHelper })
+                end
+            )
+        end
+    end
 end
 
 local function renderInventory()
@@ -397,7 +468,7 @@ local function renderInventory()
     end
 
     if not foundStock then
-        message("Your inventory is empty. Visit the Shop to purchase ingredients.")
+        message("Your inventory is empty.")
     end
 end
 
@@ -555,7 +626,7 @@ local function renderMenu()
     end
 
     if availableCount == 0 then
-        message("You have no ingredients in stock. Visit the Shop first.")
+        message("You have no ingredients in stock.")
     else
         actionButton("CREATE RECIPE", COLORS.Green, function()
             if busy then
@@ -639,7 +710,7 @@ local function renderMenu()
             recipeName.Position = UDim2.fromOffset(12, 8)
             recipeName.Size = UDim2.new(1, -115, 0, 24)
 
-            local details = { recipe.Method }
+            local details = { "Fair price ฿" .. (recipe.FairPrice or "?"), recipe.Method }
             for _, ingredient in ipairs(recipe.Ingredients or {}) do
                 table.insert(
                     details,
@@ -754,8 +825,8 @@ render = function()
         renderOverview()
     elseif selectedTab == "Settings" then
         renderSettings()
-    elseif selectedTab == "Shop" then
-        renderShop()
+    elseif selectedTab == "Staff" then
+        renderStaff()
     elseif selectedTab == "Inventory" then
         renderInventory()
     elseif selectedTab == "Collect" then
@@ -770,7 +841,7 @@ end
 local tabs = {
     "Overview",
     "Settings",
-    "Shop",
+    "Staff",
     "Inventory",
     "Collect",
     "Menu",

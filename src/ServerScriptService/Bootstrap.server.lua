@@ -28,12 +28,17 @@ local KitchenService = require(
     Services:WaitForChild("KitchenService")
 )
 
+local EmployeeService = require(
+    Services:WaitForChild("EmployeeService")
+)
+
 -- Initialize services
 PlayerProfileService:Init()
 RestaurantService:Init()
 PlotService:Init()
 CustomerService:Init()
 KitchenService:Init()
+EmployeeService:Init()
 RestaurantManagementService:Init()
 
 -- Server startup message

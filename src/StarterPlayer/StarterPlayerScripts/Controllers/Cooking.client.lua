@@ -5,6 +5,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
@@ -67,12 +68,7 @@ local toastLabel = makeLabel({
     Visible = false,
 }, gui)
 
-local highlight = create("Highlight", {
-    FillColor = ACCENT,
-    FillTransparency = 0.6,
-    OutlineColor = TEXT,
-    Enabled = false,
-}, gui)
+local highlight
 
 local panel = create("Frame", {
     Size = UDim2.fromOffset(340, 170),
@@ -287,14 +283,27 @@ local function showToast(text)
     end)
 end
 
+local currentStatus
+
 local function showStatus(status)
     if not status then
         endMinigame()
     end
 
-    ticket.Visible = status ~= nil
-    highlight.Enabled = status ~= nil
-    highlight.Adornee = status and status.Target
+    currentStatus = status
+
+    if highlight then
+        highlight:Destroy()
+        highlight = nil
+    end
+
+    if status and status.Target then
+        highlight = create("Highlight", {
+            FillColor = ACCENT,
+            FillTransparency = 0.6,
+            OutlineColor = TEXT,
+        }, status.Target)
+    end
 
     if status then
         ticket.Text = status.Dish .. "\n➜ " .. status.Text
@@ -308,6 +317,36 @@ event.OnClientEvent:Connect(function(kind, data)
         showStatus(data)
     elseif kind == "Minigame" then
         startMinigame(data)
+    end
+end)
+
+-- What to do next while no order is being cooked.
+local function getHint()
+    local restaurants = Workspace:FindFirstChild("Restaurants")
+    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    if not model then
+        return "Walk onto a free plot and hold E to claim it"
+    elseif model:GetAttribute("MenuSize") == 0 then
+        return "Create your first dish: MANAGE > Menu"
+    elseif not model:GetAttribute("IsOpen") then
+        return "Open for business: MANAGE > Settings"
+    elseif model:GetAttribute("WaitingOrders") > 0 then
+        return "Orders waiting: " .. model:GetAttribute("WaitingOrders") .. "\n➜ Take one at the fridge"
+    end
+
+    return "Waiting for customers..."
+end
+
+task.spawn(function()
+    while true do
+        if not currentStatus then
+            ticket.Text = getHint()
+        end
+
+        -- The layout editor has its own text in the same place.
+        ticket.Visible = Workspace.CurrentCamera.CameraType ~= Enum.CameraType.Scriptable
+        task.wait(0.5)
     end
 end)
 
