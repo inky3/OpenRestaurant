@@ -189,7 +189,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     part("Dishwasher", Vector3.new(3, 3, 2.5),
         Vector3.new(-8, 3.3, 1), Color3.fromRGB(130, 140, 143), Enum.Material.Metal)
 
-    -- Imported furniture templates. These replace the old procedural placeholders.
+    -- Imported models.
     local ServerStorage = game:GetService("ServerStorage")
     local templates = ServerStorage:WaitForChild("Templates")
 
@@ -198,9 +198,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
         instanceName,
         targetPosition,
         yawDegrees,
-        scale,
-        tint,
-        material
+        scale
     )
         local template = templates:FindFirstChild(templateName, true)
         if not template then
@@ -224,24 +222,11 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
             clone:ScaleTo(scale)
         end
 
-        -- Imported GLB assets may arrive without embedded texture maps.
-        -- Apply the project's furniture palette consistently to their mesh parts.
         for _, descendant in ipairs(clone:GetDescendants()) do
             if descendant:IsA("BasePart") then
                 descendant.Anchored = true
                 descendant.CanTouch = true
                 descendant.CanQuery = true
-
-                -- Keep authored texture maps when present. Some imported meshes have
-                -- no texture at all, so give those meshes the furniture palette instead.
-                if tint then
-                    local hasSurfaceAppearance = descendant:FindFirstChildOfClass("SurfaceAppearance") ~= nil
-                    local hasTexture = descendant:IsA("MeshPart") and descendant.TextureID ~= ""
-                    if not hasSurfaceAppearance and not hasTexture then
-                        descendant.Color = tint
-                        descendant.Material = material or Enum.Material.SmoothPlastic
-                    end
-                end
             end
         end
 
@@ -257,38 +242,10 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
         local boxOffset = pivot:PointToObjectSpace(boxCFrame.Position)
         clone:PivotTo(targetBoxCFrame * CFrame.new(-boxOffset))
 
-        return clone, boxSize
+        return clone
     end
 
-    local function addChairSeat(chairModel, seatName)
-        local boxCFrame, boxSize = chairModel:GetBoundingBox()
-        local seat = Instance.new("Seat")
-        seat.Name = seatName
-        seat.Size = Vector3.new(
-            math.max(1.4, boxSize.X * 0.78),
-            0.35,
-            math.max(1.4, boxSize.Z * 0.78)
-        )
-
-        -- Place the seat at a realistic sitting height above the floor.
-        local _, chairYaw, _ = chairModel:GetPivot():ToOrientation()
-        local seatHeight = math.clamp(boxSize.Y * 0.34, 1.05, 1.4)
-        seat.CFrame = CFrame.new(
-            boxCFrame.Position.X,
-            center.Y + 1.5 + seatHeight,
-            boxCFrame.Position.Z
-        ) * CFrame.Angles(0, chairYaw, 0)
-        seat.Transparency = 1
-        seat.Anchored = true
-        seat.CanCollide = false
-        seat.CanTouch = true
-        seat:SetAttribute("CustomerSeat", true)
-        seat.Parent = chairModel
-    end
-
-    local floorY = center.Y + 1.5
-
-    -- Kitchen appliances from KitchenModels.rbxm.
+    -- Everything below comes from Templates/KitchenModels.rbxm.
     local fridge = placeTemplate(
         "Fridge", "Fridge", center + Vector3.new(-19.05, 1.5, 9.8), 0
     )
@@ -314,83 +271,28 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     addStation(fridge, "FridgeStation", Vector3.new(-18, 5, 9.8))
     addStation(stove, "StoveStation", Vector3.new(-15, 4.5, 14))
 
-    -- Imported furniture, scaled to Roblox avatar proportions and grounded on the floor.
-    local walnut = Color3.fromRGB(104, 67, 47)
-    local upholstery = Color3.fromRGB(216, 203, 179)
-    local boothGreen = Color3.fromRGB(40, 83, 66)
-    local metalColor = Color3.fromRGB(37, 40, 43)
-
-    -- One table with its chairs is 11 studs wide. Customers walk along x = 3 and z = -3
-    -- (see CustomerService), so keep those two lanes clear.
-    local diningTablePositions = {
-        center + Vector3.new(12, floorY - center.Y, 2),
-        center + Vector3.new(12, floorY - center.Y, -8),
-        center + Vector3.new(-11, floorY - center.Y, -8),
-    }
-
-    for index, position in ipairs(diningTablePositions) do
-        local tableModel, tableSize = placeTemplate(
-            "DiningTable",
-            "DiningTable_" .. index,
-            position,
-            0,
-            1.55,
-            walnut,
-            Enum.Material.Wood
+    -- Four-seat cafe tables, about 8.6 x 8 studs each. Customers walk up x = 3, then
+    -- along the table's LaneZ (see CustomerService), so keep those lanes clear.
+    for index, spot in ipairs({
+        { X = 12, Z = -11, LaneZ = -5.5 },
+        { X = -11, Z = -11, LaneZ = -5.5 },
+        { X = 12, Z = 0, LaneZ = -5.5 },
+        { X = 12, Z = 12, LaneZ = 6 },
+    }) do
+        local tableSet = placeTemplate(
+            "restaurant table & chairs for cafe",
+            "CafeTable_" .. index,
+            center + Vector3.new(spot.X, 1.5, spot.Z),
+            0
         )
 
-        if tableModel and tableSize then
-            local halfWidth = math.max(tableSize.X / 2, 2.2)
-            local chairGap = 1.0
-
-            local leftChair = placeTemplate(
-                "DiningChair",
-                "DiningChair_" .. index .. "_Left",
-                position + Vector3.new(-halfWidth - chairGap, 0, 0),
-                -90,
-                1.9,
-                upholstery,
-                Enum.Material.Fabric
-            )
-
-            local rightChair = placeTemplate(
-                "DiningChair",
-                "DiningChair_" .. index .. "_Right",
-                position + Vector3.new(halfWidth + chairGap, 0, 0),
-                90,
-                1.9,
-                upholstery,
-                Enum.Material.Fabric
-            )
-
-            if leftChair then
-                addChairSeat(leftChair, "SitSeat")
-            end
-            if rightChair then
-                addChairSeat(rightChair, "SitSeat")
+        for _, descendant in ipairs(tableSet and tableSet:GetDescendants() or {}) do
+            if descendant:IsA("Seat") then
+                descendant:SetAttribute("CustomerSeat", true)
+                descendant:SetAttribute("LaneZ", spot.LaneZ)
             end
         end
     end
-
-    -- Booths along the rear wall, kept clear of the table seating lane.
-    placeTemplate(
-        "BootBench",
-        "BoothBench_Left",
-        center + Vector3.new(7, floorY - center.Y, 13),
-        180,
-        1.55,
-        boothGreen,
-        Enum.Material.Fabric
-    )
-    placeTemplate(
-        "BootBench",
-        "BoothBench_Right",
-        center + Vector3.new(17, floorY - center.Y, 13),
-        180,
-        1.55,
-        boothGreen,
-        Enum.Material.Fabric
-    )
 
     -- Warm ceiling lights mounted below the fixed roof.
     for index, offset in ipairs({

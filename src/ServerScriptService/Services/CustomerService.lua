@@ -14,13 +14,15 @@ local CustomerService = {
 local WALK_SPEED = 10
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
+local MAX_CUSTOMERS = 6 -- at once; more than one cook can serve only frustrates
 local WALK_ANIMATION = "rbxassetid://507777826"
 local SIT_ANIMATION = "rbxassetid://2506281703"
 
 -- shortcut: fixed lanes for the fixed furniture layout. Use PathfindingService
 -- when players can move furniture.
 local OUTSIDE = Vector3.new(3, 3.5, -29)
-local AISLE = Vector3.new(3, 4.5, -3)
+local AISLE_X = 3
+local STANDING_HEIGHT = 4.5
 
 local COLORS = {
     Color3.fromRGB(198, 83, 70), Color3.fromRGB(70, 120, 180),
@@ -218,7 +220,7 @@ end
 local function visit(model, profile, seat)
     local center = model:GetAttribute("Center")
     local outside = center + OUTSIDE
-    local aisle = center + AISLE
+    local aisle = center + Vector3.new(AISLE_X, STANDING_HEIGHT, seat:GetAttribute("LaneZ"))
     local besideSeat = Vector3.new(seat.Position.X, aisle.Y, aisle.Z)
 
     local npc, humanoid = createCustomer(model, outside)
@@ -295,7 +297,13 @@ local function trySpawn(model)
         end
     end
 
-    if #freeSeats == 0 then
+    local customers = 0
+
+    for _ in pairs(state.TakenSeats) do
+        customers += 1
+    end
+
+    if #freeSeats == 0 or customers >= MAX_CUSTOMERS then
         return
     end
 

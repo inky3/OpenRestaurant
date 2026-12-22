@@ -128,6 +128,7 @@ function methods:Destroy()
 end
 function methods:Clone()
     local c = new(self.ClassName, self.Name)
+    for _, child in ipairs(self._c) do child:Clone().Parent = c end
     return c
 end
 function methods:ScaleTo() end
@@ -218,7 +219,10 @@ for _, name in ipairs({ "CookingRules", "CustomerService", "IngredientCatalog", 
 end
 local templates = new("Folder", "Templates")
 templates.Parent = game:GetService("ServerStorage")
-for _, name in ipairs({ "DiningTable", "DiningChair", "BootBench", "Fridge", "stove", "Frying Pan", "ZOFLR Rice Cooker XL" }) do new("Model", name).Parent = templates end
+for _, name in ipairs({ "Fridge", "stove", "Frying Pan", "ZOFLR Rice Cooker XL" }) do new("Model", name).Parent = templates end
+local cafeTable = new("Model", "restaurant table & chairs for cafe")
+cafeTable.Parent = templates
+for _ = 1, 4 do new("Seat").Parent = cafeTable end
 game.ServerScriptService = nil
 
 local realPrint = print
@@ -331,7 +335,12 @@ assert(call(ink, "Collect", { RestaurantId = id, Amount = 92 }))
 assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2092)
 
 -- Ignored customers leave, free their seats and lower the rating
-run(400)
+for _ = 1, 400 do
+    run(1)
+    local count = 0
+    for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Customer" then count = count + 1 end end
+    assert(count <= 6, "too many customers at once")
+end
 assert(data(ink).Ratings.ReviewCount > 6, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
