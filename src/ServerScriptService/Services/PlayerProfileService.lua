@@ -11,7 +11,7 @@ local PlayerProfileService = {}
 
 local AUTOSAVE_SECONDS = 180
 local ATTEMPTS = 3
-local STUDIO_CASH = 50000
+local STUDIO_CASH = 500000
 
 local Profiles = {}
 local loading = {}

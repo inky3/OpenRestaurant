@@ -37,6 +37,7 @@ local tab = "Furniture"
 local floorBrush = "Oak" -- nil removes
 local wallBrush = "Wall" -- nil removes
 local paperBrush = "Cream"
+local storey = 1 -- the one being edited
 local dragFrom, dragTo -- grid points { X, Z } while building floors or walls
 
 local function create(class, properties, parent)
@@ -172,7 +173,17 @@ local function getProblem()
 end
 
 local function getFloor()
-    return model:GetAttribute("Center") + Vector3.new(0, LayoutRules.FLOOR_HEIGHT, 0)
+    return model:GetAttribute("Center") + Vector3.new(
+        0, LayoutRules.FLOOR_HEIGHT + (storey - 1) * LayoutRules.STOREY_HEIGHT, 0
+    )
+end
+
+-- The first and last Z of the lot on this storey
+local function getZRange()
+    local _, _, rows = LayoutRules.GetLot(restaurant.Building.Level)
+    local base = (storey - 1) * LayoutRules.STOREY_STEP
+
+    return base + 1, base + rows
 end
 
 local function updateGhost()
@@ -214,10 +225,11 @@ end
 -- Keeps the ghost's middle under the pointer and inside the grid.
 local function moveGhost(cellX, cellZ)
     local width, depth = LayoutRules.GetFootprint(selection.Id, selection.R)
-    local minX, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+    local minX, maxX = LayoutRules.GetLot(restaurant.Building.Level)
+    local minZ, maxZ = getZRange()
 
     selection.X = math.clamp(math.floor(cellX - width / 2 + 0.5) + 1, minX, maxX - width + 1)
-    selection.Z = math.clamp(math.floor(cellZ - depth / 2 + 0.5) + 1, 1, maxZ - depth + 1)
+    selection.Z = math.clamp(math.floor(cellZ - depth / 2 + 0.5) + 1, minZ, maxZ - depth + 1)
     updateGhost()
 end
 
@@ -233,7 +245,7 @@ local function getGridPoint(position)
     local point = ray.Origin + ray.Direction * ((floor.Y - ray.Origin.Y) / ray.Direction.Y)
 
     return (point.X - floor.X) / LayoutRules.CELL + LayoutRules.COLUMNS / 2,
-        (point.Z - floor.Z) / LayoutRules.CELL + LayoutRules.ROWS / 2
+        (point.Z - floor.Z) / LayoutRules.CELL + LayoutRules.ROWS / 2 + (storey - 1) * LayoutRules.STOREY_STEP
 end
 
 local setRoofHidden
@@ -302,7 +314,8 @@ local function rotate()
         selection.R = (selection.R + 1) % 4
 
         local width, depth = LayoutRules.GetFootprint(selection.Id, selection.R)
-        local _, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+        local _, maxX = LayoutRules.GetLot(restaurant.Building.Level)
+        local _, maxZ = getZRange()
         selection.X = math.min(selection.X, maxX - width + 1)
         selection.Z = math.min(selection.Z, maxZ - depth + 1)
         updateGhost()
@@ -315,30 +328,48 @@ local function selectPlaced(cellX, cellZ)
     )
 
     for _, entry in ipairs(restaurant.Building.Furniture) do
-        if entry.Uid == uid then
+        if entry.Uid == uid and LayoutRules.SplitZ(entry.Z) ~= storey then
+            showHelp("Move the stairs from the floor below")
+            return
+        elseif entry.Uid == uid then
             select({ Uid = uid, Id = entry.Id, X = entry.X, Z = entry.Z, R = entry.R })
             return
         end
     end
 end
 
--- The roof is redrawn after every change, so this runs again each time.
+-- Hides the roof and everything above the storey being edited. Parts are redrawn after
+-- changes, so this runs again each time.
 setRoofHidden = function(hidden)
-    local roof = model:FindFirstChild("Roof")
+    for _, name in ipairs({ "Floors", "Walls", "Roof", "Furniture" }) do
+        local folder = model:FindFirstChild(name)
 
-    for _, part in ipairs(roof and roof:GetChildren() or {}) do
-        part.LocalTransparencyModifier = hidden and 1 or 0
+        for _, child in ipairs(folder and folder:GetChildren() or {}) do
+            local childStorey = child:GetAttribute("Storey")
+            local isHidden = hidden and (childStorey > storey or name == "Roof" and childStorey == storey)
+            local parts = child:GetDescendants()
+            table.insert(parts, child)
+
+            for _, part in ipairs(parts) do
+                if part:IsA("BasePart") then
+                    part.LocalTransparencyModifier = isHidden and 1 or 0
+                elseif part:IsA("SurfaceGui") then
+                    part.Enabled = not isHidden
+                end
+            end
+        end
     end
 end
 
 ---------------------------------------------------------------- floors and walls
 
 local function getDragCells()
-    local minX, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+    local minX, maxX = LayoutRules.GetLot(restaurant.Building.Level)
+    local minZ, maxZ = getZRange()
     local fromX = math.clamp(math.floor(math.min(dragFrom.X, dragTo.X)) + 1, minX, maxX)
     local toX = math.clamp(math.floor(math.max(dragFrom.X, dragTo.X)) + 1, minX, maxX)
-    local fromZ = math.clamp(math.floor(math.min(dragFrom.Z, dragTo.Z)) + 1, 1, maxZ)
-    local toZ = math.clamp(math.floor(math.max(dragFrom.Z, dragTo.Z)) + 1, 1, maxZ)
+    local fromZ = math.clamp(math.floor(math.min(dragFrom.Z, dragTo.Z)) + 1, minZ, maxZ)
+    local toZ = math.clamp(math.floor(math.max(dragFrom.Z, dragTo.Z)) + 1, minZ, maxZ)
     local cells = {}
 
     for x = fromX, toX do
@@ -531,6 +562,34 @@ end
 
 local showTab
 
+-- Redraws the grid and moves the camera to this storey.
+local function showStorey(newStorey)
+    storey = newStorey
+    selection = nil
+    dragFrom, dragTo = nil, nil
+    previews = {}
+
+    if localParts then
+        localParts:Destroy()
+    end
+
+    localParts = create("Folder", { Name = "LayoutEditor" }, Workspace)
+    drawGrid()
+    ghost = makeLocalPart({ Material = Enum.Material.SmoothPlastic })
+    arrow = makeLocalPart({ Size = Vector3.new(0.6, 0.3, 1.6), Color = ACCENT, Material = Enum.Material.Neon })
+    setRoofHidden(true)
+
+    local camera = Workspace.CurrentCamera
+    camera.CameraType = Enum.CameraType.Scriptable
+
+    -- Far enough to see the whole lot above the panel.
+    local middle, width, depth = getLotArea()
+    local distance = math.max(width, depth) * 0.95 + 8
+    camera.CFrame = CFrame.lookAt(
+        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.12)
+    )
+end
+
 local function startEditing()
     if editing or busy then
         return
@@ -556,26 +615,11 @@ local function startEditing()
     end
 
     editing = true
-    localParts = create("Folder", { Name = "LayoutEditor" }, Workspace)
-    drawGrid()
-    ghost = makeLocalPart({ Material = Enum.Material.SmoothPlastic })
-    arrow = makeLocalPart({ Size = Vector3.new(0.6, 0.3, 1.6), Color = ACCENT, Material = Enum.Material.Neon })
-
-    setRoofHidden(true)
+    showStorey(1)
     openButton.Visible = false
     panel.Visible = true
     status.Visible = true
     ProximityPromptService.Enabled = false
-
-    local camera = Workspace.CurrentCamera
-    camera.CameraType = Enum.CameraType.Scriptable
-
-    -- Far enough to see the whole lot above the panel.
-    local middle, width, depth = getLotArea()
-    local distance = math.max(width, depth) * 0.95 + 8
-    camera.CFrame = CFrame.lookAt(
-        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.12)
-    )
 
     showTab("Furniture")
 end
@@ -607,9 +651,9 @@ showTab = function(name)
         for _, item in ipairs(FurnitureCatalog.All) do
             if (item.Level or 1) <= restaurant.Building.Level then
                 addShopButton(item.Name .. "\n฿" .. item.Price, PANEL, function()
-                    local _, _, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
-                    select({ Id = item.Id, X = 1, Z = 1, R = 0 })
-                    moveGhost(LayoutRules.COLUMNS / 2, maxZ / 2)
+                    local minZ, maxZ = getZRange()
+                    select({ Id = item.Id, X = 1, Z = minZ, R = 0 })
+                    moveGhost(LayoutRules.COLUMNS / 2, (minZ + maxZ) / 2)
                 end)
             end
         end
@@ -648,7 +692,7 @@ showTab = function(name)
     end
 end
 
-local TAB_SIZE = UDim2.new(0.25, -6, 1, 0)
+local TAB_SIZE = UDim2.new(0.2, -7, 1, 0)
 
 for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { "WALLS", "Walls" } }) do
     makeButton(entry[1], TAB_SIZE, UDim2.new(), PANEL, tabRow).Activated:Connect(function()
@@ -656,9 +700,24 @@ for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { 
     end)
 end
 
+local storeyButton = makeButton("LEVEL 1", TAB_SIZE, UDim2.new(), ACCENT, tabRow)
+storeyButton.Activated:Connect(function()
+    if restaurant.Building.Storeys == 1 then
+        showHelp("Buy a second floor in MANAGE > Settings")
+        return
+    end
+
+    showStorey(storey % restaurant.Building.Storeys + 1)
+    storeyButton.Text = "LEVEL " .. storey
+    showTab(tab)
+end)
+
 local doneButton = makeButton("DONE", TAB_SIZE, UDim2.new(), GREEN, tabRow)
 
-openButton.Activated:Connect(startEditing)
+openButton.Activated:Connect(function()
+    startEditing()
+    storeyButton.Text = "LEVEL 1"
+end)
 doneButton.Activated:Connect(stopEditing)
 placeButton.Activated:Connect(place)
 rotateButton.Activated:Connect(rotate)

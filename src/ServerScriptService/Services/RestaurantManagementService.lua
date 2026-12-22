@@ -78,6 +78,7 @@ local BUILD_ACTIONS = {
     BuildFloor = true,
     BuildWalls = true,
     Upgrade = true,
+    BuyStorey = true,
 }
 local UNLIMITED_INGREDIENT_STOCK = 999999
 
@@ -304,12 +305,18 @@ function RestaurantManagementService:Init()
                 success, problem = BuildingService:BuildWalls(
                     model, building, playerProfile, data.Edges, data.Kind, data.Paper
                 )
+            elseif action == "BuyStorey" then
+                success, problem = BuildingService:BuyStorey(building, playerProfile)
             else
                 success, problem = BuildingService:Upgrade(model, building, playerProfile)
             end
 
             if not success then
                 return false, problem
+            end
+
+            if action:match("Furniture$") then
+                BuildingService:RedrawFloors(model, building)
             end
 
             return true, getRestaurantData(player)

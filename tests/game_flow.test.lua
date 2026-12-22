@@ -574,6 +574,42 @@ lastStatus[ink].Bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(ink)
 assert(data(ink).TotalOrders == sold + 1, "served in the big restaurant")
 savedCash = cash()
 
+-- Second and third floor
+local function call2(action, d) assert(edit(action, d)) end
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
+run(250)
+PlayerProfiles:GetProfile(ink).Economy.Cash = 24999
+assert(not edit("BuyStorey", {}), "the second floor costs 25,000")
+assert(not edit("PlaceFurniture", { Id = "Stairs", X = 20, Z = 10, R = 0 }), "no stairs to nowhere")
+PlayerProfiles:GetProfile(ink).Economy.Cash = 400000
+call2("BuyStorey", {}) assert(cash() == 375000)
+call2("PlaceFurniture", { Id = "Stairs", X = 20, Z = 10, R = 0 })
+assert(not edit("PlaceFurniture", { Id = "CafeTable", X = 12, Z = 112, R = 0 }), "no floor to stand on")
+local cells = {}
+for x = 10, 25 do for z = 110, 119 do table.insert(cells, { X = x, Z = z }) end end
+call2("BuildFloor", { Cells = cells, Id = "Oak" })
+call2("PlaceFurniture", { Id = "CafeTable", X = 12, Z = 112, R = 0 })
+assert(not edit("BuildFloor", { Cells = { { X = 12, Z = 112 } } }), "no floor removed under a table")
+assert(not edit("PlaceFurniture", { Id = "Plant", X = 20, Z = 111, R = 0 }), "the stairwell stays open")
+-- Only the table upstairs is left, so customers must take the stairs
+for _, entry in ipairs({ table.unpack(data(ink).Building.Furniture) }) do
+    if entry.Id == "SmallTable" then call2("SellFurniture", { Uid = entry.Uid }) end
+end
+local upstairs = 0
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
+for _ = 1, 200 do
+    run(1)
+    for _, c in ipairs(model(ink):GetChildren()) do
+        if c.Name == "Customer" and c:GetPivot().Position.Y - model(ink):GetAttribute("Center").Y > 10 then upstairs = upstairs + 1 end
+    end
+end
+assert(upstairs > 0 and model(ink):GetAttribute("WaitingOrders") > 0, "customers order upstairs")
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
+run(250)
+call2("BuyStorey", {}) assert(data(ink).Building.Storeys == 3)
+assert(not edit("BuyStorey", {}), "three floors at most")
+savedCash = cash()
+
 -- An old save starts again as a stand but keeps the money and the menu
 leave(ink)
 local old = database.Player_1.Restaurants[1]
@@ -600,21 +636,21 @@ for _, entry in ipairs(default.Furniture) do
     assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), "starter: " .. entry.Id)
     assert(Layout.FindPath(default, entry), "cannot walk to: " .. entry.Id)
 end
-assert(not Layout.GetProblem(default) and not next(Layout.GetIndoor(default)), "the stand is open air")
-local walled = { Level = 4, Floors = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
+assert(not Layout.GetProblem(default) and not next(Layout.GetIndoor(default, 1)), "the stand is open air")
+local walled = { Level = 4, Storeys = 1, Floors = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
 local function wall(id, kind) walled.Walls[id] = kind and { Kind = kind, Paper = "Cream" } end
 for x = 9, 14 do wall(x .. ",9,N", "Wall") wall(x .. ",15,N", "Window") end
 for z = 9, 14 do wall("9," .. z .. ",W", "Wall") wall("15," .. z .. ",W", "Wall") end
 assert(not Layout.FindPath(walled, walled.Furniture[1]), "walls stop customers")
 local inside = 0
-for _ in pairs(Layout.GetIndoor(walled)) do inside = inside + 1 end
+for _ in pairs(Layout.GetIndoor(walled, 1)) do inside = inside + 1 end
 assert(inside == 36, "a closed room gets a roof")
 wall("12,9,N", "Door")
-assert(Layout.GetIndoor(walled)["12,12"], "a doorway keeps the roof")
+assert(Layout.GetIndoor(walled, 1)["12,12"], "a doorway keeps the roof")
 local path = assert(Layout.FindPath(walled, walled.Furniture[1]), "customers use the door")
 for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
 wall("12,9,N")
-assert(not next(Layout.GetIndoor(walled)), "a gap opens the roof")
+assert(not next(Layout.GetIndoor(walled, 1)), "a gap opens the roof")
 assert(not Layout.CanBuildWall(walled, 12, 12, "N", "Wall"), "no wall through a table")
 assert(not Layout.CanPlace(walled, "CafeTable", 13, 11, 0), "no table through a wall")
 
@@ -640,6 +676,19 @@ q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
 q, why2 = judge(1.2, true, "Boil") assert(q < 1 and why2:find("fry"))
 q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(q == 0.8 and why2:find("milk"))
 q, why2 = Kitchen.Judge(recipe, {}) assert(q == 0 and why2:find("Where"))
+
+-- Stairs in every direction lead up and down
+for rotation = 0, 3 do
+    local b = { Level = 4, Storeys = 2, Floors = {}, Walls = {}, Furniture = {
+        { Uid = 1, Id = "Stairs", X = 12, Z = 12, R = rotation }, { Uid = 2, Id = "Plant", X = 5, Z = 125, R = 0 },
+        { Uid = 3, Id = "Plant", X = 25, Z = 25, R = 0 } } }
+    for x = 1, 28 do for z = 101, 128 do b.Floors[x .. "," .. z] = "Oak" end end
+    local up = assert(Layout.FindPath(b, b.Furniture[2]), "stairs lead up, rotation " .. rotation)
+    assert(up[1].Y == 0 and up[#up].Y == Layout.STOREY_HEIGHT)
+    local top = up[#up]
+    local down = assert(Layout.FindPath(b, b.Furniture[3], nil, nil, top.X, top.Z, top.Y + 3.6))
+    assert(down[1].Y == Layout.STOREY_HEIGHT and down[#down].Y == 0, "and down again")
+end
 
 -- Taste
 local Rules = require(folder.CookingRules)

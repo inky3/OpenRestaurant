@@ -66,6 +66,7 @@ local RestaurantProfileTemplate = {
     Building = {
         -- See LayoutRules for the format.
         Level = 1,
+        Storeys = 1,
         Floors = floors,
         Walls = walls,
         Furniture = {

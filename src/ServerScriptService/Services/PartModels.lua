@@ -224,6 +224,35 @@ function Furniture.SmallTable()
     return model
 end
 
+function Furniture.Stairs()
+    local model = Instance.new("Model")
+    local rise, run, steps = 9.6, 12, 14
+
+    for index = 1, steps do
+        local height = rise * index / steps
+        local z = -run / 2 + run * (index - 0.5) / steps
+        add(model, { 3.6, 0.25, run / steps + 0.25 }, { 0, height - 0.12, z }, WOOD, Material.WoodPlanks).CanCollide = false
+        add(model, { 3.4, rise / steps, 0.1 }, { 0, height - rise / steps / 2 - 0.1, z - run / steps / 2 }, DARK_WOOD, Material.Wood).CanCollide = false
+    end
+
+    -- Everyone walks on this smooth slope instead of bumping up the steps.
+    local angle = math.deg(math.atan(rise / run))
+    local length = math.sqrt(rise * rise + run * run)
+    add(model, { 3.6, 0.4, length }, { 0, rise / 2 - 0.2, 0 }, WOOD, nil, { -angle, 0, 0 }).Transparency = 1
+
+    for _, x in ipairs({ -1.88, 1.88 }) do
+        add(model, { 0.16, 0.5, length }, { x, rise / 2 - 0.2, 0 }, DARK_WOOD, Material.Wood, { -angle, 0, 0 })
+        add(model, { 0.16, 0.16, length }, { x, rise / 2 + 2.8, 0 }, DARK_WOOD, Material.Wood, { -angle, 0, 0 })
+
+        for index = 0, 4 do
+            local part = index / 4
+            add(model, { 0.12, 3, 0.12 }, { x, rise * part + 1.3, -run / 2 + 0.2 + (run - 0.4) * part }, BLACK, Material.Metal)
+        end
+    end
+
+    return model
+end
+
 function Furniture.Plant()
     local model = Instance.new("Model")
 

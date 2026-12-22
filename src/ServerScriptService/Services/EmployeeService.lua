@@ -54,7 +54,7 @@ local function walkTo(model, profile, npc, humanoid, part)
     local center = model:GetAttribute("Center")
     local from = npc:GetPivot().Position - center
     local to = part.Position - center
-    local path = LayoutRules.FindPath(building, entry, to.X, to.Z, from.X, from.Z)
+    local path = LayoutRules.FindPath(building, entry, to.X, to.Z, from.X, from.Z, from.Y)
         or LayoutRules.FindPath(building, entry, to.X, to.Z)
 
     if not path then
@@ -64,7 +64,7 @@ local function walkTo(model, profile, npc, humanoid, part)
     local points = {}
 
     for _, corner in ipairs(path) do
-        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT, corner.Z))
+        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT + corner.Y, corner.Z))
     end
 
     return Npc.Walk(npc, humanoid, points)
@@ -240,8 +240,11 @@ function EmployeeService:Hire(model, profile, playerProfile, index)
         return false, "That person is no longer available"
     end
 
-    if #profile.Employees >= EmployeeRules.MAX_EMPLOYEES then
-        return false, "You can have " .. EmployeeRules.MAX_EMPLOYEES .. " chefs"
+    local maximum = EmployeeRules.MAX_EMPLOYEES
+        + (profile.Building.Storeys - 1) * EmployeeRules.EMPLOYEES_PER_STOREY
+
+    if #profile.Employees >= maximum then
+        return false, "You can have " .. maximum .. " chefs"
     end
 
     if playerProfile.Economy.Cash < candidate.Fee then

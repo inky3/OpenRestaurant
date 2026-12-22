@@ -393,6 +393,22 @@ local function renderSettings()
         end)
     end
 
+    local storeyPrice = LayoutRules.STOREY_PRICES[restaurant.Building.Storeys + 1]
+
+    if storeyPrice and level >= LayoutRules.STOREY_LEVEL then
+        message("Add a floor for more tables: "
+            .. LayoutRules.CUSTOMERS_PER_STOREY .. " more customers and 2 more chefs. Build stairs to reach it.")
+        actionButton(
+            "BUY FLOOR " .. restaurant.Building.Storeys + 1 .. " FOR ฿" .. storeyPrice,
+            COLORS.Accent,
+            function()
+                act("BuyStorey", {})
+            end
+        )
+    elseif storeyPrice then
+        message("From a small restaurant on, you can also buy a second and a third floor.")
+    end
+
     sectionLabel("BUSINESS STATUS")
 
     actionButton(

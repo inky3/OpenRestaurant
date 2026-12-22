@@ -91,10 +91,18 @@ local function addToRestaurant(model, entry)
 
     local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
     built:PivotTo(
-        CFrame.new(model:GetAttribute("Center") + Vector3.new(x, LayoutRules.FLOOR_HEIGHT, z))
+        CFrame.new(model:GetAttribute("Center") + Vector3.new(
+            x, LayoutRules.FLOOR_HEIGHT + LayoutRules.GetHeight(entry.Z), z
+        ))
             * CFrame.Angles(0, math.rad(entry.R * 90), 0)
     )
-    Npc.LetThrough(built)
+    built:SetAttribute("Storey", (LayoutRules.SplitZ(entry.Z)))
+
+    -- Customers have to stand on the stairs.
+    if entry.Id ~= "Stairs" then
+        Npc.LetThrough(built)
+    end
+
     built.Parent = model.Furniture
 end
 

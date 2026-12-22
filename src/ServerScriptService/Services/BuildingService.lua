@@ -51,10 +51,12 @@ local function newFolder(model, name)
     return folder
 end
 
--- Calls callback(firstX, lastX, z, value) for every run of equal cells in a row,
--- so a big floor needs few parts.
-local function forEachRun(cells, callback)
-    for z = 1, LayoutRules.ROWS do
+-- Calls callback(firstX, lastX, z, value) for every run of equal cells in a row of the
+-- storey, so a big floor needs few parts.
+local function forEachRun(cells, storey, callback)
+    local base = (storey - 1) * LayoutRules.STOREY_STEP
+
+    for z = base + 1, base + LayoutRules.ROWS do
         local first, value
 
         for x = 1, LayoutRules.COLUMNS + 1 do
@@ -75,20 +77,55 @@ local function getRunFrame(center, firstX, lastX, z, height)
     local fromX, cellZ = LayoutRules.GetCellCenter(firstX, z)
     local toX = LayoutRules.GetCellCenter(lastX, z)
 
-    return CFrame.new(center + Vector3.new((fromX + toX) / 2, height, cellZ)), (lastX - firstX + 1) * CELL
+    return CFrame.new(center + Vector3.new(
+        (fromX + toX) / 2, height + LayoutRules.GetHeight(z), cellZ
+    )), (lastX - firstX + 1) * CELL
+end
+
+-- ["x,z"] = true for every cell of the floor above that stairs come up through
+local function getStairHoles(building)
+    local holes = {}
+
+    for _, entry in ipairs(building.Furniture) do
+        if entry.Id == "Stairs" then
+            local width, depth = LayoutRules.GetFootprint(entry.Id, entry.R)
+
+            for x = entry.X, entry.X + width - 1 do
+                for z = entry.Z, entry.Z + depth - 1 do
+                    holes[x .. "," .. z + LayoutRules.STOREY_STEP] = true
+                end
+            end
+        end
+    end
+
+    return holes
 end
 
 local function drawFloors(model, building)
     local folder = newFolder(model, "Floors")
     local center = model:GetAttribute("Center")
 
-    forEachRun(building.Floors, function(firstX, lastX, z, id)
-        local floor = BuildCatalog.Get("Floors", id)
-        local frame, length = getRunFrame(center, firstX, lastX, z, LayoutRules.FLOOR_HEIGHT - 0.1)
+    local holes = getStairHoles(building)
+    local cells = {}
 
-        addPart(folder, "Floor", Vector3.new(length, 0.2, CELL), frame,
-            toColor(floor.Color), Enum.Material[floor.Material])
-    end)
+    for place, id in pairs(building.Floors) do
+        cells[place] = not holes[place] and id or nil
+    end
+
+    for storey = 1, building.Storeys do
+        -- Upper floors are thicker, because they are also the ceiling below.
+        local thickness = storey == 1 and 0.2 or LayoutRules.STOREY_HEIGHT - WALL_HEIGHT
+
+        forEachRun(cells, storey, function(firstX, lastX, z, id)
+            local floor = BuildCatalog.Get("Floors", id)
+            local frame, length = getRunFrame(
+                center, firstX, lastX, z, LayoutRules.FLOOR_HEIGHT - thickness / 2
+            )
+
+            addPart(folder, "Floor", Vector3.new(length, thickness, CELL), frame,
+                toColor(floor.Color), Enum.Material[floor.Material]):SetAttribute("Storey", storey)
+        end)
+    end
 
     folder.Parent = model
 end
@@ -148,7 +185,7 @@ local function drawWalls(model, building)
         local offsetX, offsetZ = LayoutRules.GetCellCenter(x, z)
         local base = CFrame.new(center + Vector3.new(
             offsetX - (side == "W" and CELL / 2 or 0),
-            LayoutRules.FLOOR_HEIGHT,
+            LayoutRules.FLOOR_HEIGHT + LayoutRules.GetHeight(z),
             offsetZ - (side == "N" and CELL / 2 or 0)
         ))
 
@@ -163,7 +200,12 @@ local function drawWalls(model, building)
             return not neighbour or neighbour.Kind ~= wall.Kind
         end
 
-        drawWall(folder, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) })
+        local piece = Instance.new("Model")
+        piece.Name = "WallPiece"
+        piece:SetAttribute("Storey", (LayoutRules.SplitZ(z)))
+        piece.Parent = folder
+
+        drawWall(piece, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) })
     end
 
     Npc.LetThrough(folder)
@@ -176,25 +218,48 @@ local function drawRoof(model, building)
     local center = model:GetAttribute("Center")
     local height = LayoutRules.FLOOR_HEIGHT + WALL_HEIGHT
 
-    forEachRun(LayoutRules.GetIndoor(building), function(firstX, lastX, z)
-        local frame, length = getRunFrame(center, firstX, lastX, z, height + 0.25)
-        addPart(folder, "RoofPart", Vector3.new(length + 1, 0.5, CELL), frame, ROOF, Enum.Material.Slate)
+    local holes = getStairHoles(building)
 
-        if z % LIGHT_EVERY == 3 then
+    for storey = 1, building.Storeys do
+        local indoor = LayoutRules.GetIndoor(building, storey)
+        local covered = {}
+
+        for place in pairs(indoor) do
+            local x, z = place:match("^(%d+),(%d+)$")
+            local above = x .. "," .. math.floor(tonumber(z) + LayoutRules.STOREY_STEP)
+
+            -- The floor above is roof enough.
+            covered[place] = not holes[above]
+                and not (storey < building.Storeys and building.Floors[above]) or nil
+        end
+
+        forEachRun(covered, storey, function(firstX, lastX, z)
+            local frame, length = getRunFrame(center, firstX, lastX, z, height + 0.25)
+            addPart(folder, "RoofPart", Vector3.new(length + 1, 0.5, CELL), frame,
+                ROOF, Enum.Material.Slate):SetAttribute("Storey", storey)
+        end)
+
+        forEachRun(indoor, storey, function(firstX, lastX, z)
+            local _, inStorey = LayoutRules.SplitZ(z)
+
             for x = firstX, lastX do
-                if x % LIGHT_EVERY == 3 then
+                if inStorey % LIGHT_EVERY == 3 and x % LIGHT_EVERY == 3
+                    and not holes[x .. "," .. z + LayoutRules.STOREY_STEP] then
                     local lampX, lampZ = LayoutRules.GetCellCenter(x, z)
                     local lamp = addPart(folder, "Lamp", Vector3.new(1.6, 0.25, 1.6),
-                        CFrame.new(center + Vector3.new(lampX, height - 0.12, lampZ)),
-                        Color3.fromRGB(255, 226, 176), Enum.Material.Neon)
+                        CFrame.new(center + Vector3.new(
+                            lampX, height - 0.12 + LayoutRules.GetHeight(z), lampZ
+                        )), Color3.fromRGB(255, 226, 176), Enum.Material.Neon)
+                    lamp:SetAttribute("Storey", storey)
+
                     local light = Instance.new("PointLight")
                     light.Color = Color3.fromRGB(255, 222, 176)
                     light.Range = 18
                     light.Parent = lamp
                 end
             end
-        end
-    end)
+        end)
+    end
 
     folder.Parent = model
 end
@@ -224,6 +289,7 @@ function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
         return false, "Invalid floor"
     end
 
+    local occupied = LayoutRules.GetOccupied(building)
     local changes = {}
     local cost = 0
 
@@ -234,6 +300,10 @@ function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
 
         local place = cell.X .. "," .. cell.Z
         local old = building.Floors[place]
+
+        if not id and occupied[place] and LayoutRules.SplitZ(cell.Z) > 1 then
+            return false, "Move the furniture off that floor first"
+        end
 
         if old ~= id and not changes[place] then
             changes[place] = true
@@ -253,6 +323,7 @@ function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
     end
 
     drawFloors(model, building)
+    drawRoof(model, building)
 
     return true
 end
@@ -301,6 +372,30 @@ function BuildingService:BuildWalls(model, building, playerProfile, edges, kind,
     drawRoof(model, building)
 
     return true
+end
+
+-- Stairs make a hole in the floor and the roof above them.
+function BuildingService:RedrawFloors(model, building)
+    drawFloors(model, building)
+    drawRoof(model, building)
+end
+
+function BuildingService:BuyStorey(building, playerProfile)
+    local price = LayoutRules.STOREY_PRICES[building.Storeys + 1]
+
+    if not price then
+        return false, "You already have the highest building"
+    elseif building.Level < LayoutRules.STOREY_LEVEL then
+        return false, "You need a " .. LayoutRules.LEVELS[LayoutRules.STOREY_LEVEL].Name:lower() .. " first"
+    end
+
+    local success, problem = pay(playerProfile, price)
+
+    if success then
+        building.Storeys += 1
+    end
+
+    return success, problem
 end
 
 function BuildingService:Upgrade(model, building, playerProfile)

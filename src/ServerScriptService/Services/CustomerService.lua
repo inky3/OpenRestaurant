@@ -157,7 +157,7 @@ local function toPoints(model, path)
     local points = {}
 
     for _, corner in ipairs(path) do
-        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT, corner.Z))
+        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT + corner.Y, corner.Z))
     end
 
     return points
@@ -264,7 +264,7 @@ local function visit(model, profile, seat, entry)
     local wayIn = LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z)
     local from = npc:GetPivot().Position - center
     local path = not atTable
-        and LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z, from.X, from.Z) or wayIn
+        and LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z, from.X, from.Z, from.Y) or wayIn
 
     if not Npc.Walk(npc, humanoid, toPoints(model, path)) then
         return
@@ -355,7 +355,7 @@ local function trySpawn(model)
     end
 
     if model:GetAttribute("WaitingOrders") + model:GetAttribute("KitchenBills") >= MAX_WAITING_ORDERS
-        or customers >= LayoutRules.LEVELS[profile.Building.Level].Customers + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
+        or customers >= LayoutRules.GetMaxCustomers(profile.Building) + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
         return
     end
 
@@ -470,7 +470,7 @@ local function countDecor(building)
     end
 
     for _, entry in ipairs(building.Furniture) do
-        if FurnitureCatalog.Get(entry.Id).Category == "Decor" then
+        if FurnitureCatalog.Get(entry.Id).Category == "Decor" and entry.Id ~= "Stairs" then
             count += 1
         end
     end

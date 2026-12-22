@@ -45,6 +45,8 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
         profile.DataVersion = 4
     end
 
+    profile.Building.Storeys = profile.Building.Storeys or 1
+
     local restaurantId = profile.Identity.RestaurantId
     profile.Identity.PlotId = plot:GetAttribute("PlotId") or 0
     profile.Business.IsOpen = false

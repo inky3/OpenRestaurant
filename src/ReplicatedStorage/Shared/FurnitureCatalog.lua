@@ -4,6 +4,7 @@
 -- Station is the cooking step a player can do there. Level is the restaurant level
 -- that unlocks the item.
 local FurnitureCatalog = {
+    { Id = "Stairs", Name = "Stairs", Category = "Decor", Price = 500, Size = { 2, 6 }, Level = 2 },
     { Id = "Cashier", Name = "Cashier", Category = "Dining", Price = 250, Size = { 2, 1 },
         Station = "Cashier" },
     { Id = "BillCounter", Name = "Bill printer", Category = "Kitchen", Price = 200, Size = { 2, 1 },

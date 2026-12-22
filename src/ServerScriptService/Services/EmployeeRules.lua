@@ -2,6 +2,7 @@
 -- Pure rules for hired chefs, so tests can run it directly.
 local EmployeeRules = {
     MAX_EMPLOYEES = 3,
+    EMPLOYEES_PER_STOREY = 2, -- for every storey above the first
     MAX_TRAITS = 3,
 }
 
