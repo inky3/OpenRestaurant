@@ -53,6 +53,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     model:SetAttribute("IsOpen", false)
     model:SetAttribute("MenuSize", #restaurantProfile.Menu.Items)
     model:SetAttribute("WaitingOrders", 0)
+    model:SetAttribute("KitchenBills", 0)
 
     local center = plot.Position
 

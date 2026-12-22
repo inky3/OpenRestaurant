@@ -15,7 +15,7 @@ local EmployeeService = {}
 
 local WALK_SPEED = 11
 local STANDING_HEIGHT = 4.5
-local SECONDS_PER_DISH = 40 -- with walking, for a chef with normal speed
+local SECONDS_PER_DISH = 45 -- with walking, for a chef with normal speed
 local BURNT_QUALITY = 0.15
 local CANDIDATE_COUNT = 3
 local REFRESH_PRICE = 20
@@ -23,7 +23,9 @@ local CARRY_ANIMATION = "rbxassetid://507768375"
 
 -- A player who cooks well is faster than a chef.
 local WORK = {
-    Storage = { Seconds = 3, Text = "📝 Taking the order" },
+    Cashier = { Seconds = 2, Text = "🧾 Printing the bills" },
+    Bills = { Seconds = 1, Text = "📝 Reading the bill" },
+    Storage = { Seconds = 3, Text = "🧺 Getting ingredients" },
     Prep = { Seconds = 6, Text = "🔪 Chopping" },
     Stove = { Seconds = 9, Text = "🔥 Cooking" },
     Plate = { Seconds = 3, Text = "🍽 Plating" },
@@ -96,12 +98,24 @@ local function cook(model, profile, employee, npc, humanoid, order)
             Npc.Say(npc, "😱 It burned!")
             task.wait(1)
         elseif step == "Plate" and npc:IsDescendantOf(Workspace) then
-            humanoid:EquipTool(DishModel.Create(order.Recipe, quality))
+            humanoid:EquipTool(DishModel.CreateChefDish(order.Recipe, quality))
 
             local track = Npc.LoadAnimation(humanoid, CARRY_ANIMATION)
             track.Priority = Enum.AnimationPriority.Action -- over the walking arms
             track:Play()
         end
+    end
+end
+
+local function printBills(model, profile, npc, humanoid)
+    local cashier = FurnitureService:FindStation(
+        model:GetAttribute("OwnerUserId"), "Cashier", npc:GetPivot().Position
+    )
+
+    if cashier and walkTo(model, profile, npc, humanoid, cashier) then
+        Npc.Say(npc, WORK.Cashier.Text)
+        task.wait(WORK.Cashier.Seconds)
+        CustomerService:PrintBills(model)
     end
 end
 
@@ -167,6 +181,8 @@ local function work(model, profile, employee, index)
             -- If it was not served, someone else can cook it.
             CustomerService:ReleaseOrder(order)
             putPlateAway(npc, humanoid)
+        elseif model:GetAttribute("WaitingOrders") > 0 then
+            printBills(model, profile, npc, humanoid)
         else
             Npc.Say(npc, employee.Name)
         end

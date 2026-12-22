@@ -4,7 +4,7 @@ local IngredientCatalog = require(script.Parent.IngredientCatalog)
 
 local CookingRules = {}
 
-CookingRules.PATIENCE_SECONDS = 120
+CookingRules.PATIENCE_SECONDS = 180
 
 local BASE_TASTE = 2.5
 local GOOD_PAIR_BONUS = 0.4
@@ -36,8 +36,9 @@ local function isPair(pairsById, a, b)
         or (pairsById[b] and table.find(pairsById[b], a))
 end
 
+-- What a chef does for one bill.
 function CookingRules.GetSteps(recipe)
-    local steps = { "Storage" }
+    local steps = { "Bills", "Storage" }
 
     for _, item in ipairs(recipe.Ingredients) do
         if IngredientCatalog.Get(item.IngredientId).Chop then

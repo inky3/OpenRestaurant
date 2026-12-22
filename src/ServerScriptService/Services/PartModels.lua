@@ -83,16 +83,40 @@ function Furniture.PrepCounter()
     local model = counter(WOOD, Material.WoodPlanks)
 
     add(model, { 1.9, 0.14, 1.2 }, { -0.5, 3.07, 0 }, Color3.fromRGB(222, 190, 140), Material.Wood)
-    -- Knife
-    add(model, { 0.8, 0.03, 0.18 }, { 0.75, 3.02, -0.1 }, STEEL, Material.Metal, { 0, 25, 0 })
-    add(model, { 0.45, 0.1, 0.13 }, { 1.3, 3.05, -0.36 }, BLACK, nil, { 0, 25, 0 })
-    -- Tomato, two slices and a bunch of basil
-    ball(model, 0.42, { -1.05, 3.34, 0.25 }, Color3.fromRGB(214, 58, 45))
-    disc(model, 0.4, 0.07, { -0.5, 3.17, 0.1 }, Color3.fromRGB(226, 80, 62))
-    disc(model, 0.4, 0.07, { -0.25, 3.2, 0.2 }, Color3.fromRGB(226, 80, 62))
-    for index, x in ipairs({ -0.25, -0.05, 0.12 }) do
-        add(model, { 0.3, 0.05, 0.2 }, { x, 3.18, -0.32 }, LEAF, Material.Grass, { 12, index * 50, 10 })
+    local knife = Instance.new("Model")
+    knife.Name = "Knife"
+    add(knife, { 0.8, 0.03, 0.18 }, { 0.75, 3.02, -0.1 }, STEEL, Material.Metal, { 0, 25, 0 })
+    add(knife, { 0.45, 0.1, 0.13 }, { 1.3, 3.05, -0.36 }, BLACK, nil, { 0, 25, 0 })
+    knife.Parent = model
+
+    return model
+end
+
+function Furniture.Cashier()
+    local model = counter(WOOD, Material.WoodPlanks)
+
+    -- Till with a sloping screen
+    add(model, { 1.3, 0.35, 1 }, { 1, 3.18, 0.35 }, BLACK)
+    add(model, { 1.2, 0.8, 0.1 }, { 1, 3.75, 0.3 }, BLACK, nil, { 15, 0, 0 })
+    add(model, { 1.05, 0.65, 0.04 }, { 1, 3.76, 0.37 }, Color3.fromRGB(120, 190, 200), Material.Neon, { 15, 0, 0 })
+    -- Bell
+    disc(model, 0.45, 0.06, { -1.6, 3.03, 0.55 }, DARK_WOOD, Material.Wood)
+    ball(model, 0.34, { -1.6, 3.12, 0.55 }, BRASS, Material.Metal)
+
+    return model
+end
+
+function Furniture.BillCounter()
+    local model = counter()
+
+    -- Printer
+    add(model, { 0.9, 0.55, 0.8 }, { 1.3, 3.28, 0.35 }, BLACK)
+    add(model, { 0.6, 0.35, 0.03 }, { 1.3, 3.7, 0.25 }, WHITE, nil, { -10, 0, 0 })
+    -- Rail that the bills hang from
+    for _, x in ipairs({ -1.9, 1.9 }) do
+        add(model, { 0.1, 1.7, 0.1 }, { x, 3.85, 0 }, STEEL, Material.Metal)
     end
+    add(model, { 3.9, 0.14, 0.12 }, { 0, 4.6, 0 }, STEEL, Material.Metal)
 
     return model
 end

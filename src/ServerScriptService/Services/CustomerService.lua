@@ -12,6 +12,7 @@ local CustomerService = {
     -- KitchenService sets these.
     OnServeRequested = nil, -- (player, order)
     OnOrderCancelled = nil, -- (order)
+    OnOrdersChanged = nil, -- (model)
 }
 
 local WALK_SPEED = 10
@@ -32,7 +33,7 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber }
 local states = {}
 
 local function pick(list)
@@ -43,7 +44,7 @@ local function getState(model)
     local state = states[model]
 
     if not state then
-        state = { Orders = {}, TakenSeats = {}, NextCustomerAt = 0 }
+        state = { Orders = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0 }
         states[model] = state
     end
 
@@ -66,17 +67,22 @@ local function chooseDish(menu)
     end
 end
 
--- The hints on the player's screen use this.
-local function updateWaitingOrders(model)
-    local waiting = 0
+-- Bills start at the cashier (WaitingOrders) and hang in the kitchen once they are
+-- printed (KitchenBills). The hints on the player's screen use both counts.
+local function onOrdersChanged(model)
+    local waiting, bills = 0, 0
 
     for _, order in ipairs(getState(model).Orders) do
-        if not order.Taken then
+        if not order.Printed then
             waiting += 1
+        elseif not order.Taken then
+            bills += 1
         end
     end
 
     model:SetAttribute("WaitingOrders", waiting)
+    model:SetAttribute("KitchenBills", bills)
+    CustomerService.OnOrdersChanged(model)
 end
 
 local function removeOrder(order)
@@ -85,7 +91,7 @@ local function removeOrder(order)
 
     if index then
         table.remove(orders, index)
-        updateWaitingOrders(order.Model)
+        onOrdersChanged(order.Model)
     end
 end
 
@@ -149,19 +155,25 @@ local function visit(model, profile, seat, path)
     local recipe = chooseDish(profile.Menu.Items)
 
     if recipe then
+        local state = getState(model)
+        state.LastNumber += 1
+
         local order = {
+            Number = state.LastNumber,
             Recipe = recipe,
             Price = recipe.Price,
             Model = model,
             Customer = npc,
             Seat = seat,
             CreatedAt = os.clock(),
+            Printed = false,
             Taken = false,
+            ByChef = false,
             Review = nil,
         }
 
-        table.insert(getState(model).Orders, order)
-        updateWaitingOrders(model)
+        table.insert(state.Orders, order)
+        onOrdersChanged(model)
         waitForFood(npc, order)
 
         if not npc:IsDescendantOf(Workspace) then
@@ -238,7 +250,7 @@ local function trySpawn(model)
         customers += 1
     end
 
-    if (model:GetAttribute("WaitingOrders") or 0) >= MAX_WAITING_ORDERS
+    if model:GetAttribute("WaitingOrders") + model:GetAttribute("KitchenBills") >= MAX_WAITING_ORDERS
         or customers >= MAX_CUSTOMERS + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
         return
     end
@@ -271,13 +283,44 @@ function CustomerService:HasCustomers(model)
     return next(getState(model).TakenSeats) ~= nil
 end
 
--- The oldest free order that can still be cooked in time, or else the newest one.
+function CustomerService:GetOrders(model)
+    return getState(model).Orders
+end
+
+function CustomerService:GetSecondsLeft(order)
+    return getSecondsLeft(order)
+end
+
+-- Sends the new bills to the kitchen. Returns how many.
+function CustomerService:PrintBills(model)
+    local count = 0
+
+    for _, order in ipairs(getState(model).Orders) do
+        if not order.Printed then
+            order.Printed = true
+            count += 1
+        end
+    end
+
+    if count > 0 then
+        onOrdersChanged(model)
+    end
+
+    return count
+end
+
+function CustomerService:TakeOrder(order)
+    order.Taken = true
+    onOrdersChanged(order.Model)
+end
+
+-- For chefs. The oldest free bill that can still be cooked in time, or else the newest one.
 -- Always taking the oldest would mean every customer leaves just before the food comes.
 function CustomerService:TakeNextOrder(model, secondsNeeded)
     local chosen
 
     for _, order in ipairs(getState(model).Orders) do
-        if not order.Taken then
+        if order.Printed and not order.Taken then
             chosen = order
 
             if getSecondsLeft(order) >= secondsNeeded then
@@ -287,8 +330,8 @@ function CustomerService:TakeNextOrder(model, secondsNeeded)
     end
 
     if chosen then
-        chosen.Taken = true
-        updateWaitingOrders(model)
+        chosen.ByChef = true
+        CustomerService:TakeOrder(chosen)
     end
 
     return chosen
@@ -301,7 +344,8 @@ end
 function CustomerService:ReleaseOrder(order)
     if CustomerService:IsWaiting(order) then
         order.Taken = false
-        updateWaitingOrders(order.Model)
+        order.ByChef = false
+        onOrdersChanged(order.Model)
     end
 end
 
@@ -318,8 +362,9 @@ local function countDecor(layout)
 end
 
 -- Pays the restaurant, minus the share (0 to 1) of whoever cooked it.
+-- problem is the customer's complaint, or nil.
 -- Returns the review, or nil if the customer is already gone.
-function CustomerService:Serve(order, quality, share)
+function CustomerService:Serve(order, quality, share, problem)
     local profile = RestaurantProfileService:GetRestaurant(
         order.Model:GetAttribute("RestaurantId")
     )
@@ -334,6 +379,7 @@ function CustomerService:Serve(order, quality, share)
     )
     local amount = order.Price + review.Tip
 
+    review.Comment = problem or review.Comment
     review.Cut = math.floor(amount * share)
     order.Review = review
 

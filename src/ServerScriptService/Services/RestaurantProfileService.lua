@@ -1,5 +1,8 @@
 
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 
 local RestaurantProfileTemplate = require(
     script.Parent:WaitForChild("RestaurantProfileTemplate")
@@ -26,6 +29,26 @@ local function deepCopy(original)
     return copy
 end
 
+-- Puts the item on the first free spot that can be reached.
+local function addFurniture(layout, id)
+    local uid = 1
+
+    for _, entry in ipairs(layout) do
+        uid = math.max(uid, entry.Uid + 1)
+    end
+
+    for z = 1, LayoutRules.ROWS do
+        for x = 1, LayoutRules.COLUMNS do
+            local entry = { Uid = uid, Id = id, X = x, Z = z, R = 0 }
+
+            if LayoutRules.CanPlace(layout, id, x, z, 0) and LayoutRules.FindPath(layout, entry) then
+                table.insert(layout, entry)
+                return
+            end
+        end
+    end
+end
+
 -- Reopens the player's saved restaurant, or creates their first one.
 function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     local profile = playerProfile.Restaurants[1]
@@ -42,7 +65,14 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     -- Version 1 had fixed furniture that was not saved.
     if profile.DataVersion < 2 then
         profile.Building = deepCopy(RestaurantProfileTemplate.Building)
-        profile.DataVersion = 2
+        profile.DataVersion = 3
+    end
+
+    -- Version 2 had no bills, so existing restaurants get the furniture for free.
+    if profile.DataVersion < 3 then
+        addFurniture(profile.Building.Furniture, "Cashier")
+        addFurniture(profile.Building.Furniture, "BillCounter")
+        profile.DataVersion = 3
     end
 
     local restaurantId = profile.Identity.RestaurantId

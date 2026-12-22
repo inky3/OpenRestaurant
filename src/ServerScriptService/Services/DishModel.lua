@@ -3,10 +3,54 @@ local PartModels = require(script.Parent.PartModels)
 
 local DishModel = {}
 
--- A plate of food as a Tool, so players and chefs can hold it.
-function DishModel.Create(recipe, quality)
+local RAW_TINT = Color3.fromRGB(244, 176, 170)
+local BURNT_TINT = Color3.fromRGB(25, 20, 18)
+
+-- Food looks raw, cooked or burnt. Greens and the like look the same raw.
+local RAW_MEAT = { beef = true, chicken = true, shrimp = true }
+
+local function getColor(item, color)
+    if RAW_MEAT[item.Id] and item.Heat < 1 then
+        return color:Lerp(RAW_TINT, 0.6 * (1 - item.Heat))
+    end
+
+    return color:Lerp(BURNT_TINT, math.clamp((item.Heat - 1.5) / 0.7, 0, 1) * 0.9)
+end
+
+-- Calls attach(part, offset) for every part of the item. Chopped food is several
+-- small pieces, whole food is one big one.
+local function addItem(attach, item, spot, pieces)
+    pieces = pieces or (item.Chopped and 3 or 1)
+
+    for index = 1, pieces do
+        local model = PartModels.Food[item.Id]()
+        model.WorldPivot = CFrame.new()
+        model:ScaleTo(pieces > 1 and 0.65 or 1.15)
+
+        local angle = index * 2 * math.pi / pieces
+        local radius = pieces > 1 and 0.3 or 0
+        local place = spot * CFrame.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
+            * CFrame.Angles(0, angle, 0)
+
+        for _, part in ipairs(model:GetChildren()) do
+            part.Color = getColor(item, part.Color)
+            attach(part, place * part.CFrame)
+        end
+    end
+end
+
+-- Spreads any number of items in a spiral.
+local function getSpot(index, count, height, radius)
+    local angle = index * 2.4
+    local distance = radius * math.sqrt((index - 1) / count)
+
+    return CFrame.new(math.cos(angle) * distance, height + (index % 3) * 0.06, math.sin(angle) * distance)
+end
+
+-- Something to hold: container is "Tray", "Plate" or "Bowl".
+function DishModel.CreateTool(name, items, container)
     local tool = Instance.new("Tool")
-    tool.Name = recipe.Name
+    tool.Name = name
     tool.CanBeDropped = false
 
     local handle = Instance.new("Part")
@@ -31,43 +75,73 @@ function DishModel.Create(recipe, quality)
         part.Parent = tool
     end
 
-    -- Boiled dishes come in a bowl, everything else on a flat plate.
-    local height = recipe.Method == "Boil" and 0.7 or 0.2
+    local height = container == "Bowl" and 0.7 or 0.2
+    local base = Instance.new("Part")
+    base.Material = Enum.Material.SmoothPlastic
+    base.Color = Color3.fromRGB(245, 245, 240)
 
-    local dish = Instance.new("Part")
-    dish.Shape = Enum.PartType.Cylinder
-    dish.Size = Vector3.new(height, 2.4, 2.4)
-    dish.Color = Color3.fromRGB(245, 245, 240)
-    dish.Material = Enum.Material.SmoothPlastic
-    attach(dish, CFrame.Angles(0, 0, math.rad(90)))
-
-    -- Badly cooked food looks burnt.
-    local burnt = (1 - quality) * 0.85
-    local portions = {}
-
-    for _, item in ipairs(recipe.Ingredients) do
-        for _ = 1, math.min(item.Quantity, 3) do
-            table.insert(portions, item.IngredientId)
-        end
+    if container == "Tray" then
+        base.Size = Vector3.new(2.6, height, 2)
+        base.Color = Color3.fromRGB(143, 96, 58)
+        base.Material = Enum.Material.Wood
+        attach(base, CFrame.new())
+    else
+        base.Shape = Enum.PartType.Cylinder
+        base.Size = Vector3.new(height, 2.4, 2.4)
+        attach(base, CFrame.Angles(0, 0, math.rad(90)))
     end
 
-    for index, id in ipairs(portions) do
-        -- A spiral, so any number of portions spreads over the plate.
-        local angle = index * 2.4
-        local radius = 0.75 * math.sqrt((index - 1) / #portions)
-        local spot = CFrame.new(
-            math.cos(angle) * radius,
-            height / 2 + (index % 3) * 0.06,
-            math.sin(angle) * radius
-        ) * CFrame.Angles(0, angle, 0)
-
-        for _, piece in ipairs(PartModels.Food[id]():GetChildren()) do
-            piece.Color = piece.Color:Lerp(Color3.fromRGB(25, 20, 18), burnt)
-            attach(piece, spot * piece.CFrame)
-        end
+    for index, item in ipairs(items) do
+        addItem(attach, item, getSpot(index, #items, height / 2, 0.8))
     end
 
     return tool
+end
+
+-- Shows food lying on a station. offset is from the station part.
+function DishModel.ShowOn(station, items, offset, pieces)
+    local old = station:FindFirstChild("Food")
+
+    if old then
+        old:Destroy()
+    end
+
+    local folder = Instance.new("Folder")
+    folder.Name = "Food"
+
+    local function attach(part, place)
+        part.Anchored = true
+        part.CanCollide = false
+        part.CanQuery = false
+        part.CFrame = station.CFrame * offset * place
+        part.Parent = folder
+    end
+
+    for index, item in ipairs(items) do
+        addItem(attach, item, getSpot(index, #items, 0, 0.4), pieces)
+    end
+
+    folder.Parent = station
+end
+
+-- A finished dish the way a chef makes it.
+function DishModel.CreateChefDish(recipe, quality)
+    local items = {}
+
+    for _, wanted in ipairs(recipe.Ingredients) do
+        table.insert(items, {
+            Id = wanted.IngredientId,
+            Quantity = wanted.Quantity,
+            Chopped = true,
+            Heat = quality < 0.3 and 2.2 or 1,
+        })
+    end
+
+    return DishModel.CreateTool(recipe.Name, items, DishModel.GetContainer(recipe.Method))
+end
+
+function DishModel.GetContainer(method)
+    return method == "Boil" and "Bowl" or "Plate"
 end
 
 return DishModel

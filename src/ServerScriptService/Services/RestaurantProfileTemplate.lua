@@ -1,5 +1,5 @@
 local RestaurantProfileTemplate = {
-    DataVersion = 2,
+    DataVersion = 3,
 
     Identity = {
         RestaurantId = "",
@@ -59,6 +59,8 @@ local RestaurantProfileTemplate = {
             { Uid = 17, Id = "Plant", X = 20, Z = 16, R = 0 },
             { Uid = 18, Id = "FloorLamp", X = 13, Z = 16, R = 0 },
             { Uid = 19, Id = "MenuBoard", X = 8, Z = 1, R = 0 },
+            { Uid = 20, Id = "Cashier", X = 8, Z = 3, R = 0 },
+            { Uid = 21, Id = "BillCounter", X = 6, Z = 11, R = 2 },
         },
     },
 

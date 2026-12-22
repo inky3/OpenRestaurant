@@ -19,6 +19,7 @@ local function resume(thread, ...)
 end
 
 task = {
+    delay = function(s, f) task.spawn(function() task.wait(s) f() end) end,
     wait = function(s) coroutine.yield(s or 0) return s end,
     spawn = function(f, ...) resume(coroutine.create(f), ...) end,
 }
@@ -80,7 +81,7 @@ local instanceMeta = {}
 local function new(class, name)
     return setmetatable({ _p = { ClassName = class, Name = name or class, Position = vec(0, 0, 0) }, _c = {}, _a = {}, _s = {} }, instanceMeta)
 end
-local SIGNALS = { Triggered = 1, ChildAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, OnServerEvent = 1 }
+local SIGNALS = { Triggered = 1, Destroying = 1, CharacterAdded = 1, ChildAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, OnServerEvent = 1 }
 instanceMeta.__index = function(o, k)
     if methods[k] then return methods[k] end
     if SIGNALS[k] then
@@ -126,6 +127,7 @@ function methods:IsA(class) return self.ClassName == class end
 function methods:SetAttribute(k, v) self._a[k] = v end
 function methods:GetAttribute(k) return self._a[k] end
 function methods:Destroy()
+    if self._s.Destroying then self._s.Destroying:Fire() end
     for _, c in ipairs(self:GetChildren()) do c:Destroy() end
     self.Parent = nil
 end
@@ -201,9 +203,9 @@ function methods:GetDataStore() return self end
 function methods:GetAsync(k) if databaseDown then error("down") end return clone(database[k]) end
 function methods:SetAsync(k, v) database[k] = clone(v) end
 
-local lastToast, lastStatus, lastMinigame = {}, {}, {}
+local lastToast, lastStatus, lastBills = {}, {}, {}
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, Minigame = lastMinigame })[kind][p] = data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {} })[kind][p] = data
 end
 
 ---------------------------------------------------------------- load the real code
@@ -233,7 +235,7 @@ for _, name in ipairs({ "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenService", "NameFilter", "Npc", "PartModels",
+for _, name in ipairs({ "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc", "PartModels",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -287,7 +289,39 @@ local function use(p, step)
     p.Character:PivotTo(CFrame.new(station.Position))
     station.StationPrompt.Triggered:Fire(p)
 end
-local function finish(p, score) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, lastMinigame[p].Token, score) end
+local function send(p, action, value) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, action, value) end
+local function useAt(p, owner, step, second)
+    local s = station(owner, step)
+    p.Character:PivotTo(CFrame.new(s.Position))
+    s[second and "TakeOffPrompt" or "StationPrompt"].Triggered:Fire(p)
+end
+local function step(p) return lastStatus[p].Bill and lastStatus[p].Bill.Step end
+local function takeBill(p, owner)
+    if model(owner):GetAttribute("WaitingOrders") > 0 then useAt(p, owner, "Cashier") end
+    useAt(p, owner, "Bills")
+    send(p, "TakeBill", lastBills[p][1].Number)
+end
+-- Follows the guide on the bill until the food is ready to serve.
+local function cookBill(p, owner)
+    local actions = 0
+    while step(p) ~= "Serve" do
+        actions = actions + 1
+        assert(actions < 100, "the guide goes in circles at " .. tostring(step(p)))
+        local current = step(p)
+        if current == "Storage" then
+            useAt(p, owner, "Storage")
+            for _, line in ipairs(lastStatus[p].Bill.Lines) do
+                if line.State:find("fridge") then send(p, "TakeIngredient", line.Id) end
+            end
+        elseif current == "Stove" and lastStatus[p].Bill.Text:find("Wait") then
+            run(9)
+            useAt(p, owner, "Stove", true)
+        else
+            useAt(p, owner, current)
+            run(0.3)
+        end
+    end
+end
 local function waitingCustomer(p)
     for _, c in ipairs(model(p):GetChildren()) do
         if c.Name == "Customer" and c.HumanoidRootPart:FindFirstChild("ServePrompt") then return c end
@@ -331,24 +365,30 @@ assert(data(ink).Menu[1].Price == 80)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 run(120, function() return waitingCustomer(ink) end)
 local customer = assert(waitingCustomer(ink), "a customer orders")
+use(ink, "Bills")
+assert(lastToast[ink]:find("cashier"), "bills are printed first")
+use(ink, "Cashier")
+assert(model(ink):GetAttribute("KitchenBills") >= 1 and model(ink):GetAttribute("WaitingOrders") == 0)
+assert(station(ink, "Bills").Papers._c[1], "the bill hangs in the kitchen")
 use(ink, "Stove")
-assert(lastToast[ink]:find("fridge"), "must take the order first")
+assert(lastToast[ink]:find("bill"), "no cooking without a bill")
+send(ink, "TakeBill", 1)
+assert(not lastStatus[ink].Bill, "bills are only at the bill printer")
+takeBill(ink, ink)
+assert(step(ink) == "Storage" and #lastStatus[ink].Bill.Lines == 4)
+send(ink, "TakeIngredient", "rice")
+assert(not lastStatus[ink].Holding, "food is only at the fridge")
 use(ink, "Storage")
-use(ink, "Stove")
-assert(lastToast[ink]:find("Chop"), "steps go in order")
-use(ink, "Prep")
-assert(#lastMinigame[ink].Items == 6, "chicken, basil and chili, two cuts each")
-finish(ink, 1)
-assert(lastStatus[ink].Text:find("Chop"), "an instant result is ignored")
-run(2)
-finish(ink, 0 / 0)
-assert(lastStatus[ink].Text:find("Chop"), "NaN is ignored")
-finish(ink, 1)
-use(ink, "Stove")
-run(7)
-finish(ink, 999)
-use(ink, "Plate")
-assert(ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the player holds the plate")
+for _, bad in ipairs({ "gold", 5, {} }) do send(ink, "TakeIngredient", bad) end
+assert(not lastStatus[ink].Holding)
+customer = nil
+for _, c in ipairs(model(ink):GetChildren()) do
+    if c.Name == "Customer" and c.HumanoidRootPart:FindFirstChild("ServePrompt") and c == lastStatus[ink].Bill.Customer then customer = c end
+end
+customer.HumanoidRootPart.ServePrompt.Triggered:Fire(ink)
+assert(lastToast[ink]:find("Bring a plate"), "nothing to serve yet")
+cookBill(ink, ink)
+assert(ink.Character:FindFirstChild("Dish"), "the player holds the plate")
 
 local stranger = join("Stranger", 2)
 station(ink, "Storage").StationPrompt.Triggered:Fire(stranger)
@@ -359,36 +399,47 @@ local prompt = customer.HumanoidRootPart.ServePrompt
 prompt.Triggered:Fire(ink)
 prompt.Triggered:Fire(ink)
 local d = data(ink)
-assert(d.Balance == 92, "price plus 15% tip, paid once: " .. d.Balance)
+assert(d.Balance == 92 or d.Balance == 80, "the price and maybe a 15% tip, paid once: " .. d.Balance)
+local earned = d.Balance
 assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
-assert(not ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the plate is gone")
-assert(call(ink, "Collect", { RestaurantId = id, Amount = 92 }))
-assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2092)
+assert(not ink.Character:FindFirstChild("Dish"), "the plate is gone")
+assert(not lastStatus[ink].Bill and not lastStatus[ink].Holding)
+assert(call(ink, "Collect", { RestaurantId = id, Amount = earned }))
+assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2000 + earned)
 
 -- A friend helps
 assert(not call(stranger, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }), "only the owner adds helpers")
 assert(not call(ink, "SetHelper", { RestaurantId = id, UserId = 99, IsHelper = true }))
 assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }))
-run(120, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
-local function useAt(p, owner, step)
-    local s = station(owner, step)
-    p.Character:PivotTo(CFrame.new(s.Position))
-    s.StationPrompt.Triggered:Fire(p)
-end
-useAt(stranger, ink, "Storage")
-assert(lastStatus[stranger].Dish, "the helper has an order")
-local order = model(ink):GetAttribute("WaitingOrders")
+local function anyOrder() return model(ink):GetAttribute("WaitingOrders") + model(ink):GetAttribute("KitchenBills") > 0 end
+run(300, function() return model(ink):GetAttribute("WaitingOrders") + model(ink):GetAttribute("KitchenBills") == 0 end)
+run(300, anyOrder)
+takeBill(stranger, ink)
+assert(lastStatus[stranger].Bill, "the helper has a bill")
+local bills = model(ink):GetAttribute("KitchenBills")
 assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = false }))
-assert(lastStatus[stranger] == nil and model(ink):GetAttribute("WaitingOrders") == order + 1, "the order is free again")
+assert(not lastStatus[stranger].Bill and model(ink):GetAttribute("KitchenBills") == bills + 1, "the bill is back on the rail")
 assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }))
-useAt(stranger, ink, "Storage")
-useAt(stranger, ink, "Prep") run(2) finish(stranger, 1)
-useAt(stranger, ink, "Stove") run(7) finish(stranger, 1)
-useAt(stranger, ink, "Plate")
+takeBill(stranger, ink)
+
+-- Two cooks share one bill: Ink brings the rice, the friend does the rest
+use(ink, "Bills")
+send(ink, "TakeBill", lastStatus[stranger].Bill.Number)
+use(ink, "Storage")
+send(ink, "TakeIngredient", "rice")
+use(ink, "Stove")
+local seen = false
+for _, line in ipairs(lastStatus[stranger].Bill.Lines) do seen = seen or line.State == "cooking" end
+assert(seen, "the friend sees the rice in the pan")
+use(ink, "Stove") use(ink, "Bills")
+send(ink, "ThrowAway")
+run(9)
+useAt(stranger, ink, "Stove", true)
+cookBill(stranger, ink)
 local before = data(ink).Balance
 for _, c in ipairs(model(ink):GetChildren()) do
     local serve = c.Name == "Customer" and c.HumanoidRootPart:FindFirstChild("ServePrompt")
-    if serve then serve.Triggered:Fire(stranger) end
+    if serve and c == lastStatus[stranger].Bill.Customer then serve.Triggered:Fire(stranger) break end
 end
 local cash = require(folder.PlayerProfileService):GetProfile(stranger).Economy.Cash
 assert(cash > 2000 and data(ink).Balance > before, "helper and owner both earn")
@@ -436,7 +487,7 @@ for _ = 1, 400 do
     for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Customer" then count = count + 1 end end
     assert(count <= 6, "too many customers at once")
 end
-assert(data(ink).Ratings.ReviewCount > 6, "seats are reused")
+assert(data(ink).Ratings.ReviewCount > 4, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
 -- Chefs run the restaurant alone
@@ -451,7 +502,7 @@ assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
 assert(data(ink).PlayerCash == wallet - fee and #data(ink).Candidates == 2 and #data(ink).Employees == 1)
 local orders = data(ink).TotalOrders
 run(400)
-assert(chefs() == 1 and data(ink).TotalOrders >= orders + 5, "the chef serves: " .. data(ink).TotalOrders - orders)
+assert(chefs() == 1 and data(ink).TotalOrders >= orders + 4, "the chef serves: " .. data(ink).TotalOrders - orders)
 assert(data(ink).TotalExpenses > 0, "the chef is paid")
 assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
 run(20)
@@ -473,8 +524,20 @@ assert(model(ink) and data(ink).Menu[1].Name == "ข้าวผัดกะเ�
 assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
 run(5)
 assert(chefs() == 1, "chefs come back")
-assert(#data(ink).Layout == 19, "the layout was saved")
+assert(#data(ink).Layout == 21, "the layout was saved")
 assert(not data(ink).IsOpen, "it reopens closed")
+
+-- A save from before the bills gets the new furniture
+leave(ink)
+local old = database.Player_1.Restaurants[1]
+old.DataVersion = 2
+for i = #old.Building.Furniture, 1, -1 do
+    local item = old.Building.Furniture[i].Id
+    if item == "Cashier" or item == "BillCounter" then table.remove(old.Building.Furniture, i) end
+end
+ink = join("Ink", 1)
+claim(ink, 20)
+assert(#data(ink).Layout == 21 and not require(shared.LayoutRules).GetProblem(data(ink).Layout))
 
 -- If loading fails, the real save must survive
 leave(ink)
@@ -508,6 +571,21 @@ for _ = 1, 500 do
     assert(#c.Traits >= 1 and #c.Traits <= 3)
     assert(stats.Speed > 0 and stats.Quality > 0 and stats.Quality < 1 and stats.Share < 0.5 and stats.BurnChance >= 0)
 end
+
+-- Judging a plate
+local Kitchen = require(folder.KitchenRules)
+local recipe = { Method = "Fry", Ingredients = { { IngredientId = "chicken", Name = "Chicken", Quantity = 1 }, { IngredientId = "rice", Name = "Rice", Quantity = 1 } } }
+local function plate(heat, chopped, method, extra)
+    return { { Id = "chicken", Chopped = chopped, Heat = heat, Method = method }, { Id = "rice", Heat = 1.2, Method = "Fry" }, extra }
+end
+local function judge(...) return Kitchen.Judge(recipe, plate(...)) end
+assert(judge(1.2, true, "Fry") == 1)
+local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
+q, why2 = judge(2.5, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
+q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
+q, why2 = judge(1.2, true, "Boil") assert(q < 1 and why2:find("fry"))
+q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(q == 0.8 and why2:find("milk"))
+q, why2 = Kitchen.Judge(recipe, {}) assert(q == 0 and why2:find("Where"))
 
 -- Taste
 local Rules = require(folder.CookingRules)

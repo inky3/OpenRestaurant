@@ -18,6 +18,8 @@ local COLUMNS, ROWS, CELL = LayoutRules.COLUMNS, LayoutRules.ROWS, LayoutRules.C
 local ENTRANCE = { MinX = 10, MaxX = 11, MaxZ = 2 }
 
 local STATION_NAMES = {
+    Cashier = "a cashier",
+    Bills = "a bill printer",
     Storage = "a fridge",
     Prep = "a prep counter",
     Stove = "a stove",
@@ -195,7 +197,7 @@ function LayoutRules.GetProblem(layout)
         end
     end
 
-    for _, station in ipairs({ "Storage", "Prep", "Stove", "Plate" }) do
+    for _, station in ipairs({ "Cashier", "Bills", "Storage", "Prep", "Stove", "Plate" }) do
         if not reachable[station] then
             return "Your kitchen needs " .. STATION_NAMES[station] .. " you can walk to"
         end

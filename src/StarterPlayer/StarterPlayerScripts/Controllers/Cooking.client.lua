@@ -1,16 +1,13 @@
 
-local ContextActionService = game:GetService("ContextActionService")
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
+local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
-local ACTION = "KitchenMinigame"
 local TOAST_SECONDS = 4
 
 local BACKGROUND = Color3.fromRGB(28, 27, 25)
@@ -19,6 +16,16 @@ local ACCENT = Color3.fromRGB(190, 145, 91)
 local TEXT = Color3.fromRGB(242, 235, 221)
 local GREEN = Color3.fromRGB(104, 166, 119)
 local RED = Color3.fromRGB(190, 95, 85)
+local PAPER = Color3.fromRGB(250, 246, 234)
+local INK = Color3.fromRGB(45, 40, 35)
+
+local STEP_NAMES = {
+    Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter", Serve = "table",
+}
+
+local status = {} -- the last one from the server
+local statusAt = 0
+local highlight, highlightTarget
 
 local function create(class, properties, parent)
     local object = Instance.new(class)
@@ -29,6 +36,10 @@ local function create(class, properties, parent)
 
     object.Parent = parent
     return object
+end
+
+local function round(object, radius)
+    create("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
 end
 
 local gui = create("ScreenGui", {
@@ -43,227 +54,344 @@ local function makeLabel(properties, parent)
         TextSize = 15,
         TextWrapped = true,
         Font = Enum.Font.GothamBold,
-        AnchorPoint = Vector2.new(0.5, 0),
     }, parent)
 
     for key, value in pairs(properties) do
         label[key] = value
     end
 
-    create("UICorner", { CornerRadius = UDim.new(0, 8) }, label)
     return label
 end
 
-local ticket = makeLabel({
-    Size = UDim2.fromOffset(300, 52),
+local function makeButton(text, size, color, parent, callback)
+    local button = create("TextButton", {
+        Size = size,
+        BackgroundColor3 = color,
+        Text = text,
+        TextColor3 = color == PANEL and TEXT or BACKGROUND,
+        TextSize = 14,
+        TextWrapped = true,
+        Font = Enum.Font.GothamBold,
+    }, parent)
+    round(button, 8)
+    button.Activated:Connect(callback)
+
+    return button
+end
+
+---------------------------------------------------------------- hint, message, bill
+
+local hint = makeLabel({
+    Size = UDim2.fromOffset(320, 48),
     Position = UDim2.new(0.5, 0, 0, 8),
-    Visible = false,
+    AnchorPoint = Vector2.new(0.5, 0),
 }, gui)
+round(hint, 8)
 
 local toastLabel = makeLabel({
     Size = UDim2.fromOffset(340, 44),
-    Position = UDim2.new(0.5, 0, 0, 68),
+    Position = UDim2.new(0.5, 0, 0, 62),
+    AnchorPoint = Vector2.new(0.5, 0),
     BackgroundColor3 = ACCENT,
     TextColor3 = BACKGROUND,
     Visible = false,
 }, gui)
+round(toastLabel, 8)
 
-local highlight
+local bill = create("Frame", {
+    Size = UDim2.fromOffset(230, 0),
+    AutomaticSize = Enum.AutomaticSize.Y,
+    Position = UDim2.new(1, -12, 0.5, 0),
+    AnchorPoint = Vector2.new(1, 0.5),
+    BackgroundColor3 = PAPER,
+    Visible = false,
+}, gui)
+round(bill, 6)
+create("UIPadding", {
+    PaddingTop = UDim.new(0, 10),
+    PaddingBottom = UDim.new(0, 12),
+    PaddingLeft = UDim.new(0, 12),
+    PaddingRight = UDim.new(0, 12),
+}, bill)
+create("UIListLayout", {
+    Padding = UDim.new(0, 4),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, bill)
 
-local panel = create("Frame", {
-    Size = UDim2.fromOffset(340, 170),
-    Position = UDim2.new(0.5, 0, 1, -190),
-    AnchorPoint = Vector2.new(0.5, 0),
+local billTime
+
+local function addBillText(text, size, color, font)
+    return makeLabel({
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1,
+        Text = text,
+        TextSize = size,
+        TextColor3 = color or INK,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Font = font or Enum.Font.Code,
+    }, bill)
+end
+
+local function getSecondsLeft()
+    return math.max(0, math.ceil(status.Bill.SecondsLeft - (os.clock() - statusAt)))
+end
+
+local function showBill()
+    for _, child in ipairs(bill:GetChildren()) do
+        if child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+
+    local data = status.Bill
+    bill.Visible = data ~= nil
+    billTime = nil
+
+    if not data then
+        return
+    end
+
+    addBillText("BILL #" .. data.Number, 13)
+    addBillText(data.Dish, 18, INK, Enum.Font.GothamBold)
+    addBillText(data.Method == "Fresh" and "Serve fresh" or "Method: " .. data.Method, 13)
+    billTime = addBillText("", 13)
+    addBillText("- - - - - - - - - - - -", 13)
+
+    for _, line in ipairs(data.Lines) do
+        addBillText(
+            (line.Done and "✓ " or "☐ ") .. line.Name .. "\n   " .. line.State,
+            13, line.Done and Color3.fromRGB(60, 130, 80) or INK
+        )
+    end
+
+    addBillText("- - - - - - - - - - - -", 13)
+    addBillText("➜ " .. data.Text, 14, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+end
+
+---------------------------------------------------------------- fridge and bill list
+
+local window = create("Frame", {
+    Size = UDim2.new(0.9, 0, 0.6, 0),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = BACKGROUND,
     Visible = false,
 }, gui)
-create("UICorner", { CornerRadius = UDim.new(0, 12) }, panel)
+create("UISizeConstraint", { MaxSize = Vector2.new(460, 380) }, window)
+round(window, 12)
 
-local title = makeLabel({
-    Size = UDim2.new(1, -20, 0, 44),
-    Position = UDim2.new(0.5, 0, 0, 6),
+local windowTitle = makeLabel({
+    Size = UDim2.new(1, -70, 0, 40),
+    Position = UDim2.fromOffset(14, 6),
     BackgroundTransparency = 1,
-}, panel)
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, window)
 
-local bar = create("Frame", {
-    Size = UDim2.new(1, -40, 0, 26),
-    Position = UDim2.fromOffset(20, 56),
-    BackgroundColor3 = PANEL,
-    BorderSizePixel = 0,
-}, panel)
-
-local zone = create("Frame", {
-    AnchorPoint = Vector2.new(0.5, 0),
-    BackgroundColor3 = GREEN,
-    BorderSizePixel = 0,
-}, bar)
-
-local marker = create("Frame", {
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Size = UDim2.new(0, 6, 1, 12),
-    BackgroundColor3 = TEXT,
-    BorderSizePixel = 0,
-}, bar)
-
-local button = create("TextButton", {
-    Size = UDim2.new(1, -40, 0, 58),
-    Position = UDim2.fromOffset(20, 98),
-    BackgroundColor3 = ACCENT,
-    TextColor3 = BACKGROUND,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-    AutoButtonColor = false,
-}, panel)
-create("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
-
-local presses = 0
-local holding = false
-local currentToken
-
-local function press()
-    presses += 1
-    holding = true
+local function closeWindow()
+    window.Visible = false
 end
 
-button.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        press()
-    end
-end)
+makeButton("X", UDim2.fromOffset(36, 36), PANEL, window, closeWindow).Position = UDim2.new(1, -44, 0, 8)
 
--- Listened to globally, so letting go outside the button also counts.
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        holding = false
-    end
-end)
+local grid = create("ScrollingFrame", {
+    Size = UDim2.new(1, -24, 1, -60),
+    Position = UDim2.fromOffset(12, 50),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, window)
+local gridLayout = create("UIGridLayout", {
+    CellPadding = UDim2.fromOffset(8, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, grid)
 
-local function setZone(center, width)
-    zone.Position = UDim2.fromScale(center, 0)
-    zone.Size = UDim2.fromScale(width, 1)
+local openWindow -- "Fridge" or "Bills"
+
+local function clearGrid(title, cellSize)
+    for _, child in ipairs(grid:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+
+    windowTitle.Text = title
+    gridLayout.CellSize = cellSize
+    window.Visible = true
 end
 
--- Both games return a score from 0 to 1, or nil if the order was cancelled.
-local function playChop(info)
-    local total = 0
+local catalog
 
-    button.Text = "CHOP!  (tap or Space)"
+local function showFridge()
+    if not catalog then
+        local called, success, result = pcall(function()
+            return remote:InvokeServer("GetCatalog")
+        end)
 
-    for index, name in ipairs(info.Items) do
-        local center = 0.2 + math.random() * 0.6
-        local width = 0.2
-        local elapsed = 0
-        local position = 0
-        local seen = presses
+        if not called or not success then
+            return
+        end
 
-        title.Text = string.format(
-            "Chop %s  %d/%d\nStop the line in the green zone", name, index, #info.Items
-        )
-        setZone(center, width)
+        catalog = result
+    end
 
-        while presses == seen do
-            elapsed += RunService.RenderStepped:Wait()
+    openWindow = "Fridge"
+    clearGrid("FRIDGE  •  Green is on your bill", UDim2.fromOffset(98, 64))
 
-            if currentToken ~= info.Token then
-                return nil
+    local needed = {}
+
+    for _, line in ipairs(status.Bill and status.Bill.Lines or {}) do
+        if line.State == "take it from the fridge" then
+            needed[line.Id] = true
+        end
+    end
+
+    for _, ingredient in ipairs(catalog) do
+        local button = makeButton(
+            ingredient.Icon .. "\n" .. ingredient.Name,
+            UDim2.new(), needed[ingredient.Id] and GREEN or PANEL, grid,
+            function()
+                event:FireServer("TakeIngredient", ingredient.Id)
             end
-
-            -- Bounces 0 -> 1 -> 0
-            position = 1 - math.abs(1 - (elapsed * 1.1) % 2)
-            marker.Position = UDim2.fromScale(position, 0.5)
-        end
-
-        local miss = math.max(0, math.abs(position - center) - width / 2)
-        local score = math.max(0, 1 - miss * 4)
-        total += score
-
-        marker.BackgroundColor3 = score == 1 and GREEN or RED
-        task.wait(0.2)
-        marker.BackgroundColor3 = TEXT
+        )
+        button.LayoutOrder = needed[ingredient.Id] and 0 or 1
     end
-
-    return total / #info.Items
 end
 
-local function playHeat(info)
-    local heat, elapsed, good = 0, 0, 0
-    local low = info.ZoneCenter - info.ZoneWidth / 2
-    local high = info.ZoneCenter + info.ZoneWidth / 2
+local function showBills(bills)
+    openWindow = "Bills"
+    clearGrid("CHOOSE A BILL", UDim2.new(0.5, -6, 0, 92))
 
-    button.Text = "HOLD FOR HEAT  (or Space)"
-    setZone(info.ZoneCenter, info.ZoneWidth)
-
-    while elapsed < info.Seconds do
-        local delta = RunService.RenderStepped:Wait()
-
-        if currentToken ~= info.Token then
-            return nil
-        end
-
-        elapsed += delta
-        heat = math.clamp(heat + (holding and 0.6 or -0.45) * delta, 0, 1)
-
-        if heat >= low and heat <= high then
-            good += delta
-        elseif heat > high then
-            good -= delta -- burning
-        end
-
-        marker.Position = UDim2.fromScale(heat, 0.5)
-        marker.BackgroundColor3 = heat > high and RED or TEXT
-        title.Text = string.format(
-            "%s: keep the heat in the green zone\n%.0fs%s",
-            info.Method,
-            math.ceil(info.Seconds - elapsed),
-            heat > high and "  BURNING!" or ""
+    for _, data in ipairs(bills) do
+        makeButton(
+            string.format("#%d  %s\n%s  •  %ds left%s", data.Number, data.Dish, data.Method,
+                math.ceil(data.SecondsLeft), data.Taken and "\nA friend is on it. Join in?" or ""),
+            UDim2.new(), data.Taken and PANEL or ACCENT, grid,
+            function()
+                event:FireServer("TakeBill", data.Number)
+                closeWindow()
+            end
         )
     end
-
-    marker.BackgroundColor3 = TEXT
-
-    -- 70% of the time in the zone is perfect, because heating up takes a while.
-    return math.clamp(good / (info.Seconds * 0.7), 0, 1)
 end
 
-local function endMinigame()
-    currentToken = nil
-    holding = false
-    panel.Visible = false
-    ProximityPromptService.Enabled = true
-    ContextActionService:UnbindAction(ACTION)
-end
+local throwButton = makeButton("THROW AWAY", UDim2.fromOffset(130, 38), RED, gui, function()
+    event:FireServer("ThrowAway")
+end)
+throwButton.Position = UDim2.new(1, -142, 1, -60)
+throwButton.Visible = false
 
-local function startMinigame(info)
-    currentToken = info.Token
-    holding = false
-    marker.BackgroundColor3 = TEXT
-    panel.Visible = true
-    ProximityPromptService.Enabled = false
+---------------------------------------------------------------- where to go
 
-    -- High priority, so Space does not also jump.
-    ContextActionService:BindActionAtPriority(ACTION, function(_, state)
-        if state == Enum.UserInputState.Begin then
-            press()
-        elseif state == Enum.UserInputState.End then
-            holding = false
-        end
+local function getWorkplace()
+    local restaurants = Workspace:FindFirstChild("Restaurants")
 
-        return Enum.ContextActionResult.Sink
-    end, false, 3000, Enum.KeyCode.Space, Enum.KeyCode.ButtonA)
-
-    local score
-
-    if info.Kind == "Chop" then
-        score = playChop(info)
-    else
-        score = playHeat(info)
+    if not restaurants then
+        return nil
     end
 
-    if score and currentToken == info.Token then
-        endMinigame()
-        event:FireServer(info.Token, score)
+    local own = restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    if not own or not own:GetAttribute("IsOpen") then
+        for _, model in ipairs(restaurants:GetChildren()) do
+            if model:GetAttribute("Helper_" .. player.UserId) and model:GetAttribute("IsOpen") then
+                return model
+            end
+        end
+    end
+
+    return own
+end
+
+local function findStation(ownerUserId, step)
+    local character = player.Character
+    local position = character and character:GetPivot().Position or Vector3.new(0, 0, 0)
+    local best, bestDistance
+
+    for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
+        if station:GetAttribute("OwnerUserId") == ownerUserId
+            and station:GetAttribute("Step") == step then
+            local distance = (station.Position - position).Magnitude
+
+            if not best or distance < bestDistance then
+                best, bestDistance = station, distance
+            end
+        end
+    end
+
+    return best and best.Parent
+end
+
+-- Returns the hint and what to highlight.
+local function getHint()
+    local data = status.Bill
+
+    if data then
+        local target = data.Customer
+
+        if data.Step ~= "Serve" then
+            target = data.Step and findStation(data.OwnerUserId, data.Step)
+        end
+
+        return data.Step and "Go to the " .. STEP_NAMES[data.Step] .. "\n" .. data.Text or data.Text, target
+    end
+
+    local model = getWorkplace()
+
+    if not model then
+        return "Walk onto a free plot and hold E to claim it"
+    end
+
+    local owner = model:GetAttribute("OwnerUserId")
+
+    if owner == player.UserId and model:GetAttribute("MenuSize") == 0 then
+        return "Create your first dish: MANAGE > Menu"
+    elseif not model:GetAttribute("IsOpen") then
+        return "Open for business: MANAGE > Settings"
+    elseif model:GetAttribute("KitchenBills") > 0 then
+        return "Take a bill in the kitchen", findStation(owner, "Bills")
+    elseif model:GetAttribute("WaitingOrders") > 0 then
+        return "New order!\nPrint the bill at the cashier", findStation(owner, "Cashier")
+    end
+
+    return "Waiting for customers..."
+end
+
+local function setHighlight(target)
+    if target == highlightTarget and (not highlight or highlight.Parent) then
+        return
+    end
+
+    if highlight then
+        highlight:Destroy()
+        highlight = nil
+    end
+
+    highlightTarget = target
+
+    if target then
+        highlight = create("Highlight", {
+            FillColor = ACCENT,
+            FillTransparency = 0.6,
+            OutlineColor = TEXT,
+        }, target)
+    end
+end
+
+local function refresh()
+    -- The layout editor has its own text in the same place.
+    local editing = Workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable
+    local text, target = getHint()
+
+    hint.Text = text
+    hint.Visible = not editing
+    setHighlight(not editing and target or nil)
+
+    if billTime then
+        billTime.Text = "Time left: " .. getSecondsLeft() .. "s"
+        billTime.TextColor3 = getSecondsLeft() < 45 and Color3.fromRGB(190, 60, 50) or INK
     end
 end
 
@@ -283,69 +411,48 @@ local function showToast(text)
     end)
 end
 
-local currentStatus
-
-local function showStatus(status)
-    if not status then
-        endMinigame()
-    end
-
-    currentStatus = status
-
-    if highlight then
-        highlight:Destroy()
-        highlight = nil
-    end
-
-    if status and status.Target then
-        highlight = create("Highlight", {
-            FillColor = ACCENT,
-            FillTransparency = 0.6,
-            OutlineColor = TEXT,
-        }, status.Target)
-    end
-
-    if status then
-        ticket.Text = status.Dish .. "\n➜ " .. status.Text
-    end
-end
-
 event.OnClientEvent:Connect(function(kind, data)
     if kind == "Toast" then
         showToast(data)
     elseif kind == "Status" then
-        showStatus(data)
-    elseif kind == "Minigame" then
-        startMinigame(data)
+        status = data
+        statusAt = os.clock()
+        throwButton.Visible = data.Holding
+        showBill()
+        refresh()
+
+        if window.Visible and openWindow == "Fridge" then
+            -- Close by itself when everything on the bill is taken.
+            if data.Bill and data.Bill.Step ~= "Storage" then
+                closeWindow()
+            else
+                showFridge()
+            end
+        end
+    elseif kind == "OpenFridge" then
+        showFridge()
+    elseif kind == "OpenBills" then
+        showBills(data)
     end
 end)
 
--- What to do next while no order is being cooked.
-local function getHint()
-    local restaurants = Workspace:FindFirstChild("Restaurants")
-    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
-
-    if not model then
-        return "Walk onto a free plot and hold E to claim it"
-    elseif model:GetAttribute("MenuSize") == 0 then
-        return "Create your first dish: MANAGE > Menu"
-    elseif not model:GetAttribute("IsOpen") then
-        return "Open for business: MANAGE > Settings"
-    elseif model:GetAttribute("WaitingOrders") > 0 then
-        return "Orders waiting: " .. model:GetAttribute("WaitingOrders") .. "\n➜ Take one at the fridge"
-    end
-
-    return "Waiting for customers..."
-end
-
 task.spawn(function()
     while true do
-        if not currentStatus then
-            ticket.Text = getHint()
+        refresh()
+
+        if window.Visible and player.Character then
+            -- Walking away closes the window.
+            local model = getWorkplace()
+            local step = openWindow == "Fridge" and "Storage" or "Bills"
+            local owner = status.Bill and status.Bill.OwnerUserId or model and model:GetAttribute("OwnerUserId")
+            local furniture = owner and findStation(owner, step)
+
+            if not furniture or (furniture:GetPivot().Position
+                - player.Character:GetPivot().Position).Magnitude > 14 then
+                closeWindow()
+            end
         end
 
-        -- The layout editor has its own text in the same place.
-        ticket.Visible = Workspace.CurrentCamera.CameraType ~= Enum.CameraType.Scriptable
         task.wait(0.5)
     end
 end)
