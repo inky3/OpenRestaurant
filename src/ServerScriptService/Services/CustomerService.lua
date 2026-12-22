@@ -18,14 +18,13 @@ local CustomerService = {
 local WALK_SPEED = 10
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
--- At once. More than the cooks can serve only frustrates.
-local MAX_CUSTOMERS = 6
 local EXTRA_CUSTOMERS_PER_CHEF = 2
 local MAX_WAITING_ORDERS = 3 -- nobody joins a longer queue
 local SIT_ANIMATION = "rbxassetid://2506281703"
 
-local OUTSIDE = Vector3.new(1, 3.5, -29)
-local STANDING_HEIGHT = 4.5
+local OUTSIDE = Vector3.new(1, 3.5, -30.5)
+local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
+local QUEUE_SECONDS = 60
 
 local COLORS = {
     Color3.fromRGB(198, 83, 70), Color3.fromRGB(70, 120, 180),
@@ -33,7 +32,8 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier }
+-- AtCashier is the seat of the customer who is ordering there.
 local states = {}
 
 local function pick(list)
@@ -128,22 +128,145 @@ local function waitForFood(npc, order)
     removeOrder(order)
 end
 
-local function visit(model, profile, seat, path)
+local function createOrder(model, npc, seat, recipe, isPrinted)
+    local state = getState(model)
+    state.LastNumber += 1
+
+    local order = {
+        Number = state.LastNumber,
+        Recipe = recipe,
+        Price = recipe.Price,
+        Model = model,
+        Customer = npc,
+        Seat = seat,
+        CreatedAt = os.clock(),
+        Printed = isPrinted,
+        Taken = false,
+        ByChef = false,
+        Review = nil,
+    }
+
+    table.insert(state.Orders, order)
+    onOrdersChanged(model)
+
+    return order
+end
+
+local function toPoints(model, path)
     local center = model:GetAttribute("Center")
-    local outside = center + OUTSIDE
-    local wayIn, wayOut = {}, { outside }
+    local points = {}
 
     for _, corner in ipairs(path) do
-        local point = center + Vector3.new(corner.X, STANDING_HEIGHT, corner.Z)
-        table.insert(wayIn, point)
-        table.insert(wayOut, 1, point)
+        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT, corner.Z))
     end
 
+    return points
+end
+
+local function reverse(path)
+    local result = {}
+
+    for _, corner in ipairs(path) do
+        table.insert(result, 1, corner)
+    end
+
+    return result
+end
+
+-- The path to the customers' side of a cashier.
+local function findCashierPath(building)
+    for _, entry in ipairs(building.Furniture) do
+        if entry.Id == "Cashier" then
+            local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
+            local angle = math.rad(entry.R * 90)
+            local path = LayoutRules.FindPath(
+                building, entry, x - math.sin(angle) * 2, z - math.cos(angle) * 2
+            )
+
+            if path then
+                return path
+            end
+        end
+    end
+end
+
+local function leave(model, npc, humanoid, wayOut)
+    local points = toPoints(model, wayOut)
+    table.insert(points, model:GetAttribute("Center") + OUTSIDE)
+    Npc.Walk(npc, humanoid, points)
+    npc:Destroy()
+end
+
+-- Returns the order, or nil after the customer has left.
+local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
+    local state = getState(model)
+    local deadline = os.clock() + QUEUE_SECONDS
+
+    -- One at a time; the others wait at the street.
+    while state.AtCashier and os.clock() < deadline and npc:IsDescendantOf(Workspace) do
+        Npc.Say(npc, "Waiting in line...")
+        task.wait(0.5)
+    end
+
+    local path = findCashierPath(building)
+
+    if not path or state.AtCashier then
+        npc:Destroy()
+        return nil
+    end
+
+    state.AtCashier = seat
+
+    local order
+
+    if Npc.Walk(npc, humanoid, toPoints(model, path)) then
+        Npc.Say(npc, recipe and recipe.Name .. ", please!" or "💸 Too expensive!")
+        task.wait(2)
+
+        if recipe and npc:IsDescendantOf(Workspace) then
+            order = createOrder(model, npc, seat, recipe, true)
+        end
+    end
+
+    state.AtCashier = nil
+
+    if not order then
+        leave(model, npc, humanoid, reverse(path))
+    end
+
+    return order
+end
+
+local function visit(model, profile, seat, entry)
+    local building = profile.Building
+    local center = model:GetAttribute("Center")
+    local seatOffset = seat.Position - center
     local npc, humanoid = Npc.Create(
-        model, "Customer", outside, WALK_SPEED, pick(COLORS), pick(COLORS)
+        model, "Customer", center + OUTSIDE, WALK_SPEED, pick(COLORS), pick(COLORS)
     )
 
-    if not Npc.Walk(npc, humanoid, wayIn) then
+    local recipe = chooseDish(profile.Menu.Items)
+    local atTable = LayoutRules.TakesTableOrders(building.Level)
+    local order
+
+    if not recipe and #profile.Menu.Items > 0 then
+        CookingRules.AddReview(profile.Ratings, { Price = 1 })
+    end
+
+    if not atTable then
+        order = orderAtCashier(model, building, npc, humanoid, seat, recipe)
+
+        if not order then
+            return
+        end
+    end
+
+    local wayIn = LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z)
+    local from = npc:GetPivot().Position - center
+    local path = not atTable
+        and LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z, from.X, from.Z) or wayIn
+
+    if not Npc.Walk(npc, humanoid, toPoints(model, path)) then
         return
     end
 
@@ -152,28 +275,11 @@ local function visit(model, profile, seat, path)
     local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
     sitTrack:Play()
 
-    local recipe = chooseDish(profile.Menu.Items)
+    if atTable and recipe then
+        order = createOrder(model, npc, seat, recipe, false)
+    end
 
-    if recipe then
-        local state = getState(model)
-        state.LastNumber += 1
-
-        local order = {
-            Number = state.LastNumber,
-            Recipe = recipe,
-            Price = recipe.Price,
-            Model = model,
-            Customer = npc,
-            Seat = seat,
-            CreatedAt = os.clock(),
-            Printed = false,
-            Taken = false,
-            ByChef = false,
-            Review = nil,
-        }
-
-        table.insert(state.Orders, order)
-        onOrdersChanged(model)
+    if order then
         waitForFood(npc, order)
 
         if not npc:IsDescendantOf(Workspace) then
@@ -189,8 +295,7 @@ local function visit(model, profile, seat, path)
             Npc.Say(npc, "😡 Too slow! I'm leaving.")
             task.wait(2)
         end
-    elseif #profile.Menu.Items > 0 then
-        CookingRules.AddReview(profile.Ratings, { Price = 1 })
+    else
         Npc.Say(npc, "💸 Too expensive!")
         task.wait(3)
     end
@@ -202,13 +307,14 @@ local function visit(model, profile, seat, path)
     sitTrack:Stop()
     humanoid.Sit = false
     task.wait(0.2)
-    npc:PivotTo(CFrame.new(wayOut[1]))
-    Npc.Walk(npc, humanoid, wayOut)
-    npc:Destroy()
+
+    local wayOut = reverse(wayIn)
+    npc:PivotTo(CFrame.new(toPoints(model, wayOut)[1]))
+    leave(model, npc, humanoid, wayOut)
 end
 
--- Returns a random free seat that can be reached, and the path to it.
-local function findSeat(model, layout)
+-- Returns a random free seat that can be reached, and its furniture.
+local function findSeat(model, building)
     local takenSeats = getState(model).TakenSeats
     local center = model:GetAttribute("Center")
     local seats = {}
@@ -224,12 +330,10 @@ local function findSeat(model, layout)
         local seat = table.remove(seats, math.random(#seats))
         local offset = seat.Position - center
 
-        for _, entry in ipairs(layout) do
+        for _, entry in ipairs(building.Furniture) do
             if entry.Uid == seat:GetAttribute("Uid") then
-                local path = LayoutRules.FindPath(layout, entry, offset.X, offset.Z)
-
-                if path then
-                    return seat, path
+                if LayoutRules.FindPath(building, entry, offset.X, offset.Z) then
+                    return seat, entry
                 end
             end
         end
@@ -251,11 +355,11 @@ local function trySpawn(model)
     end
 
     if model:GetAttribute("WaitingOrders") + model:GetAttribute("KitchenBills") >= MAX_WAITING_ORDERS
-        or customers >= MAX_CUSTOMERS + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
+        or customers >= LayoutRules.LEVELS[profile.Building.Level].Customers + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
         return
     end
 
-    local seat, path = findSeat(model, profile.Building.Furniture)
+    local seat, entry = findSeat(model, profile.Building)
 
     if not seat then
         return
@@ -270,8 +374,12 @@ local function trySpawn(model)
     state.TakenSeats[seat] = true
 
     task.spawn(function()
-        local success, problem = pcall(visit, model, profile, seat, path)
+        local success, problem = pcall(visit, model, profile, seat, entry)
         state.TakenSeats[seat] = nil
+
+        if state.AtCashier == seat then
+            state.AtCashier = nil
+        end
 
         if not success then
             warn("[Customer]", problem)
@@ -349,10 +457,19 @@ function CustomerService:ReleaseOrder(order)
     end
 end
 
-local function countDecor(layout)
+-- Floors and walls count a little too.
+local function countDecor(building)
     local count = 0
 
-    for _, entry in ipairs(layout) do
+    for _ in pairs(building.Floors) do
+        count += 0.02
+    end
+
+    for _ in pairs(building.Walls) do
+        count += 0.05
+    end
+
+    for _, entry in ipairs(building.Furniture) do
         if FurnitureCatalog.Get(entry.Id).Category == "Decor" then
             count += 1
         end
@@ -375,7 +492,7 @@ function CustomerService:Serve(order, quality, share, problem)
 
     local review = CookingRules.Review(
         order.Recipe, order.Price, quality, os.clock() - order.CreatedAt,
-        countDecor(profile.Building.Furniture), #profile.Menu.Items
+        countDecor(profile.Building), #profile.Menu.Items
     )
     local amount = order.Price + review.Tip
 

@@ -42,6 +42,10 @@ local CookingRules = require(
     Services:WaitForChild("CookingRules")
 )
 
+local BuildingService = require(
+    Services:WaitForChild("BuildingService")
+)
+
 local FurnitureService = require(
     Services:WaitForChild("FurnitureService")
 )
@@ -65,6 +69,16 @@ local remoteFunction
 local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
 local MAX_HISTORY = 50
+
+-- Only while the restaurant is closed and empty
+local BUILD_ACTIONS = {
+    PlaceFurniture = true,
+    MoveFurniture = true,
+    SellFurniture = true,
+    BuildFloor = true,
+    BuildWalls = true,
+    Upgrade = true,
+}
 local UNLIMITED_INGREDIENT_STOCK = 999999
 
 local function describeChefs(chefs)
@@ -115,7 +129,7 @@ local function getRestaurantData(player)
             PlayerCash = playerCash,
 
             Menu = profile.Menu.Items,
-            Layout = profile.Building.Furniture,
+            Building = profile.Building,
             Inventory = displayedInventory,
             SalesHistory = profile.SalesHistory,
             Transactions = profile.Transactions or {},
@@ -237,7 +251,7 @@ function RestaurantManagementService:Init()
                 return false, "Create a dish in the Menu tab first"
             end
 
-            local problem = data.IsOpen and LayoutRules.GetProblem(profile.Building.Furniture)
+            local problem = data.IsOpen and LayoutRules.GetProblem(profile.Building)
 
             if problem then
                 return false, problem
@@ -256,7 +270,7 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
-        if action == "PlaceFurniture" or action == "MoveFurniture" or action == "SellFurniture" then
+        if BUILD_ACTIONS[action] then
             local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
             local playerProfile = PlayerProfileService:GetProfile(player)
 
@@ -270,16 +284,28 @@ function RestaurantManagementService:Init()
 
             local success, problem
 
+            local building = profile.Building
+
             if action == "PlaceFurniture" then
                 success, problem = FurnitureService:Place(
-                    model, profile, playerProfile, data.Id, data.X, data.Z, data.R
+                    model, building, playerProfile, data.Id, data.X, data.Z, data.R
                 )
             elseif action == "MoveFurniture" then
                 success, problem = FurnitureService:Move(
-                    model, profile, data.Uid, data.X, data.Z, data.R
+                    model, building, data.Uid, data.X, data.Z, data.R
+                )
+            elseif action == "SellFurniture" then
+                success, problem = FurnitureService:Sell(model, building, playerProfile, data.Uid)
+            elseif action == "BuildFloor" then
+                success, problem = BuildingService:BuildFloor(
+                    model, building, playerProfile, data.Cells, data.Id
+                )
+            elseif action == "BuildWalls" then
+                success, problem = BuildingService:BuildWalls(
+                    model, building, playerProfile, data.Edges, data.Kind, data.Paper
                 )
             else
-                success, problem = FurnitureService:Sell(model, profile, playerProfile, data.Uid)
+                success, problem = BuildingService:Upgrade(model, building, playerProfile)
             end
 
             if not success then

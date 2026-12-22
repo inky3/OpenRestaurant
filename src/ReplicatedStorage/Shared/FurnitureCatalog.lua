@@ -1,12 +1,13 @@
 
 -- Size is { width, depth } in grid cells, with the front facing the entrance.
 -- Items with a Template come from KitchenModels.rbxm, the others from PartModels.
--- Station is the cooking step a player can do there.
+-- Station is the cooking step a player can do there. Level is the restaurant level
+-- that unlocks the item.
 local FurnitureCatalog = {
     { Id = "Cashier", Name = "Cashier", Category = "Dining", Price = 250, Size = { 2, 1 },
         Station = "Cashier" },
     { Id = "BillCounter", Name = "Bill printer", Category = "Kitchen", Price = 200, Size = { 2, 1 },
-        Station = "Bills" },
+        Station = "Bills", Level = 3 },
     { Id = "Fridge", Name = "Fridge", Category = "Kitchen", Price = 600, Size = { 2, 2 },
         Station = "Storage", Template = "Fridge", Yaw = 90 },
     { Id = "PrepCounter", Name = "Prep counter", Category = "Kitchen", Price = 300, Size = { 2, 1 },

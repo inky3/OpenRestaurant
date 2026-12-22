@@ -102,7 +102,7 @@ local function createPlot(plotId)
 
         -- The building appears around the player, so move them to the entrance.
         if player.Character then
-            local door = plot.Position + Vector3.new(0, 4, -26)
+            local door = plot.Position + Vector3.new(0, 4, -30)
             player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
         end
 

@@ -182,6 +182,9 @@ function methods:GetTagged()
     return r
 end
 function methods:BindToClose() end
+function methods:IsStudio() return false end
+function methods:RegisterCollisionGroup() end
+function methods:CollisionGroupSetCollidable() end
 workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 function methods:GetPlayers() return self:GetChildren() end
@@ -230,12 +233,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
+for _, name in ipairs({ "BuildCatalog", "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc", "PartModels",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc", "PartModels",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -298,7 +301,7 @@ end
 local function step(p) return lastStatus[p].Bill and lastStatus[p].Bill.Step end
 local function takeBill(p, owner)
     if model(owner):GetAttribute("WaitingOrders") > 0 then useAt(p, owner, "Cashier") end
-    useAt(p, owner, "Bills")
+    useAt(p, owner, station(owner, "Bills") and "Bills" or "Cashier")
     send(p, "TakeBill", lastBills[p][1].Number)
 end
 -- Follows the guide on the bill until the food is ready to serve.
@@ -365,15 +368,12 @@ assert(data(ink).Menu[1].Price == 80)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 run(120, function() return waitingCustomer(ink) end)
 local customer = assert(waitingCustomer(ink), "a customer orders")
-use(ink, "Bills")
-assert(lastToast[ink]:find("cashier"), "bills are printed first")
-use(ink, "Cashier")
 assert(model(ink):GetAttribute("KitchenBills") >= 1 and model(ink):GetAttribute("WaitingOrders") == 0)
-assert(station(ink, "Bills").Papers._c[1], "the bill hangs in the kitchen")
+assert(station(ink, "Cashier").Papers._c[1], "in a small shop the bill appears at the cashier")
 use(ink, "Stove")
 assert(lastToast[ink]:find("bill"), "no cooking without a bill")
 send(ink, "TakeBill", 1)
-assert(not lastStatus[ink].Bill, "bills are only at the bill printer")
+assert(not lastStatus[ink].Bill, "bills are only at the cashier")
 takeBill(ink, ink)
 assert(step(ink) == "Storage" and #lastStatus[ink].Bill.Lines == 4)
 send(ink, "TakeIngredient", "rice")
@@ -423,7 +423,7 @@ assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }
 takeBill(stranger, ink)
 
 -- Two cooks share one bill: Ink brings the rice, the friend does the rest
-use(ink, "Bills")
+use(ink, "Cashier")
 send(ink, "TakeBill", lastStatus[stranger].Bill.Number)
 use(ink, "Storage")
 send(ink, "TakeIngredient", "rice")
@@ -431,7 +431,7 @@ use(ink, "Stove")
 local seen = false
 for _, line in ipairs(lastStatus[stranger].Bill.Lines) do seen = seen or line.State == "cooking" end
 assert(seen, "the friend sees the rice in the pan")
-use(ink, "Stove") use(ink, "Bills")
+use(ink, "Stove")
 send(ink, "ThrowAway")
 run(9)
 useAt(stranger, ink, "Stove", true)
@@ -455,28 +455,28 @@ local function edit(action, d)
     d.RestaurantId = id
     return call(ink, action, d)
 end
-assert(not edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }), "no editing while open")
+assert(not edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }), "no editing while open")
 call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
-assert(not edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }), "no editing with customers inside")
+assert(not edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }), "no editing with customers inside")
 run(200)
-assert(edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }))
+assert(edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }))
 assert(data(ink).PlayerCash == 2032 + extra)
-for _, bad in ipairs({ { X = 19, Z = 12 }, { X = 10, Z = 1 }, { X = 0, Z = 5 }, { X = 21, Z = 5 }, { X = 1.5, Z = 7 },
-    { X = 0 / 0, Z = 7 }, { X = math.huge, Z = 7 }, { X = "1", Z = 7 }, { X = 2, Z = 8, R = 4 }, { X = 2, Z = 8, Id = "Castle" } }) do
+for _, bad in ipairs({ { X = 18, Z = 9 }, { X = 14, Z = 1 }, { X = 8, Z = 5 }, { X = 21, Z = 5 }, { X = 18, Z = 11 }, { X = 18.5, Z = 9 },
+    { X = 0 / 0, Z = 9 }, { X = math.huge, Z = 9 }, { X = "1", Z = 7 }, { X = 19, Z = 9, R = 4 }, { X = 19, Z = 9, Id = "Castle" }, { X = 19, Z = 9, Id = "BillCounter" } }) do
     assert(not edit("PlaceFurniture", { Id = bad.Id or "Plant", X = bad.X, Z = bad.Z, R = bad.R or 0 }), "bad spot accepted")
 end
-assert(not edit("PlaceFurniture", { Id = "Stove", X = 19, Z = 11, R = 0 }), "overlap")
-local plantUid = data(ink).Layout[#data(ink).Layout].Uid
-assert(edit("MoveFurniture", { Uid = plantUid, X = 19, Z = 13, R = 1 }))
+assert(not edit("PlaceFurniture", { Id = "Stove", X = 17, Z = 8, R = 0 }), "overlap")
+local plantUid = data(ink).Building.Furniture[#data(ink).Building.Furniture].Uid
+assert(edit("MoveFurniture", { Uid = plantUid, X = 18, Z = 8, R = 1 }))
 assert(edit("SellFurniture", { Uid = plantUid }))
 assert(not edit("SellFurniture", { Uid = plantUid }), "sold twice")
 assert(data(ink).PlayerCash == 2062 + extra, "half the price back")
 local stove
-for _, entry in ipairs(data(ink).Layout) do if entry.Id == "Stove" then stove = entry end end
+for _, entry in ipairs(data(ink).Building.Furniture) do if entry.Id == "Stove" then stove = entry end end
 assert(edit("SellFurniture", { Uid = stove.Uid }))
 local opened, why = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
 assert(not opened and why:find("stove"), "cannot open without a stove")
-assert(edit("PlaceFurniture", { Id = "Stove", X = 4, Z = 15, R = 0 }))
+assert(edit("PlaceFurniture", { Id = "Stove", X = 11, Z = 9, R = 0 }))
 assert(data(ink).PlayerCash == 1662 + extra)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
@@ -485,9 +485,9 @@ for _ = 1, 400 do
     run(1)
     local count = 0
     for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Customer" then count = count + 1 end end
-    assert(count <= 6, "too many customers at once")
+    assert(count <= 4, "too many customers at once")
 end
-assert(data(ink).Ratings.ReviewCount > 4, "seats are reused")
+assert(data(ink).Ratings.ReviewCount > 3, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
 -- Chefs run the restaurant alone
@@ -524,20 +524,64 @@ assert(model(ink) and data(ink).Menu[1].Name == "ข้าวผัดกะเ�
 assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
 run(5)
 assert(chefs() == 1, "chefs come back")
-assert(#data(ink).Layout == 21, "the layout was saved")
+assert(#data(ink).Building.Furniture == 15, "the layout was saved")
 assert(not data(ink).IsOpen, "it reopens closed")
 
--- A save from before the bills gets the new furniture
+-- Building
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
+run(5)
+local function cash() return data(ink).PlayerCash end
+local before2 = cash()
+assert(edit("BuildFloor", { Cells = { { X = 18, Z = 9 }, { X = 19, Z = 9 }, { X = 18, Z = 9 } }, Id = "Marble" }))
+assert(cash() == before2 - 24, "two marble tiles")
+assert(edit("BuildFloor", { Cells = { { X = 18, Z = 9 } } }) and cash() == before2 - 18, "half back")
+for _, bad in ipairs({ { Cells = 5, Id = "Oak" }, { Cells = { { X = 1, Z = 1 } }, Id = "Oak" }, { Cells = { 7 }, Id = "Oak" },
+    { Cells = { { X = 18, Z = 9 } }, Id = "Lava" }, { Cells = { { X = 0 / 0, Z = 9 } }, Id = "Oak" } }) do
+    assert(not edit("BuildFloor", bad), "bad floor accepted")
+end
+before2 = cash()
+assert(edit("BuildWalls", { Edges = { { X = 18, Z = 8, Side = "N" }, { X = 19, Z = 8, Side = "N" } }, Kind = "Wall", Paper = "Brick" }))
+assert(cash() == before2 - 30)
+assert(edit("BuildWalls", { Edges = { { X = 18, Z = 8, Side = "N" } }, Kind = "Wall", Paper = "Brick" }) and cash() == before2 - 30, "same wall is free")
+assert(edit("BuildWalls", { Edges = { { X = 18, Z = 8, Side = "N" } } }) and cash() == before2 - 23)
+for _, bad in ipairs({ { Edges = { { X = 14, Z = 1, Side = "N" } }, Kind = "Wall", Paper = "Brick" },
+    { Edges = { { X = 18, Z = 9, Side = "Q" } }, Kind = "Wall", Paper = "Brick" }, { Edges = {}, Kind = "Wall", Paper = "Gold" },
+    { Edges = { {} }, Kind = "Wall", Paper = "Brick" }, { Edges = { { X = 10, Z = 2, Side = "W" } }, Kind = "Wall", Paper = "Brick" } }) do
+    assert(not edit("BuildWalls", bad), "bad wall accepted")
+end
+
+-- Growing: from level 3 customers order at the table and bills are printed
+local PlayerProfiles = require(folder.PlayerProfileService)
+PlayerProfiles:GetProfile(ink).Economy.Cash = 100
+assert(not edit("Upgrade", {}), "upgrades cost money")
+PlayerProfiles:GetProfile(ink).Economy.Cash = 20000
+assert(edit("Upgrade", {}) and edit("Upgrade", {}) and data(ink).Building.Level == 3 and cash() == 10500)
+local opened2, why3 = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
+assert(not opened2 and why3:find("bill printer"))
+assert(edit("PlaceFurniture", { Id = "BillCounter", X = 9, Z = 12, R = 0 }))
+assert(call(ink, "FireChef", { RestaurantId = id, Index = 1 }))
+run(5)
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
+run(200, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
+use(ink, "Bills")
+assert(lastToast[ink]:find("cashier"), "bills are printed first")
+use(ink, "Cashier")
+assert(model(ink):GetAttribute("KitchenBills") > 0 and station(ink, "Bills").Papers._c[1])
+takeBill(ink, ink)
+cookBill(ink, ink)
+local sold = data(ink).TotalOrders
+lastStatus[ink].Bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(ink)
+assert(data(ink).TotalOrders == sold + 1, "served in the big restaurant")
+savedCash = cash()
+
+-- An old save starts again as a stand but keeps the money and the menu
 leave(ink)
 local old = database.Player_1.Restaurants[1]
 old.DataVersion = 2
-for i = #old.Building.Furniture, 1, -1 do
-    local item = old.Building.Furniture[i].Id
-    if item == "Cashier" or item == "BillCounter" then table.remove(old.Building.Furniture, i) end
-end
+old.Building = { Furniture = {} }
 ink = join("Ink", 1)
 claim(ink, 20)
-assert(#data(ink).Layout == 21 and not require(shared.LayoutRules).GetProblem(data(ink).Layout))
+assert(#data(ink).Building.Furniture == 15 and #data(ink).Menu == 1 and data(ink).PlayerCash == savedCash)
 
 -- If loading fails, the real save must survive
 leave(ink)
@@ -551,18 +595,28 @@ assert(database.Player_1.Economy.Cash == savedCash, "a failed load never overwri
 
 -- The grid
 local Layout = require(shared.LayoutRules)
-local default = require(folder.RestaurantProfileTemplate).Building.Furniture
-for _, entry in ipairs(default) do
-    assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), "default layout: " .. entry.Id)
+local default = require(folder.RestaurantProfileTemplate).Building
+for _, entry in ipairs(default.Furniture) do
+    assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), "starter: " .. entry.Id)
     assert(Layout.FindPath(default, entry), "cannot walk to: " .. entry.Id)
 end
-assert(not Layout.GetProblem(default))
-local walled = { { Uid = 1, Id = "CafeTable", X = 1, Z = 13, R = 0 } }
-for x = 1, 20 do table.insert(walled, { Uid = x + 1, Id = "HalfWall", X = x, Z = 8, R = 0 }) end
-assert(not Layout.FindPath(walled, walled[1]), "walls block customers")
-table.remove(walled, 10)
-local path = assert(Layout.FindPath(walled, walled[1]), "one gap is enough")
+assert(not Layout.GetProblem(default) and not next(Layout.GetIndoor(default)), "the stand is open air")
+local walled = { Level = 4, Floors = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
+local function wall(id, kind) walled.Walls[id] = kind and { Kind = kind, Paper = "Cream" } end
+for x = 9, 14 do wall(x .. ",9,N", "Wall") wall(x .. ",15,N", "Window") end
+for z = 9, 14 do wall("9," .. z .. ",W", "Wall") wall("15," .. z .. ",W", "Wall") end
+assert(not Layout.FindPath(walled, walled.Furniture[1]), "walls stop customers")
+local inside = 0
+for _ in pairs(Layout.GetIndoor(walled)) do inside = inside + 1 end
+assert(inside == 36, "a closed room gets a roof")
+wall("12,9,N", "Door")
+assert(Layout.GetIndoor(walled)["12,12"], "a doorway keeps the roof")
+local path = assert(Layout.FindPath(walled, walled.Furniture[1]), "customers use the door")
 for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
+wall("12,9,N")
+assert(not next(Layout.GetIndoor(walled)), "a gap opens the roof")
+assert(not Layout.CanBuildWall(walled, 12, 12, "N", "Wall"), "no wall through a table")
+assert(not Layout.CanPlace(walled, "CafeTable", 13, 11, 0), "no table through a wall")
 
 local EmployeeRules = require(folder.EmployeeRules)
 for _ = 1, 500 do

@@ -2,6 +2,7 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local PlayerProfileTemplate = require(script.Parent.PlayerProfileTemplate)
@@ -10,6 +11,7 @@ local PlayerProfileService = {}
 
 local AUTOSAVE_SECONDS = 180
 local ATTEMPTS = 3
+local STUDIO_CASH = 50000
 
 local Profiles = {}
 local loading = {}
@@ -103,6 +105,11 @@ function PlayerProfileService:LoadProfile(player)
         Deeds = GameConfig.STARTING_LAND_DEEDS,
         OwnedPlotIds = {},
     }
+
+    -- Enough to try every upgrade while testing. Never happens in the real game.
+    if RunService:IsStudio() then
+        profile.Economy.Cash = math.max(profile.Economy.Cash, STUDIO_CASH)
+    end
 
     Profiles[player] = profile
     print("[PlayerProfile] Loaded:", player.Name)

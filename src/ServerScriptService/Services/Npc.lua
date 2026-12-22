@@ -1,5 +1,6 @@
 
 -- Characters that customers and chefs share: creating, walking, talking.
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
@@ -10,7 +11,29 @@ local SKIN_COLORS = {
     Color3.fromRGB(150, 100, 70), Color3.fromRGB(95, 65, 45),
 }
 
+local NPC_GROUP = "Npc"
+local BUILDING_GROUP = "Building"
+
+PhysicsService:RegisterCollisionGroup(NPC_GROUP)
+PhysicsService:RegisterCollisionGroup(BUILDING_GROUP)
+PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, BUILDING_GROUP, false)
+PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, NPC_GROUP, false)
+
 local Npc = {}
+
+local function setGroup(instance, group)
+    for _, descendant in ipairs(instance:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            descendant.CollisionGroup = group
+        end
+    end
+end
+
+-- Paths already go around furniture and walls. Not touching them means a character
+-- never gets stuck on a corner. Players still bump into them.
+function Npc.LetThrough(instance)
+    setGroup(instance, BUILDING_GROUP)
+end
 
 -- Yields. The restaurant may be gone by the time it returns.
 function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
@@ -51,6 +74,7 @@ function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
     label.Font = Enum.Font.GothamBold
     label.Parent = bubble
 
+    setGroup(npc, NPC_GROUP)
     npc:PivotTo(CFrame.new(position))
     npc.Parent = parent
 

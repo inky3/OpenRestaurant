@@ -324,6 +324,11 @@ local function findStation(ownerUserId, step)
     return best and best.Parent
 end
 
+-- Small restaurants have their bills at the cashier.
+local function findBills(ownerUserId)
+    return findStation(ownerUserId, "Bills") or findStation(ownerUserId, "Cashier")
+end
+
 -- Returns the hint and what to highlight.
 local function getHint()
     local data = status.Bill
@@ -351,7 +356,7 @@ local function getHint()
     elseif not model:GetAttribute("IsOpen") then
         return "Open for business: MANAGE > Settings"
     elseif model:GetAttribute("KitchenBills") > 0 then
-        return "Take a bill in the kitchen", findStation(owner, "Bills")
+        return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
         return "New order!\nPrint the bill at the cashier", findStation(owner, "Cashier")
     end
@@ -443,9 +448,9 @@ task.spawn(function()
         if window.Visible and player.Character then
             -- Walking away closes the window.
             local model = getWorkplace()
-            local step = openWindow == "Fridge" and "Storage" or "Bills"
             local owner = status.Bill and status.Bill.OwnerUserId or model and model:GetAttribute("OwnerUserId")
-            local furniture = owner and findStation(owner, step)
+            local furniture = owner and (openWindow == "Fridge" and findStation(owner, "Storage")
+                or openWindow == "Bills" and findBills(owner))
 
             if not furniture or (furniture:GetPivot().Position
                 - player.Character:GetPivot().Position).Magnitude > 14 then

@@ -205,6 +205,7 @@ local function showBills(model)
         local step = station:GetAttribute("Step")
 
         if (step == "Cashier" or step == "Bills") and getModel(station) == model then
+            local hasBills = station:GetAttribute("HasBills")
             local old = station:FindFirstChild("Papers")
 
             if old then
@@ -216,7 +217,7 @@ local function showBills(model)
             local count = 0
 
             for _, order in ipairs(CustomerService:GetOrders(model)) do
-                if order.Printed == (step == "Bills") and count < MAX_PAPERS then
+                if order.Printed == hasBills and count < MAX_PAPERS then
                     local x = -1.5 + count * 0.6
                     count += 1
                     addPaper(folder, station, order, step == "Bills"
@@ -253,7 +254,7 @@ local function takeBill(player, number)
     local cook = getCook(player)
     local station = cook.Station
 
-    if not station or station:GetAttribute("Step") ~= "Bills" or not isNear(player, station) then
+    if not station or not station:GetAttribute("HasBills") or not isNear(player, station) then
         return
     end
 
@@ -507,10 +508,10 @@ local function onStation(player, station, isSecondAction)
     local cook = getCook(player)
     cook.Station = station
 
-    if step == "Cashier" then
+    if step == "Cashier" and not station:GetAttribute("HasBills") then
         local count = CustomerService:PrintBills(model)
         toast(player, count > 0 and count .. " printed in the kitchen" or "No new orders")
-    elseif step == "Bills" then
+    elseif station:GetAttribute("HasBills") then
         local bills = {}
 
         for _, order in ipairs(CustomerService:GetOrders(model)) do
@@ -621,7 +622,7 @@ end
 local function setUpStation(station)
     local step = station:GetAttribute("Step")
 
-    addPrompt(station, "StationPrompt", ACTIONS[step], Enum.KeyCode.E, Vector2.new(0, 0))
+    addPrompt(station, "StationPrompt", ACTIONS[station:GetAttribute("HasBills") and "Bills" or step], Enum.KeyCode.E, Vector2.new(0, 0))
         .Triggered:Connect(function(player)
             onStation(player, station, false)
         end)

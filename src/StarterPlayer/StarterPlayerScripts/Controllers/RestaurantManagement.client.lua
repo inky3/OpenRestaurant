@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild(
@@ -336,6 +337,23 @@ local function renderOverview()
     card("TOTAL ORDERS", restaurant.TotalOrders)
 end
 
+local function act(action, data)
+    if busy then
+        return
+    end
+
+    busy = true
+    data.RestaurantId = selectedRestaurant.RestaurantId
+    local success, result = invoke(action, data)
+    busy = false
+
+    if success then
+        refreshAndRender()
+    else
+        showProblem(tostring(result))
+    end
+end
+
 local function renderSettings()
     local restaurant = selectedRestaurant
 
@@ -359,6 +377,22 @@ local function renderSettings()
         end
     end)
 
+    local level = restaurant.Building.Level
+    local nextLevel = LayoutRules.LEVELS[level + 1]
+
+    sectionLabel("SIZE: " .. string.upper(LayoutRules.LEVELS[level].Name))
+
+    if nextLevel then
+        message(string.format(
+            "%s: %d x %d tiles and up to %d customers.%s", nextLevel.Name, nextLevel.Columns, nextLevel.Rows,
+            nextLevel.Customers, level + 1 == LayoutRules.TABLE_ORDER_LEVEL
+                and " Customers order at the table, so you will need a bill printer." or ""
+        ))
+        actionButton("UPGRADE FOR ฿" .. nextLevel.Price, COLORS.Accent, function()
+            act("Upgrade", {})
+        end)
+    end
+
     sectionLabel("BUSINESS STATUS")
 
     actionButton(
@@ -377,23 +411,6 @@ local function renderSettings()
             end
         end
     )
-end
-
-local function act(action, data)
-    if busy then
-        return
-    end
-
-    busy = true
-    data.RestaurantId = selectedRestaurant.RestaurantId
-    local success, result = invoke(action, data)
-    busy = false
-
-    if success then
-        refreshAndRender()
-    else
-        showProblem(tostring(result))
-    end
 end
 
 local function renderStaff()

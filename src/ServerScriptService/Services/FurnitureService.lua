@@ -5,6 +5,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local Npc = require(script.Parent.Npc)
 local PartModels = require(script.Parent.PartModels)
 
 local FurnitureService = {}
@@ -80,6 +81,9 @@ local function addToRestaurant(model, entry)
         station.Anchored = true
         station:SetAttribute("Step", item.Station)
         station:SetAttribute("Uid", entry.Uid)
+        -- Without table orders, the bills are at the cashier instead of a printer.
+        station:SetAttribute("HasBills", item.Station == "Bills"
+            or item.Station == "Cashier" and not LayoutRules.TakesTableOrders(model:GetAttribute("Level")))
         station:SetAttribute("OwnerUserId", model:GetAttribute("OwnerUserId"))
         station.Parent = built
         CollectionService:AddTag(station, "KitchenStation")
@@ -90,6 +94,7 @@ local function addToRestaurant(model, entry)
         CFrame.new(model:GetAttribute("Center") + Vector3.new(x, LayoutRules.FLOOR_HEIGHT, z))
             * CFrame.Angles(0, math.rad(entry.R * 90), 0)
     )
+    Npc.LetThrough(built)
     built.Parent = model.Furniture
 end
 
@@ -119,19 +124,23 @@ function FurnitureService:FindStation(ownerUserId, step, position)
     return best
 end
 
-function FurnitureService:Build(model, profile)
+function FurnitureService:Build(model, building)
+    if model:FindFirstChild("Furniture") then
+        model.Furniture:Destroy()
+    end
+
     local folder = Instance.new("Folder")
     folder.Name = "Furniture"
     folder.Parent = model
 
-    for _, entry in ipairs(profile.Building.Furniture) do
+    for _, entry in ipairs(building.Furniture) do
         addToRestaurant(model, entry)
     end
 end
 
-function FurnitureService:Place(model, profile, playerProfile, id, x, z, r)
-    local layout = profile.Building.Furniture
-    local allowed, problem = LayoutRules.CanPlace(layout, id, x, z, r)
+function FurnitureService:Place(model, building, playerProfile, id, x, z, r)
+    local layout = building.Furniture
+    local allowed, problem = LayoutRules.CanPlace(building, id, x, z, r)
 
     if not allowed then
         return false, problem
@@ -162,15 +171,14 @@ function FurnitureService:Place(model, profile, playerProfile, id, x, z, r)
     return true
 end
 
-function FurnitureService:Move(model, profile, uid, x, z, r)
-    local layout = profile.Building.Furniture
-    local entry = findEntry(layout, uid)
+function FurnitureService:Move(model, building, uid, x, z, r)
+    local entry = findEntry(building.Furniture, uid)
 
     if not entry then
         return false, "Furniture not found"
     end
 
-    local allowed, problem = LayoutRules.CanPlace(layout, entry.Id, x, z, r, uid)
+    local allowed, problem = LayoutRules.CanPlace(building, entry.Id, x, z, r, uid)
 
     if not allowed then
         return false, problem
@@ -183,8 +191,8 @@ function FurnitureService:Move(model, profile, uid, x, z, r)
     return true
 end
 
-function FurnitureService:Sell(model, profile, playerProfile, uid)
-    local layout = profile.Building.Furniture
+function FurnitureService:Sell(model, building, playerProfile, uid)
+    local layout = building.Furniture
     local entry, index = findEntry(layout, uid)
 
     if not entry then

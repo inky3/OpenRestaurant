@@ -5,7 +5,7 @@ local RestaurantProfileService = require(
     script.Parent:WaitForChild("RestaurantProfileService")
 )
 
-local FurnitureService = require(script.Parent:WaitForChild("FurnitureService"))
+local BuildingService = require(script.Parent:WaitForChild("BuildingService"))
 
 local RestaurantService = {}
 
@@ -51,137 +51,24 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     model:SetAttribute("RestaurantName", restaurantName)
     model:SetAttribute("Center", plot.Position)
     model:SetAttribute("IsOpen", false)
+    model:SetAttribute("Level", restaurantProfile.Building.Level)
     model:SetAttribute("MenuSize", #restaurantProfile.Menu.Items)
     model:SetAttribute("WaitingOrders", 0)
     model:SetAttribute("KitchenBills", 0)
 
     local center = plot.Position
 
-    -- Restaurant footprint fits comfortably inside the 64x64 plot.
-    local width = 42
-    local depth = 34
-    local wallHeight = 11
-    local wallThickness = 1
+    BuildingService:Build(model, restaurantProfile.Building)
 
-    local wallColor = Color3.fromRGB(226, 216, 194)
-    local floorColor = Color3.fromRGB(132, 94, 65)
+    -- Owner sign between the street and the lot.
     local darkWood = Color3.fromRGB(74, 45, 31)
-    local glass = Color3.fromRGB(163, 207, 211)
+    local sign = createPart(model, "OwnerSign", Vector3.new(11, 1.8, 0.35),
+        center + Vector3.new(-8.5, 4, -29.5), darkWood, Enum.Material.Wood)
 
-    local function part(name, size, offset, color, material)
-        return createPart(
-            model,
-            name,
-            size,
-            center + offset,
-            color,
-            material
-        )
+    for _, x in ipairs({ -13, -4 }) do
+        createPart(model, "SignPost", Vector3.new(0.35, 4, 0.35),
+            center + Vector3.new(x, 2.4, -29.3), darkWood, Enum.Material.Wood)
     end
-
-    -- Main floor
-    part(
-        "RestaurantFloor",
-        Vector3.new(width, 1, depth),
-        Vector3.new(0, 1, 0),
-        floorColor,
-        Enum.Material.WoodPlanks
-    )
-
-    -- Exterior walls. The front remains open around the customer entrance.
-    part("BackWall", Vector3.new(width, wallHeight, wallThickness),
-        Vector3.new(0, wallHeight / 2 + 1.5, depth / 2), wallColor)
-
-    part("LeftWall", Vector3.new(wallThickness, wallHeight, depth),
-        Vector3.new(-width / 2, wallHeight / 2 + 1.5, 0), wallColor)
-
-    part("RightWall", Vector3.new(wallThickness, wallHeight, depth),
-        Vector3.new(width / 2, wallHeight / 2 + 1.5, 0), wallColor)
-
-    -- Front facade: broad entrance with two window bays cut into the wall.
-    for _, x in ipairs({-15.5, 15.5}) do
-        part("FrontWallSill", Vector3.new(11, 1.4, wallThickness),
-            Vector3.new(x, 2.2, -depth / 2), wallColor)
-        part("FrontWallTop", Vector3.new(11, 4.4, wallThickness),
-            Vector3.new(x, 10.3, -depth / 2), wallColor)
-        for _, side in ipairs({-1, 1}) do
-            part("FrontWallPier", Vector3.new(1.25, 5.2, wallThickness),
-                Vector3.new(x + side * 4.875, 5.5, -depth / 2), wallColor)
-        end
-    end
-    part("EntranceHeader", Vector3.new(20, 2, wallThickness),
-        Vector3.new(0, 10.5, -depth / 2), darkWood, Enum.Material.Wood)
-
-    -- The layout editor hides everything called Roof... or Ceiling...
-    -- Large fixed roof with a slight overhang and dark perimeter fascia.
-    part("RoofTop", Vector3.new(width + 2, 1.2, depth + 2),
-        Vector3.new(0, 14, 0), Color3.fromRGB(65, 58, 52), Enum.Material.Slate)
-    part("RoofFrontTrim", Vector3.new(width + 2, 1.5, 1),
-        Vector3.new(0, 13.25, -depth / 2 - 1), darkWood, Enum.Material.Wood)
-    part("RoofBackTrim", Vector3.new(width + 2, 1.5, 1),
-        Vector3.new(0, 13.25, depth / 2 + 1), darkWood, Enum.Material.Wood)
-    part("RoofLeftTrim", Vector3.new(1, 1.5, depth),
-        Vector3.new(-width / 2 - 1, 13.25, 0), darkWood, Enum.Material.Wood)
-    part("RoofRightTrim", Vector3.new(1, 1.5, depth),
-        Vector3.new(width / 2 + 1, 13.25, 0), darkWood, Enum.Material.Wood)
-
-    -- Architectural finish: warm timber skirting, wall rails and ceiling beams.
-    part("BackWallSkirting", Vector3.new(width - 2, 0.55, 0.35),
-        Vector3.new(0, 2.0, depth / 2 - 0.65), darkWood, Enum.Material.Wood)
-    part("LeftWallSkirting", Vector3.new(0.35, 0.55, depth - 2),
-        Vector3.new(-width / 2 + 0.65, 2.0, 0), darkWood, Enum.Material.Wood)
-    part("RightWallSkirting", Vector3.new(0.35, 0.55, depth - 2),
-        Vector3.new(width / 2 - 0.65, 2.0, 0), darkWood, Enum.Material.Wood)
-
-    for index, x in ipairs({-15, -5, 5, 15}) do
-        part("CeilingBeam_" .. index, Vector3.new(0.45, 0.55, depth),
-            Vector3.new(x, 13.1, 0), darkWood, Enum.Material.Wood)
-    end
-
-    -- Front glazing and timber mullions create a storefront rather than blank wall slabs.
-    for sideIndex, x in ipairs({-15.5, 15.5}) do
-        local pane = part("StorefrontGlass_" .. sideIndex, Vector3.new(8.5, 5.2, 0.18),
-            Vector3.new(x, 5.5, -depth / 2), glass, Enum.Material.Glass)
-        pane.Transparency = 0.6
-        for _, frameX in ipairs({x - 4.4, x, x + 4.4}) do
-            part("WindowFrameVertical", Vector3.new(0.22, 5.6, 0.3),
-                Vector3.new(frameX, 5.5, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
-        end
-        part("WindowFrameTop", Vector3.new(8.9, 0.25, 0.3),
-            Vector3.new(x, 8.3, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
-        part("WindowFrameBottom", Vector3.new(8.9, 0.25, 0.3),
-            Vector3.new(x, 2.7, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
-    end
-
-    FurnitureService:Build(model, restaurantProfile)
-
-    -- Warm ceiling lights mounted below the fixed roof.
-    for index, offset in ipairs({
-        Vector3.new(-12, 12.8, 7),
-        Vector3.new(8, 12.8, 8),
-        Vector3.new(8, 12.8, -8),
-    }) do
-        local lamp = part("CeilingLight_" .. index,
-            Vector3.new(2, 0.35, 2),
-            offset,
-            Color3.fromRGB(255, 225, 170),
-            Enum.Material.Neon
-        )
-        local light = Instance.new("PointLight")
-        light.Color = Color3.fromRGB(255, 220, 170)
-        light.Brightness = 1.2
-        light.Range = 18
-        light.Parent = lamp
-    end
-
-    -- Owner sign on the front facade.
-    local sign = part(
-        "OwnerSign",
-        Vector3.new(12, 1.8, 0.35),
-        Vector3.new(0, 9.4, -depth / 2 - 0.35),
-        darkWood,
-        Enum.Material.Wood
-    )
 
     local gui = Instance.new("SurfaceGui")
     gui.Name = "OwnerSignGui"

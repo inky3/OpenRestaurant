@@ -14,7 +14,7 @@ local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local EmployeeService = {}
 
 local WALK_SPEED = 11
-local STANDING_HEIGHT = 4.5
+local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local SECONDS_PER_DISH = 45 -- with walking, for a chef with normal speed
 local BURNT_QUALITY = 0.15
 local CANDIDATE_COUNT = 3
@@ -44,8 +44,8 @@ end
 
 -- Walks next to the furniture that the part belongs to.
 local function walkTo(model, profile, npc, humanoid, part)
-    local layout = profile.Building.Furniture
-    local entry = findEntry(layout, part:GetAttribute("Uid"))
+    local building = profile.Building
+    local entry = findEntry(building.Furniture, part:GetAttribute("Uid"))
 
     if not entry then
         return false
@@ -54,8 +54,8 @@ local function walkTo(model, profile, npc, humanoid, part)
     local center = model:GetAttribute("Center")
     local from = npc:GetPivot().Position - center
     local to = part.Position - center
-    local path = LayoutRules.FindPath(layout, entry, to.X, to.Z, from.X, from.Z)
-        or LayoutRules.FindPath(layout, entry, to.X, to.Z)
+    local path = LayoutRules.FindPath(building, entry, to.X, to.Z, from.X, from.Z)
+        or LayoutRules.FindPath(building, entry, to.X, to.Z)
 
     if not path then
         return false
@@ -75,9 +75,11 @@ local function cook(model, profile, employee, npc, humanoid, order)
     local quality = math.clamp(stats.Quality + (math.random() - 0.5) * 0.1, 0, 1)
 
     for _, step in ipairs(CookingRules.GetSteps(order.Recipe)) do
+        local station = step == "Bills"
+            and not LayoutRules.TakesTableOrders(profile.Building.Level) and "Cashier" or step
         local part = step == "Serve" and order.Seat
             or FurnitureService:FindStation(
-                model:GetAttribute("OwnerUserId"), step, npc:GetPivot().Position
+                model:GetAttribute("OwnerUserId"), station, npc:GetPivot().Position
             )
 
         if not part or not walkTo(model, profile, npc, humanoid, part)
@@ -158,8 +160,8 @@ local function isEmployed(profile, employee)
 end
 
 local function work(model, profile, employee, index)
-    -- Chefs start in a row inside the entrance.
-    local start = model:GetAttribute("Center") + Vector3.new(1, STANDING_HEIGHT, -15 + index * 2.5)
+    -- Chefs start in a row at the entrance.
+    local start = model:GetAttribute("Center") + Vector3.new(1, STANDING_HEIGHT, -28 + index * 2)
     local npc, humanoid = Npc.Create(
         model, "Chef", start, WALK_SPEED * EmployeeRules.GetStats(employee).Speed,
         Color3.fromRGB(245, 245, 242), Color3.fromRGB(50, 52, 60)

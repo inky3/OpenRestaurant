@@ -6,13 +6,14 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BuildCatalog = require(Shared:WaitForChild("BuildCatalog"))
 local FurnitureCatalog = require(Shared:WaitForChild("FurnitureCatalog"))
 local LayoutRules = require(Shared:WaitForChild("LayoutRules"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
-local CAMERA_OFFSET = Vector3.new(0, 50, -24)
+local MAX_FLOORS = 200 -- one drag
 
 local BACKGROUND = Color3.fromRGB(28, 27, 25)
 local PANEL = Color3.fromRGB(62, 58, 52)
@@ -30,6 +31,13 @@ local ghost, arrow
 
 -- What the ghost shows: { Id, X, Z, R, Uid }. Uid is set when moving placed furniture.
 local selection
+
+-- "Furniture", "Floors" or "Walls"
+local tab = "Furniture"
+local floorBrush = "Oak" -- nil removes
+local wallBrush = "Wall" -- nil removes
+local paperBrush = "Cream"
+local dragFrom, dragTo -- grid points { X, Z } while building floors or walls
 
 local function create(class, properties, parent)
     local object = Instance.new(class)
@@ -63,7 +71,7 @@ local function makeButton(text, size, position, color, parent)
     return button
 end
 
-local openButton = makeButton("EDIT LAYOUT", UDim2.fromOffset(150, 44),
+local openButton = makeButton("BUILD", UDim2.fromOffset(150, 44),
     UDim2.new(0, 184, 1, -68), ACCENT, gui)
 
 local status = create("TextLabel", {
@@ -81,35 +89,41 @@ create("UISizeConstraint", { MaxSize = Vector2.new(560, 48) }, status)
 create("UICorner", { CornerRadius = UDim.new(0, 8) }, status)
 
 local panel = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 132),
-    Position = UDim2.new(0, 0, 1, -132),
+    Size = UDim2.new(1, 0, 0, 172),
+    Position = UDim2.new(0, 0, 1, -172),
     BackgroundColor3 = BACKGROUND,
     BorderSizePixel = 0,
     Active = true, -- clicks on the panel do not reach the grid
     Visible = false,
 }, gui)
 
-local tools = create("Frame", {
-    Size = UDim2.new(1, -20, 0, 44),
-    Position = UDim2.fromOffset(10, 8),
-    BackgroundTransparency = 1,
-}, panel)
-create("UIListLayout", {
-    FillDirection = Enum.FillDirection.Horizontal,
-    Padding = UDim.new(0, 8),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-}, tools)
+local function makeRow(y)
+    local row = create("Frame", {
+        Size = UDim2.new(1, -20, 0, 38),
+        Position = UDim2.fromOffset(10, y),
+        BackgroundTransparency = 1,
+    }, panel)
+    create("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        Padding = UDim.new(0, 8),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, row)
+
+    return row
+end
+
+local tabRow = makeRow(6)
+local tools = makeRow(50)
 
 local TOOL_SIZE = UDim2.new(0.2, -7, 1, 0)
 local placeButton = makeButton("PLACE", TOOL_SIZE, UDim2.new(), GREEN, tools)
 local rotateButton = makeButton("ROTATE (R)", TOOL_SIZE, UDim2.new(), ACCENT, tools)
 local cancelButton = makeButton("CANCEL", TOOL_SIZE, UDim2.new(), PANEL, tools)
 local sellButton = makeButton("SELL", TOOL_SIZE, UDim2.new(), RED, tools)
-local doneButton = makeButton("DONE", TOOL_SIZE, UDim2.new(), ACCENT, tools)
 
 local shop = create("ScrollingFrame", {
-    Size = UDim2.new(1, -20, 0, 68),
-    Position = UDim2.fromOffset(10, 58),
+    Size = UDim2.new(1, -20, 0, 70),
+    Position = UDim2.fromOffset(10, 96),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 5,
@@ -128,6 +142,14 @@ local function showHelp(problem)
 
     if problem then
         status.Text = problem
+    elseif tab == "Floors" then
+        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag over the ground to "
+            .. (floorBrush and "lay " .. BuildCatalog.Get("Floors", floorBrush).Name:lower() or "remove the floor")
+    elseif tab == "Walls" then
+        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag along the grid lines to "
+            .. (wallBrush and "build: " .. BuildCatalog.Get("Walls", wallBrush).Name:lower() .. ", "
+                .. BuildCatalog.Get("Papers", paperBrush).Name:lower() or "remove walls")
+            .. ". Closed rooms get a roof."
     elseif not selection then
         status.Text = "Wallet ฿" .. restaurant.PlayerCash
             .. "  •  Pick something to buy, or click furniture to move it"
@@ -141,7 +163,7 @@ end
 
 local function getProblem()
     local allowed, problem = LayoutRules.CanPlace(
-        restaurant.Layout, selection.Id, selection.X, selection.Z, selection.R, selection.Uid
+        restaurant.Building, selection.Id, selection.X, selection.Z, selection.R, selection.Uid
     )
 
     if not allowed then
@@ -192,13 +214,10 @@ end
 -- Keeps the ghost's middle under the pointer and inside the grid.
 local function moveGhost(cellX, cellZ)
     local width, depth = LayoutRules.GetFootprint(selection.Id, selection.R)
+    local minX, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
 
-    selection.X = math.clamp(
-        math.floor(cellX - width / 2 + 0.5) + 1, 1, LayoutRules.COLUMNS - width + 1
-    )
-    selection.Z = math.clamp(
-        math.floor(cellZ - depth / 2 + 0.5) + 1, 1, LayoutRules.ROWS - depth + 1
-    )
+    selection.X = math.clamp(math.floor(cellX - width / 2 + 0.5) + 1, minX, maxX - width + 1)
+    selection.Z = math.clamp(math.floor(cellZ - depth / 2 + 0.5) + 1, 1, maxZ - depth + 1)
     updateGhost()
 end
 
@@ -216,6 +235,8 @@ local function getGridPoint(position)
     return (point.X - floor.X) / LayoutRules.CELL + LayoutRules.COLUMNS / 2,
         (point.Z - floor.Z) / LayoutRules.CELL + LayoutRules.ROWS / 2
 end
+
+local setRoofHidden
 
 local function request(action, data)
     if busy then
@@ -237,6 +258,14 @@ local function request(action, data)
     end
 
     restaurant = result[1]
+
+    -- The server may have redrawn the roof.
+    task.delay(0.2, function()
+        if editing then
+            setRoofHidden(true)
+        end
+    end)
+
     return true
 end
 
@@ -273,18 +302,19 @@ local function rotate()
         selection.R = (selection.R + 1) % 4
 
         local width, depth = LayoutRules.GetFootprint(selection.Id, selection.R)
-        selection.X = math.min(selection.X, LayoutRules.COLUMNS - width + 1)
-        selection.Z = math.min(selection.Z, LayoutRules.ROWS - depth + 1)
+        local _, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+        selection.X = math.min(selection.X, maxX - width + 1)
+        selection.Z = math.min(selection.Z, maxZ - depth + 1)
         updateGhost()
     end
 end
 
 local function selectPlaced(cellX, cellZ)
     local uid = LayoutRules.GetUidAt(
-        restaurant.Layout, math.floor(cellX) + 1, math.floor(cellZ) + 1
+        restaurant.Building, math.floor(cellX) + 1, math.floor(cellZ) + 1
     )
 
-    for _, entry in ipairs(restaurant.Layout) do
+    for _, entry in ipairs(restaurant.Building.Furniture) do
         if entry.Uid == uid then
             select({ Uid = uid, Id = entry.Id, X = entry.X, Z = entry.Z, R = entry.R })
             return
@@ -292,17 +322,146 @@ local function selectPlaced(cellX, cellZ)
     end
 end
 
-local function setRoofHidden(hidden)
-    for _, part in ipairs(model:GetChildren()) do
-        if part:IsA("BasePart") and (part.Name:match("^Roof") or part.Name:match("^Ceiling")) then
-            part.LocalTransparencyModifier = hidden and 1 or 0
+-- The roof is redrawn after every change, so this runs again each time.
+setRoofHidden = function(hidden)
+    local roof = model:FindFirstChild("Roof")
+
+    for _, part in ipairs(roof and roof:GetChildren() or {}) do
+        part.LocalTransparencyModifier = hidden and 1 or 0
+    end
+end
+
+---------------------------------------------------------------- floors and walls
+
+local function getDragCells()
+    local minX, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+    local fromX = math.clamp(math.floor(math.min(dragFrom.X, dragTo.X)) + 1, minX, maxX)
+    local toX = math.clamp(math.floor(math.max(dragFrom.X, dragTo.X)) + 1, minX, maxX)
+    local fromZ = math.clamp(math.floor(math.min(dragFrom.Z, dragTo.Z)) + 1, 1, maxZ)
+    local toZ = math.clamp(math.floor(math.max(dragFrom.Z, dragTo.Z)) + 1, 1, maxZ)
+    local cells = {}
+
+    for x = fromX, toX do
+        for z = fromZ, toZ do
+            if #cells < MAX_FLOORS then
+                table.insert(cells, { X = x, Z = z })
+            end
         end
+    end
+
+    return cells
+end
+
+-- A straight line of cell edges, along the longer side of the drag. A click without a
+-- drag takes the edge closest to the pointer.
+local function getDragEdges()
+    local lengthX, lengthZ = math.abs(dragTo.X - dragFrom.X), math.abs(dragTo.Z - dragFrom.Z)
+    local alongX = lengthX >= lengthZ
+
+    if math.max(lengthX, lengthZ) < 0.6 then
+        alongX = math.abs(dragFrom.Z - math.floor(dragFrom.Z + 0.5))
+            <= math.abs(dragFrom.X - math.floor(dragFrom.X + 0.5))
+    end
+
+    local first = alongX and math.min(dragFrom.X, dragTo.X) or math.min(dragFrom.Z, dragTo.Z)
+    local last = alongX and math.max(dragFrom.X, dragTo.X) or math.max(dragFrom.Z, dragTo.Z)
+    local line = math.floor((alongX and dragFrom.Z or dragFrom.X) + 0.5) + 1
+    local firstCell, lastCell = math.floor(first) + 1, math.floor(last) + 1
+
+    -- One tile is too narrow for a player.
+    if wallBrush == "Door" then
+        lastCell = math.max(lastCell, firstCell + 1)
+    end
+
+    local occupied = LayoutRules.GetOccupied(restaurant.Building)
+    local edges = {}
+
+    for cell = firstCell, lastCell do
+        local edge = alongX and { X = cell, Z = line, Side = "N" } or { X = line, Z = cell, Side = "W" }
+
+        if LayoutRules.CanBuildWall(restaurant.Building, edge.X, edge.Z, edge.Side, wallBrush, occupied) then
+            table.insert(edges, edge)
+        end
+    end
+
+    return edges
+end
+
+local previews = {}
+
+local function clearPreview()
+    for _, part in ipairs(previews) do
+        part:Destroy()
+    end
+
+    previews = {}
+end
+
+local makeLocalPart
+
+local function showPreview()
+    clearPreview()
+
+    if not dragFrom then
+        return
+    end
+
+    local floor = getFloor()
+
+    if tab == "Floors" then
+        for _, cell in ipairs(getDragCells()) do
+            local x, z = LayoutRules.GetCellCenter(cell.X, cell.Z)
+            table.insert(previews, makeLocalPart({
+                Size = Vector3.new(LayoutRules.CELL - 0.1, 0.1, LayoutRules.CELL - 0.1),
+                Position = floor + Vector3.new(x, 0.1, z),
+                Color = floorBrush and GREEN or RED,
+                Transparency = 0.4,
+            }))
+        end
+    else
+        for _, edge in ipairs(getDragEdges()) do
+            local x, z = LayoutRules.GetCellCenter(edge.X, edge.Z)
+            local isFront = edge.Side == "N"
+            table.insert(previews, makeLocalPart({
+                Size = isFront and Vector3.new(LayoutRules.CELL, 4, 0.5) or Vector3.new(0.5, 4, LayoutRules.CELL),
+                Position = floor + Vector3.new(
+                    isFront and x or x - LayoutRules.CELL / 2, 2, isFront and z - LayoutRules.CELL / 2 or z
+                ),
+                Color = wallBrush and GREEN or RED,
+                Transparency = 0.3,
+            }))
+        end
+    end
+end
+
+local function finishDrag()
+    if not dragFrom then
+        return
+    end
+
+    local cells = tab == "Floors" and getDragCells()
+    local edges = tab == "Walls" and getDragEdges()
+    dragFrom, dragTo = nil, nil
+    clearPreview()
+
+    local success
+
+    if cells then
+        success = request("BuildFloor", { Cells = cells, Id = floorBrush })
+    elseif edges and #edges > 0 then
+        success = request("BuildWalls", { Edges = edges, Kind = wallBrush, Paper = paperBrush })
+    end
+
+    if success then
+        showHelp()
     end
 end
 
 local function stopEditing()
     editing = false
     selection = nil
+    dragFrom, dragTo = nil, nil
+    previews = {}
     localParts:Destroy()
     panel.Visible = false
     status.Visible = false
@@ -315,7 +474,7 @@ local function stopEditing()
     end
 end
 
-local function makeLocalPart(properties)
+makeLocalPart = function(properties)
     properties.Anchored = true
     properties.CanCollide = false
     properties.CanTouch = false
@@ -325,24 +484,33 @@ local function makeLocalPart(properties)
     return create("Part", properties, localParts)
 end
 
-local function drawGrid()
-    local width = LayoutRules.COLUMNS * LayoutRules.CELL
-    local depth = LayoutRules.ROWS * LayoutRules.CELL
-    local floor = getFloor() + Vector3.new(0, 0.05, 0)
+-- Middle of the lot, its width and its depth in studs
+local function getLotArea()
+    local minX, maxX, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+    local fromX, fromZ = LayoutRules.GetCellCenter(minX, 1)
+    local toX, toZ = LayoutRules.GetCellCenter(maxX, maxZ)
 
-    for column = 0, LayoutRules.COLUMNS do
+    return getFloor() + Vector3.new((fromX + toX) / 2, 0, (fromZ + toZ) / 2),
+        toX - fromX + LayoutRules.CELL, toZ - fromZ + LayoutRules.CELL
+end
+
+local function drawGrid()
+    local middle, width, depth = getLotArea()
+    middle = middle + Vector3.new(0, 0.06, 0)
+
+    for x = 0, width, LayoutRules.CELL do
         makeLocalPart({
             Size = Vector3.new(0.08, 0.05, depth),
-            Position = floor + Vector3.new(column * LayoutRules.CELL - width / 2, 0, 0),
+            Position = middle + Vector3.new(x - width / 2, 0, 0),
             Color = TEXT,
             Transparency = 0.5,
         })
     end
 
-    for row = 0, LayoutRules.ROWS do
+    for z = 0, depth, LayoutRules.CELL do
         makeLocalPart({
             Size = Vector3.new(width, 0.05, 0.08),
-            Position = floor + Vector3.new(0, 0, row * LayoutRules.CELL - depth / 2),
+            Position = middle + Vector3.new(0, 0, z - depth / 2),
             Color = TEXT,
             Transparency = 0.5,
         })
@@ -360,6 +528,8 @@ local function showMessageBriefly(text)
         end
     end)
 end
+
+local showTab
 
 local function startEditing()
     if editing or busy then
@@ -399,20 +569,94 @@ local function startEditing()
 
     local camera = Workspace.CurrentCamera
     camera.CameraType = Enum.CameraType.Scriptable
-    camera.CFrame = CFrame.lookAt(getFloor() + CAMERA_OFFSET, getFloor() + Vector3.new(0, 0, -3))
 
-    select(nil)
+    -- Far enough to see the whole lot above the panel.
+    local middle, width, depth = getLotArea()
+    local distance = math.max(width, depth) * 0.95 + 8
+    camera.CFrame = CFrame.lookAt(
+        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.12)
+    )
+
+    showTab("Furniture")
 end
 
-for _, item in ipairs(FurnitureCatalog.All) do
-    local button = makeButton(item.Name .. "\n฿" .. item.Price,
-        UDim2.fromOffset(120, 58), UDim2.new(), PANEL, shop)
+local function clearShop()
+    for _, child in ipairs(shop:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+end
 
-    button.Activated:Connect(function()
-        select({ Id = item.Id, X = 1, Z = 1, R = 0 })
-        moveGhost(LayoutRules.COLUMNS / 2, LayoutRules.ROWS / 2)
+local function addShopButton(text, color, callback)
+    makeButton(text, UDim2.fromOffset(112, 58), UDim2.new(), color, shop).Activated:Connect(callback)
+end
+
+local function toColor(rgb)
+    return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+end
+
+showTab = function(name)
+    tab = name
+    dragFrom, dragTo = nil, nil
+    clearPreview()
+    clearShop()
+    select(nil)
+
+    if name == "Furniture" then
+        for _, item in ipairs(FurnitureCatalog.All) do
+            if (item.Level or 1) <= restaurant.Building.Level then
+                addShopButton(item.Name .. "\n฿" .. item.Price, PANEL, function()
+                    local _, _, maxZ = LayoutRules.GetLot(restaurant.Building.Level)
+                    select({ Id = item.Id, X = 1, Z = 1, R = 0 })
+                    moveGhost(LayoutRules.COLUMNS / 2, maxZ / 2)
+                end)
+            end
+        end
+    elseif name == "Floors" then
+        addShopButton("REMOVE", RED, function()
+            floorBrush = nil
+            showHelp()
+        end)
+
+        for _, floor in ipairs(BuildCatalog.Floors) do
+            addShopButton(floor.Name .. "\n฿" .. floor.Price, toColor(floor.Color), function()
+                floorBrush = floor.Id
+                showHelp()
+            end)
+        end
+    else
+        addShopButton("REMOVE", RED, function()
+            wallBrush = nil
+            showHelp()
+        end)
+
+        for _, wall in ipairs(BuildCatalog.Walls) do
+            addShopButton(wall.Name .. "\n฿" .. wall.Price, ACCENT, function()
+                wallBrush = wall.Id
+                showHelp()
+            end)
+        end
+
+        for _, paper in ipairs(BuildCatalog.Papers) do
+            addShopButton(paper.Name, toColor(paper.Color), function()
+                paperBrush = paper.Id
+                wallBrush = wallBrush or "Wall"
+                showHelp()
+            end)
+        end
+    end
+end
+
+local TAB_SIZE = UDim2.new(0.25, -6, 1, 0)
+
+for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { "WALLS", "Walls" } }) do
+    makeButton(entry[1], TAB_SIZE, UDim2.new(), PANEL, tabRow).Activated:Connect(function()
+        showTab(entry[2])
     end)
 end
+
+local doneButton = makeButton("DONE", TAB_SIZE, UDim2.new(), GREEN, tabRow)
 
 openButton.Activated:Connect(startEditing)
 doneButton.Activated:Connect(stopEditing)
@@ -428,13 +672,23 @@ sellButton.Activated:Connect(function()
 end)
 
 UserInputService.InputChanged:Connect(function(input, handled)
-    if editing and selection and not handled and not busy
-        and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local x, z = getGridPoint(input.Position)
+    local isMouse = input.UserInputType == Enum.UserInputType.MouseMovement
 
-        if x then
-            moveGhost(x, z)
-        end
+    if not editing or busy or not (isMouse or input.UserInputType == Enum.UserInputType.Touch) then
+        return
+    end
+
+    local x, z = getGridPoint(input.Position)
+
+    if not x then
+        return
+    end
+
+    if dragFrom then
+        dragTo = { X = x, Z = z }
+        showPreview()
+    elseif selection and not handled and isMouse then
+        moveGhost(x, z)
     end
 end)
 
@@ -460,7 +714,11 @@ UserInputService.InputBegan:Connect(function(input, handled)
         return
     end
 
-    if not selection then
+    if tab ~= "Furniture" then
+        dragFrom = { X = x, Z = z }
+        dragTo = dragFrom
+        showPreview()
+    elseif not selection then
         selectPlaced(x, z)
     else
         moveGhost(x, z)
@@ -469,5 +727,12 @@ UserInputService.InputBegan:Connect(function(input, handled)
         if isMouse then
             place()
         end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if editing and (input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch) then
+        finishDrag()
     end
 end)
