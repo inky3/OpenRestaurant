@@ -24,13 +24,12 @@ local LayoutRules = {
     STOREY_STEP = 100, -- added to Z per storey
     STOREY_LEVEL = 2, -- from here more storeys can be bought
     STOREY_PRICES = { 0, 25000, 300000 },
-    CUSTOMERS_PER_STOREY = 6, -- for every storey above the first
     TABLE_ORDER_LEVEL = 3, -- from here customers order at the table and bills are printed
     LEVELS = {
-        { Name = "Food stand", Columns = 12, Rows = 10, Price = 0, Customers = 4 },
-        { Name = "Small restaurant", Columns = 16, Rows = 14, Price = 2500, Customers = 6 },
-        { Name = "Restaurant", Columns = 22, Rows = 20, Price = 7000, Customers = 8 },
-        { Name = "Big restaurant", Columns = 28, Rows = 28, Price = 15000, Customers = 12 },
+        { Name = "Food stand", Columns = 12, Rows = 10, Price = 0 },
+        { Name = "Small restaurant", Columns = 16, Rows = 14, Price = 2500 },
+        { Name = "Restaurant", Columns = 22, Rows = 20, Price = 7000 },
+        { Name = "Big restaurant", Columns = 28, Rows = 28, Price = 15000 },
     },
 }
 
@@ -65,11 +64,6 @@ end
 -- Height above the first storey's floor, in studs
 function LayoutRules.GetHeight(z)
     return (LayoutRules.SplitZ(z) - 1) * LayoutRules.STOREY_HEIGHT
-end
-
-function LayoutRules.GetMaxCustomers(building)
-    return LayoutRules.LEVELS[building.Level].Customers
-        + (building.Storeys - 1) * LayoutRules.CUSTOMERS_PER_STOREY
 end
 
 -- The cells a level may use: minX, maxX, maxZ (minZ is always 1)

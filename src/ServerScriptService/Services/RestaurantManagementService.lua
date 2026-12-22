@@ -137,7 +137,7 @@ local function getRestaurantData(player)
 
             Settings = profile.Settings,
             Ratings = profile.Ratings,
-            Stars = CookingRules.GetStars(profile.Ratings),
+            Stars = profile.Ratings.Stars,
             Employees = describeChefs(profile.Employees),
             Candidates = describeChefs(EmployeeService:GetCandidates(profile)),
         })

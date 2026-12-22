@@ -315,22 +315,15 @@ local function renderOverview()
         return ratings[key] > 0 and string.format("%.1f", ratings[key]) or "–"
     end
 
-    if ratings.ReviewCount == 0 then
-        card("RATING", "No reviews yet")
-    else
-        card(
-            string.format(
-                "taste %s • service %s • price %s • decor %s • variety %s • creativity %s",
-                rating("Taste"), rating("Service"), rating("Price"),
-                rating("Decoration"), rating("Variety"), rating("Creativity")
-            ),
-            string.format(
-                "%.1f ★ (%d reviews)",
-                restaurant.Stars,
-                ratings.ReviewCount
-            )
-        )
-    end
+    card(
+        string.format(
+            "taste %s • service %s • price %s • decor %s • variety %s • creativity %s",
+            rating("Taste"), rating("Service"), rating("Price"),
+            rating("Decoration"), rating("Variety"), rating("Creativity")
+        ),
+        string.format("%.1f / 5 ★  (%d visits)", restaurant.Stars, ratings.ReviewCount)
+    )
+    message("More stars bring more customers. Unhappy customers, and those who find no free table, cost you stars.")
 
     card("TOTAL REVENUE", "฿" .. restaurant.TotalRevenue)
     card("TOTAL EXPENSES", "฿" .. restaurant.TotalExpenses)
@@ -384,8 +377,8 @@ local function renderSettings()
 
     if nextLevel then
         message(string.format(
-            "%s: %d x %d tiles and up to %d customers.%s", nextLevel.Name, nextLevel.Columns, nextLevel.Rows,
-            nextLevel.Customers, level + 1 == LayoutRules.TABLE_ORDER_LEVEL
+            "%s: %d x %d tiles, so room for more tables.%s", nextLevel.Name, nextLevel.Columns, nextLevel.Rows,
+            level + 1 == LayoutRules.TABLE_ORDER_LEVEL
                 and " Customers order at the table, so you will need a bill printer." or ""
         ))
         actionButton("UPGRADE FOR ฿" .. nextLevel.Price, COLORS.Accent, function()
@@ -396,8 +389,7 @@ local function renderSettings()
     local storeyPrice = LayoutRules.STOREY_PRICES[restaurant.Building.Storeys + 1]
 
     if storeyPrice and level >= LayoutRules.STOREY_LEVEL then
-        message("Add a floor for more tables: "
-            .. LayoutRules.CUSTOMERS_PER_STOREY .. " more customers and 2 more chefs. Build stairs to reach it.")
+        message("Another floor gives you room for more tables, and 2 more chefs. Build stairs to reach it.")
         actionButton(
             "BUY FLOOR " .. restaurant.Building.Storeys + 1 .. " FOR ฿" .. storeyPrice,
             COLORS.Accent,

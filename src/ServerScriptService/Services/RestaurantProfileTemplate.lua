@@ -89,6 +89,7 @@ local RestaurantProfileTemplate = {
     },
 
     Ratings = {
+        Stars = 0,
         Taste = 0,
         Service = 0,
         Cleanliness = 0,

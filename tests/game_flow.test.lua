@@ -458,7 +458,7 @@ end
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }), "no editing while open")
 call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }), "no editing with customers inside")
-run(200)
+run(400)
 assert(edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }))
 assert(data(ink).PlayerCash == 2032 + extra)
 for _, bad in ipairs({ { X = 18, Z = 9 }, { X = 14, Z = 1 }, { X = 8, Z = 5 }, { X = 21, Z = 5 }, { X = 18, Z = 11 }, { X = 18.5, Z = 9 },
@@ -481,12 +481,7 @@ assert(data(ink).PlayerCash == 1662 + extra)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
 -- Ignored customers leave, free their seats and lower the rating
-for _ = 1, 400 do
-    run(1)
-    local count = 0
-    for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Customer" then count = count + 1 end end
-    assert(count <= 4, "too many customers at once")
-end
+run(400)
 assert(data(ink).Ratings.ReviewCount > 3, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
@@ -527,9 +522,29 @@ assert(chefs() == 1, "chefs come back")
 assert(#data(ink).Building.Furniture == 15, "the layout was saved")
 assert(not data(ink).IsOpen, "it reopens closed")
 
+-- More stars, more customers; too few tables make them angry
+local ratings = require(folder.RestaurantProfileService):GetRestaurant(id).Ratings
+local sawNoSeat = false
+local function countVisitors(stars)
+    local names, seen, total = {}, {}, 0
+    for _ = 1, 100 do
+        ratings.Stars = stars
+        run(1)
+        sawNoSeat = sawNoSeat or (lastToast[ink] or ""):find("no free table") ~= nil
+        for _, c in ipairs(model(ink):GetChildren()) do
+            if c.Name == "Customer" and not seen[c] then seen[c] = true total = total + 1 end
+        end
+    end
+    return total
+end
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
+local few, many = countVisitors(0), countVisitors(5)
+assert(many > few * 2 and many > 12, few .. " and " .. many)
+assert(sawNoSeat, "six seats are not enough at 5 stars")
+
 -- Building
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
-run(5)
+run(400)
 local function cash() return data(ink).PlayerCash end
 local before2 = cash()
 assert(edit("BuildFloor", { Cells = { { X = 18, Z = 9 }, { X = 19, Z = 9 }, { X = 18, Z = 9 } }, Id = "Marble" }))
@@ -577,7 +592,7 @@ savedCash = cash()
 -- Second and third floor
 local function call2(action, d) assert(edit(action, d)) end
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
-run(250)
+run(400)
 PlayerProfiles:GetProfile(ink).Economy.Cash = 24999
 assert(not edit("BuyStorey", {}), "the second floor costs 25,000")
 assert(not edit("PlaceFurniture", { Id = "Stairs", X = 20, Z = 10, R = 0 }), "no stairs to nowhere")
@@ -605,7 +620,7 @@ for _ = 1, 200 do
 end
 assert(upstairs > 0 and model(ink):GetAttribute("WaitingOrders") > 0, "customers order upstairs")
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
-run(250)
+run(400)
 call2("BuyStorey", {}) assert(data(ink).Building.Storeys == 3)
 assert(not edit("BuyStorey", {}), "three floors at most")
 savedCash = cash()
@@ -661,6 +676,18 @@ for _ = 1, 500 do
     assert(#c.Traits >= 1 and #c.Traits <= 3)
     assert(stats.Speed > 0 and stats.Quality > 0 and stats.Quality < 1 and stats.Share < 0.5 and stats.BurnChance >= 0)
 end
+
+-- Stars: from 0, slowly up, faster down, and 5 is possible
+local Cooking = require(folder.CookingRules)
+local stars = { Stars = 0, ReviewCount = 0, Taste = 0, Service = 0, Price = 0, Decoration = 0, Variety = 0, Creativity = 0 }
+local function visits(n, overall) for _ = 1, n do Cooking.AddReview(stars, { Overall = overall }) end return stars.Stars end
+assert(visits(1, 5) < 0.2)
+local after = visits(49, 4)
+assert(after > 2 and after < 3, after)
+assert(visits(500, 4) == 4, "average food never gets 5 stars")
+assert(visits(1, nil) < 3.9, "an angry customer hurts")
+assert(visits(1500, 5) == 5)
+assert(visits(1000, nil) >= 0)
 
 -- Judging a plate
 local Kitchen = require(folder.KitchenRules)

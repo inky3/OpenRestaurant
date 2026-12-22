@@ -717,6 +717,13 @@ function KitchenService:Init()
     CustomerService.OnServeRequested = onServeRequested
     CustomerService.OnOrderCancelled = onOrderCancelled
     CustomerService.OnOrdersChanged = showBills
+    CustomerService.OnNoSeat = function(model)
+        local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
+
+        if owner then
+            toast(owner, "A customer left angry: there was no free table")
+        end
+    end
 
     CollectionService:GetInstanceAddedSignal("KitchenStation"):Connect(setUpStation)
 

@@ -13,13 +13,13 @@ local CustomerService = {
     OnServeRequested = nil, -- (player, order)
     OnOrderCancelled = nil, -- (order)
     OnOrdersChanged = nil, -- (model)
+    OnNoSeat = nil, -- (model)
 }
 
 local WALK_SPEED = 10
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
-local EXTRA_CUSTOMERS_PER_CHEF = 2
-local MAX_WAITING_ORDERS = 3 -- nobody joins a longer queue
+local SEAT_PATIENCE_SECONDS = 20
 local SIT_ANIMATION = "rbxassetid://2506281703"
 
 local OUTSIDE = Vector3.new(1, 3.5, -30.5)
@@ -32,7 +32,8 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat }
+-- Visitors and WaitingForSeat are counts.
 -- AtCashier is the seat of the customer who is ordering there.
 local states = {}
 
@@ -44,7 +45,10 @@ local function getState(model)
     local state = states[model]
 
     if not state then
-        state = { Orders = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0 }
+        state = {
+            Orders = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0,
+            Visitors = 0, WaitingForSeat = 0,
+        }
         states[model] = state
     end
 
@@ -237,13 +241,92 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     return order
 end
 
-local function visit(model, profile, seat, entry)
+-- Returns a random free seat that can be reached, and its furniture.
+local function findSeat(model, building)
+    local takenSeats = getState(model).TakenSeats
+    local center = model:GetAttribute("Center")
+    local seats = {}
+
+    -- The owner may have left the game while this customer was waiting.
+    if not model:IsDescendantOf(Workspace) then
+        return nil
+    end
+
+    for _, descendant in ipairs(model.Furniture:GetDescendants()) do
+        if descendant:GetAttribute("CustomerSeat")
+            and not takenSeats[descendant] and not descendant.Occupant then
+            table.insert(seats, descendant)
+        end
+    end
+
+    while #seats > 0 do
+        local seat = table.remove(seats, math.random(#seats))
+        local offset = seat.Position - center
+
+        for _, entry in ipairs(building.Furniture) do
+            if entry.Uid == seat:GetAttribute("Uid") then
+                if LayoutRules.FindPath(building, entry, offset.X, offset.Z) then
+                    return seat, entry
+                end
+            end
+        end
+    end
+end
+
+-- Waits at the street for a table. Returns the seat, now taken, and its furniture,
+-- or nil after the customer has left.
+local function waitForSeat(model, building, ratings, npc, humanoid)
+    local state = getState(model)
+    local seat, entry = findSeat(model, building)
+
+    if not seat then
+        local deadline = os.clock() + SEAT_PATIENCE_SECONDS
+        local spot = model:GetAttribute("Center") + OUTSIDE + Vector3.new(3 + state.WaitingForSeat % 8 * 2.5, 0, 0)
+
+        state.WaitingForSeat += 1
+        Npc.Walk(npc, humanoid, { spot })
+
+        while not seat and os.clock() < deadline and model:GetAttribute("IsOpen")
+            and npc:IsDescendantOf(Workspace) do
+            Npc.Say(npc, deadline - os.clock() > SEAT_PATIENCE_SECONDS / 2
+                and "Is there a free table?" or "😤 Still no table?!")
+            task.wait(0.5)
+            seat, entry = findSeat(model, building)
+        end
+
+        state.WaitingForSeat -= 1
+    end
+
+    if seat then
+        state.TakenSeats[seat] = true
+        return seat, entry
+    end
+
+    if npc:IsDescendantOf(Workspace) and model:GetAttribute("IsOpen") then
+        CookingRules.AddReview(ratings, { Service = 1 })
+        CustomerService.OnNoSeat(model)
+        Npc.Say(npc, "😡 No free table! I'm leaving.")
+        task.wait(2)
+    end
+
+    npc:Destroy()
+end
+
+local function visit(model, profile, visitor)
     local building = profile.Building
     local center = model:GetAttribute("Center")
-    local seatOffset = seat.Position - center
     local npc, humanoid = Npc.Create(
         model, "Customer", center + OUTSIDE, WALK_SPEED, pick(COLORS), pick(COLORS)
     )
+    local seat, entry = waitForSeat(model, building, profile.Ratings, npc, humanoid)
+
+    if not seat then
+        return
+    end
+
+    visitor.Seat = seat
+
+    local seatOffset = seat.Position - center
 
     local recipe = chooseDish(profile.Menu.Items)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
@@ -313,33 +396,6 @@ local function visit(model, profile, seat, entry)
     leave(model, npc, humanoid, wayOut)
 end
 
--- Returns a random free seat that can be reached, and its furniture.
-local function findSeat(model, building)
-    local takenSeats = getState(model).TakenSeats
-    local center = model:GetAttribute("Center")
-    local seats = {}
-
-    for _, descendant in ipairs(model.Furniture:GetDescendants()) do
-        if descendant:GetAttribute("CustomerSeat")
-            and not takenSeats[descendant] and not descendant.Occupant then
-            table.insert(seats, descendant)
-        end
-    end
-
-    while #seats > 0 do
-        local seat = table.remove(seats, math.random(#seats))
-        local offset = seat.Position - center
-
-        for _, entry in ipairs(building.Furniture) do
-            if entry.Uid == seat:GetAttribute("Uid") then
-                if LayoutRules.FindPath(building, entry, offset.X, offset.Z) then
-                    return seat, entry
-                end
-            end
-        end
-    end
-end
-
 local function trySpawn(model)
     local profile = RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId"))
     local state = getState(model)
@@ -348,37 +404,23 @@ local function trySpawn(model)
         return
     end
 
-    local customers = 0
-
-    for _ in pairs(state.TakenSeats) do
-        customers += 1
-    end
-
-    if model:GetAttribute("WaitingOrders") + model:GetAttribute("KitchenBills") >= MAX_WAITING_ORDERS
-        or customers >= LayoutRules.GetMaxCustomers(profile.Building) + EXTRA_CUSTOMERS_PER_CHEF * #profile.Employees then
-        return
-    end
-
-    local seat, entry = findSeat(model, profile.Building)
-
-    if not seat then
-        return
-    end
-
-    -- Better ratings bring customers sooner: about 24 s apart at 1 star, 12 s at 5 stars.
-    -- Chefs bring more, because they can serve them.
-    local seconds = (27 - 3 * CookingRules.GetStars(profile.Ratings)) / (1 + 0.3 * #profile.Employees)
-
-    state.NextCustomerAt = os.clock() + seconds * (0.8 + math.random() * 0.4)
-
-    state.TakenSeats[seat] = true
+    -- No limit: the stars decide how many come, and too few tables cost stars.
+    state.NextCustomerAt = os.clock()
+        + CookingRules.GetCustomerInterval(profile.Ratings.Stars) * (0.8 + math.random() * 0.4)
+    state.Visitors += 1
 
     task.spawn(function()
-        local success, problem = pcall(visit, model, profile, seat, entry)
-        state.TakenSeats[seat] = nil
+        local visitor = {}
+        local success, problem = pcall(visit, model, profile, visitor)
 
-        if state.AtCashier == seat then
-            state.AtCashier = nil
+        state.Visitors -= 1
+
+        if visitor.Seat then
+            state.TakenSeats[visitor.Seat] = nil
+
+            if state.AtCashier == visitor.Seat then
+                state.AtCashier = nil
+            end
         end
 
         if not success then
@@ -388,7 +430,7 @@ local function trySpawn(model)
 end
 
 function CustomerService:HasCustomers(model)
-    return next(getState(model).TakenSeats) ~= nil
+    return getState(model).Visitors > 0
 end
 
 function CustomerService:GetOrders(model)

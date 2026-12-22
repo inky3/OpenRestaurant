@@ -10,6 +10,13 @@ local BASE_TASTE = 2.5
 local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
 local MAX_FAIR_PRICE = 400
+local FAST_SECONDS = 60 -- up to here the service is perfect
+
+-- How far one visit moves the restaurant's stars towards what the customer thought.
+-- About 50 good visits lead to 2.5 stars, and bad ones count double.
+local STARS_UP = 0.02
+local STARS_DOWN = 0.04
+local STARS_MIN_STEP = 0.002 -- so that 5 stars can be reached, with perfect visits only
 local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
 
 local WEIGHTS = { Taste = 2, Service = 2, Price = 2, Decoration = 1, Variety = 1, Creativity = 1 }
@@ -97,8 +104,8 @@ function CookingRules.GetTaste(recipe)
 end
 
 -- The food, the wait and the price matter twice as much as the rest.
--- Works for one review and for a restaurant's ratings. 0 means never rated.
-function CookingRules.GetStars(ratings)
+-- This is what one customer thinks; a restaurant's own stars are in Ratings.Stars.
+function CookingRules.GetOverall(ratings)
     local total, weights = 0, 0
 
     for key, weight in pairs(WEIGHTS) do
@@ -116,7 +123,9 @@ end
 function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize)
     local review = {
         Taste = math.max(1, CookingRules.GetTaste(recipe) * (0.4 + 0.6 * quality)),
-        Service = math.clamp(5 - 4 * waitSeconds / CookingRules.PATIENCE_SECONDS, 1, 5),
+        Service = math.clamp(
+            5 - 4 * (waitSeconds - FAST_SECONDS) / (CookingRules.PATIENCE_SECONDS - FAST_SECONDS), 1, 5
+        ),
         Price = math.clamp(
             5 - 4 * (price / CookingRules.GetFairPrice(recipe) - 0.9) / 0.7, 1, 5
         ),
@@ -126,7 +135,7 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
     review.Variety = math.min(1 + menuSize * 0.8, 5)
     review.Creativity = math.min(1 + #recipe.Ingredients * 0.8, 5)
 
-    review.Overall = CookingRules.GetStars(review)
+    review.Overall = CookingRules.GetOverall(review)
     review.Tip = review.Overall >= HAPPY_STARS and math.floor(price * 0.15) or 0
 
     if quality < 0.4 then
@@ -146,8 +155,24 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
     return review
 end
 
--- A customer who left without eating only rates what they saw (nil = unchanged).
+-- Seconds until the next customer: 30 at 0 stars, 10 at 2 stars, 5 at 5 stars.
+function CookingRules.GetCustomerInterval(stars)
+    return 30 / (1 + stars)
+end
+
+local function moveStars(stars, overall)
+    if overall > stars then
+        return math.min(overall, stars + math.max((overall - stars) * STARS_UP, STARS_MIN_STEP))
+    end
+
+    return stars + (overall - stars) * STARS_DOWN
+end
+
+-- A customer who left without eating only rates what they saw (nil = unchanged), and
+-- has no Overall: that is a 1-star visit.
 function CookingRules.AddReview(ratings, review)
+    ratings.Stars = moveStars(ratings.Stars, review.Overall or 1)
+
     local count = ratings.ReviewCount
 
     for key in pairs(WEIGHTS) do
