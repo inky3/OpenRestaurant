@@ -21,6 +21,18 @@ local IngredientCatalog = require(
     Services:WaitForChild("IngredientCatalog")
 )
 
+local CustomerService = require(
+    Services:WaitForChild("CustomerService")
+)
+
+local FurnitureService = require(
+    Services:WaitForChild("FurnitureService")
+)
+
+local LayoutRules = require(
+    ReplicatedStorage.Shared.LayoutRules
+)
+
 local NameFilter = require(
     Services:WaitForChild("NameFilter")
 )
@@ -64,6 +76,7 @@ local function getRestaurantData(player)
             PlayerCash = playerCash,
 
             Menu = profile.Menu.Items,
+            Layout = profile.Building.Furniture,
             Inventory = displayedInventory,
             SalesHistory = profile.SalesHistory,
             Transactions = profile.Transactions or {},
@@ -173,6 +186,12 @@ function RestaurantManagementService:Init()
                 return false, "Create a dish in the Menu tab first"
             end
 
+            local problem = data.IsOpen and LayoutRules.GetProblem(profile.Building.Furniture)
+
+            if problem then
+                return false, problem
+            end
+
             profile.Business.IsOpen = data.IsOpen
 
             local model = workspace.Restaurants:FindFirstChild(
@@ -181,6 +200,39 @@ function RestaurantManagementService:Init()
 
             if model then
                 model:SetAttribute("IsOpen", data.IsOpen)
+            end
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "PlaceFurniture" or action == "MoveFurniture" or action == "SellFurniture" then
+            local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not model or not playerProfile then
+                return false, "Restaurant building not found"
+            end
+
+            if profile.Business.IsOpen or CustomerService:HasCustomers(model) then
+                return false, "Close the restaurant and let the customers leave first"
+            end
+
+            local success, problem
+
+            if action == "PlaceFurniture" then
+                success, problem = FurnitureService:Place(
+                    model, profile, playerProfile, data.Id, data.X, data.Z, data.R
+                )
+            elseif action == "MoveFurniture" then
+                success, problem = FurnitureService:Move(
+                    model, profile, data.Uid, data.X, data.Z, data.R
+                )
+            else
+                success, problem = FurnitureService:Sell(model, profile, playerProfile, data.Uid)
+            end
+
+            if not success then
+                return false, problem
             end
 
             return true, getRestaurantData(player)

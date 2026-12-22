@@ -11,7 +11,6 @@ local IngredientCatalog = {
         Icon = "🌾",
         PortionSize = 0.1,
         NeedsCooking = true,
-        Color = Color3.fromRGB(236, 222, 190),
     },
     {
         Id = "rice",
@@ -23,7 +22,6 @@ local IngredientCatalog = {
         Icon = "🍚",
         PortionSize = 0.15,
         NeedsCooking = true,
-        Color = Color3.fromRGB(245, 245, 238),
     },
     {
         Id = "egg",
@@ -35,7 +33,6 @@ local IngredientCatalog = {
         Icon = "🥚",
         PortionSize = 1,
         NeedsCooking = true,
-        Color = Color3.fromRGB(250, 205, 80),
     },
     {
         Id = "milk",
@@ -46,7 +43,6 @@ local IngredientCatalog = {
         Unit = "liter",
         Icon = "🥛",
         PortionSize = 0.2,
-        Color = Color3.fromRGB(250, 250, 250),
     },
     {
         Id = "beef",
@@ -59,7 +55,6 @@ local IngredientCatalog = {
         PortionSize = 0.15,
         Chop = true,
         NeedsCooking = true,
-        Color = Color3.fromRGB(125, 62, 45),
     },
     {
         Id = "chicken",
@@ -72,7 +67,6 @@ local IngredientCatalog = {
         PortionSize = 0.15,
         Chop = true,
         NeedsCooking = true,
-        Color = Color3.fromRGB(222, 170, 105),
     },
     {
         Id = "tomato",
@@ -84,7 +78,6 @@ local IngredientCatalog = {
         Icon = "🍅",
         PortionSize = 0.1,
         Chop = true,
-        Color = Color3.fromRGB(214, 58, 45),
     },
     {
         Id = "cheese",
@@ -96,7 +89,6 @@ local IngredientCatalog = {
         Icon = "🧀",
         PortionSize = 0.05,
         Chop = true,
-        Color = Color3.fromRGB(250, 190, 60),
     },
     {
         Id = "shrimp",
@@ -108,7 +100,6 @@ local IngredientCatalog = {
         Icon = "🍤",
         PortionSize = 0.1,
         NeedsCooking = true,
-        Color = Color3.fromRGB(245, 140, 105),
     },
     {
         Id = "noodle",
@@ -120,7 +111,6 @@ local IngredientCatalog = {
         Icon = "🍜",
         PortionSize = 0.15,
         NeedsCooking = true,
-        Color = Color3.fromRGB(235, 205, 130),
     },
     {
         Id = "garlic",
@@ -132,7 +122,6 @@ local IngredientCatalog = {
         Icon = "🧄",
         PortionSize = 0.02,
         Chop = true,
-        Color = Color3.fromRGB(238, 230, 205),
     },
     {
         Id = "onion",
@@ -144,7 +133,6 @@ local IngredientCatalog = {
         Icon = "🧅",
         PortionSize = 0.05,
         Chop = true,
-        Color = Color3.fromRGB(205, 160, 190),
     },
     {
         Id = "chili",
@@ -156,7 +144,6 @@ local IngredientCatalog = {
         Icon = "🌶️",
         PortionSize = 0.02,
         Chop = true,
-        Color = Color3.fromRGB(200, 25, 25),
     },
     {
         Id = "basil",
@@ -168,7 +155,6 @@ local IngredientCatalog = {
         Icon = "🌿",
         PortionSize = 0.02,
         Chop = true,
-        Color = Color3.fromRGB(50, 120, 50),
     },
 }
 

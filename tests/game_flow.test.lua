@@ -58,7 +58,10 @@ vmeta.__index = function(v, k)
 end
 Vector3 = { new = vec }
 CFrame = {
-    new = function(p) return setmetatable({ Position = p }, { __mul = function() return any end }) end,
+    new = function(x, y, z)
+        local p = y and vec(x, y, z) or x or vec(0, 0, 0)
+        return setmetatable({ Position = p }, { __mul = function(a) return a end })
+    end,
     lookAt = function(p) return { Position = p } end,
     Angles = function() return any end,
 }
@@ -128,6 +131,7 @@ function methods:Destroy()
 end
 function methods:Clone()
     local c = new(self.ClassName, self.Name)
+    c.Offset = self._p.Offset
     for _, child in ipairs(self._c) do child:Clone().Parent = c end
     return c
 end
@@ -135,7 +139,13 @@ function methods:ScaleTo() end
 function methods:SetNetworkOwner() end
 function methods:GetBoundingBox() return { Position = vec(0, 0, 0) }, vec(2, 2, 2) end
 function methods:GetPivot() return self._p.Pivot or any end
-function methods:PivotTo(cf) self._p.Pivot = cf end
+function methods:PivotTo(cf)
+    self._p.Pivot = cf
+    -- Rotation is ignored: parts only follow the position.
+    if cf.Position and cf.Position.X then
+        for _, d in ipairs(self:GetDescendants()) do d._p.Position = cf.Position + (d._p.Offset or vec(0, 0, 0)) end
+    end
+end
 function methods:MoveTo(p) self.Parent:PivotTo(CFrame.new(p)) end
 function methods:Sit(h) h.Sit = true end
 function methods:EquipTool(t) t.Parent = self.Parent end
@@ -159,6 +169,14 @@ function methods:GetService(name)
         services[name].Parent = game
     end
     return services[name]
+end
+local tagged, tagAdded = {}, nil
+function methods:AddTag(part) table.insert(tagged, part) tagAdded:Fire(part) end
+function methods:GetInstanceAddedSignal() tagAdded = tagAdded or signal() return tagAdded end
+function methods:GetTagged()
+    local r = {}
+    for _, p in ipairs(tagged) do if p:IsDescendantOf(workspace) then table.insert(r, p) end end
+    return r
 end
 function methods:BindToClose() end
 workspace = game:GetService("Workspace")
@@ -209,10 +227,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-module(shared, "GameConfig", "src/ReplicatedStorage/Shared/GameConfig.lua")
+for _, name in ipairs({ "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
+    module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
+end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "CookingRules", "CustomerService", "IngredientCatalog", "KitchenService", "NameFilter",
+for _, name in ipairs({ "CookingRules", "CustomerService", "FurnitureService", "IngredientCatalog", "KitchenService", "NameFilter", "PartModels",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -222,7 +242,11 @@ templates.Parent = game:GetService("ServerStorage")
 for _, name in ipairs({ "Fridge", "stove", "Frying Pan", "ZOFLR Rice Cooker XL" }) do new("Model", name).Parent = templates end
 local cafeTable = new("Model", "restaurant table & chairs for cafe")
 cafeTable.Parent = templates
-for _ = 1, 4 do new("Seat").Parent = cafeTable end
+for _, offset in ipairs({ { 0, 3 }, { 0, -3 }, { 3, 0 }, { -3, 0 } }) do
+    local seat = new("Seat")
+    seat.Offset = vec(offset[1], 1.6, offset[2])
+    seat.Parent = cafeTable
+end
 game.ServerScriptService = nil
 
 local realPrint = print
@@ -252,8 +276,13 @@ local function call(p, action, data)
 end
 local function data(p) local _, d = call(p, "GetData") return d[1] end
 local function model(p) return workspace.Restaurants["Restaurant_" .. p.UserId] end
-local function use(p, part)
-    local station = model(p):FindFirstChild(part, true)
+local function station(p, step)
+    for _, s in ipairs(services.CollectionService:GetTagged()) do
+        if s:GetAttribute("OwnerUserId") == p.UserId and s:GetAttribute("Step") == step then return s end
+    end
+end
+local function use(p, step)
+    local station = station(p, step)
     p.Character:PivotTo(CFrame.new(station.Position))
     station.StationPrompt.Triggered:Fire(p)
 end
@@ -300,12 +329,12 @@ assert(data(ink).Menu[1].Price == 80)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 run(30, function() return waitingCustomer(ink) end)
 local customer = assert(waitingCustomer(ink), "a customer orders")
-use(ink, "StoveStation")
+use(ink, "Stove")
 assert(lastToast[ink]:find("fridge"), "must take the order first")
-use(ink, "FridgeStation")
-use(ink, "StoveStation")
+use(ink, "Storage")
+use(ink, "Stove")
 assert(lastToast[ink]:find("Chop"), "steps go in order")
-use(ink, "PrepBoard")
+use(ink, "Prep")
 assert(#lastMinigame[ink].Items == 6, "chicken, basil and chili, two cuts each")
 finish(ink, 1)
 assert(lastStatus[ink].Text:find("Chop"), "an instant result is ignored")
@@ -313,14 +342,14 @@ run(2)
 finish(ink, 0 / 0)
 assert(lastStatus[ink].Text:find("Chop"), "NaN is ignored")
 finish(ink, 1)
-use(ink, "StoveStation")
+use(ink, "Stove")
 run(7)
 finish(ink, 999)
-use(ink, "PlateStack")
+use(ink, "Plate")
 assert(ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the player holds the plate")
 
 local stranger = join("Stranger", 2)
-model(ink).Fridge.FridgeStation.StationPrompt.Triggered:Fire(stranger)
+station(ink, "Storage").StationPrompt.Triggered:Fire(stranger)
 assert(lastToast[stranger]:find("not your kitchen"))
 assert(not call(stranger, "Collect", { RestaurantId = id, Amount = 1 }), "only the owner collects")
 
@@ -333,6 +362,36 @@ assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount == 
 assert(not ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the plate is gone")
 assert(call(ink, "Collect", { RestaurantId = id, Amount = 92 }))
 assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2092)
+
+-- Editing the layout
+local function edit(action, d)
+    d.RestaurantId = id
+    return call(ink, action, d)
+end
+assert(not edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }), "no editing while open")
+call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
+assert(not edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }), "no editing with customers inside")
+run(200)
+assert(edit("PlaceFurniture", { Id = "Plant", X = 19, Z = 12, R = 0 }))
+assert(data(ink).PlayerCash == 2032)
+for _, bad in ipairs({ { X = 19, Z = 12 }, { X = 10, Z = 1 }, { X = 0, Z = 5 }, { X = 21, Z = 5 }, { X = 1.5, Z = 7 },
+    { X = 0 / 0, Z = 7 }, { X = math.huge, Z = 7 }, { X = "1", Z = 7 }, { X = 2, Z = 8, R = 4 }, { X = 2, Z = 8, Id = "Castle" } }) do
+    assert(not edit("PlaceFurniture", { Id = bad.Id or "Plant", X = bad.X, Z = bad.Z, R = bad.R or 0 }), "bad spot accepted")
+end
+assert(not edit("PlaceFurniture", { Id = "Stove", X = 19, Z = 11, R = 0 }), "overlap")
+local plantUid = data(ink).Layout[#data(ink).Layout].Uid
+assert(edit("MoveFurniture", { Uid = plantUid, X = 19, Z = 13, R = 1 }))
+assert(edit("SellFurniture", { Uid = plantUid }))
+assert(not edit("SellFurniture", { Uid = plantUid }), "sold twice")
+assert(data(ink).PlayerCash == 2062, "half the price back")
+local stove
+for _, entry in ipairs(data(ink).Layout) do if entry.Id == "Stove" then stove = entry end end
+assert(edit("SellFurniture", { Uid = stove.Uid }))
+local opened, why = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
+assert(not opened and why:find("stove"), "cannot open without a stove")
+assert(edit("PlaceFurniture", { Id = "Stove", X = 4, Z = 15, R = 0 }))
+assert(data(ink).PlayerCash == 1662)
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
 -- Ignored customers leave, free their seats and lower the rating
 for _ = 1, 400 do
@@ -352,7 +411,8 @@ assert(model(stranger), "the plot can be claimed again")
 ink = join("Ink", 1)
 claim(ink, 20)
 assert(model(ink) and data(ink).Menu[1].Name == "ข้าวผัดกะเพราไก่", "the menu was saved")
-assert(data(ink).PlayerCash == 2092, "the wallet was saved")
+assert(data(ink).PlayerCash == 1662, "the wallet was saved")
+assert(#data(ink).Layout == 19, "the layout was saved")
 assert(not data(ink).IsOpen, "it reopens closed")
 
 -- If loading fails, the real save must survive
@@ -363,7 +423,22 @@ ink = join("Ink", 1)
 assert(ink:GetAttribute("SaveDisabled"))
 claim(ink, 5)
 leave(ink)
-assert(database.Player_1.Economy.Cash == 2092, "a failed load never overwrites the save")
+assert(database.Player_1.Economy.Cash == 1662, "a failed load never overwrites the save")
+
+-- The grid
+local Layout = require(shared.LayoutRules)
+local default = require(folder.RestaurantProfileTemplate).Building.Furniture
+for _, entry in ipairs(default) do
+    assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), "default layout: " .. entry.Id)
+    assert(Layout.FindPath(default, entry), "cannot walk to: " .. entry.Id)
+end
+assert(not Layout.GetProblem(default))
+local walled = { { Uid = 1, Id = "CafeTable", X = 1, Z = 13, R = 0 } }
+for x = 1, 20 do table.insert(walled, { Uid = x + 1, Id = "HalfWall", X = x, Z = 8, R = 0 }) end
+assert(not Layout.FindPath(walled, walled[1]), "walls block customers")
+table.remove(walled, 10)
+local path = assert(Layout.FindPath(walled, walled[1]), "one gap is enough")
+for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
 
 -- Taste
 local Rules = require(folder.CookingRules)
@@ -375,5 +450,8 @@ end
 assert(taste("Fry", "rice", "chicken", "basil", "chili") > 4)
 assert(taste("Boil", "milk", "shrimp", "garlic") < 2)
 assert(taste("Fresh", "chicken", "basil") == 1, "raw chicken is terrible")
+
+for id in pairs(require(folder.PartModels).Food) do assert(require(folder.IngredientCatalog).Get(id)) end
+for _, item in ipairs(require(folder.IngredientCatalog).All) do assert(#require(folder.PartModels).Food[item.Id]():GetChildren() > 0) end
 
 realPrint("game_flow: all checks passed")

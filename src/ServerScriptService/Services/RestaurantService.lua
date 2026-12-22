@@ -5,6 +5,8 @@ local RestaurantProfileService = require(
     script.Parent:WaitForChild("RestaurantProfileService")
 )
 
+local FurnitureService = require(script.Parent:WaitForChild("FurnitureService"))
+
 local RestaurantService = {}
 
 local restaurantsFolder
@@ -61,8 +63,6 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     local wallColor = Color3.fromRGB(226, 216, 194)
     local floorColor = Color3.fromRGB(132, 94, 65)
     local darkWood = Color3.fromRGB(74, 45, 31)
-    local wood = Color3.fromRGB(143, 96, 58)
-    local metal = Color3.fromRGB(105, 111, 113)
     local glass = Color3.fromRGB(163, 207, 211)
 
     local function part(name, size, offset, color, material)
@@ -76,21 +76,13 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
         )
     end
 
-    -- Main floor and a contrasting kitchen floor.
+    -- Main floor
     part(
         "RestaurantFloor",
         Vector3.new(width, 1, depth),
         Vector3.new(0, 1, 0),
         floorColor,
         Enum.Material.WoodPlanks
-    )
-
-    part(
-        "KitchenFloor",
-        Vector3.new(19, 0.12, 15),
-        Vector3.new(-10.5, 1.56, 8.5),
-        Color3.fromRGB(174, 174, 164),
-        Enum.Material.CeramicTiles
     )
 
     -- Exterior walls. The front remains open around the customer entrance.
@@ -117,8 +109,9 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     part("EntranceHeader", Vector3.new(20, 2, wallThickness),
         Vector3.new(0, 10.5, -depth / 2), darkWood, Enum.Material.Wood)
 
+    -- The layout editor hides everything called Roof... or Ceiling...
     -- Large fixed roof with a slight overhang and dark perimeter fascia.
-    part("FixedRoof", Vector3.new(width + 2, 1.2, depth + 2),
+    part("RoofTop", Vector3.new(width + 2, 1.2, depth + 2),
         Vector3.new(0, 14, 0), Color3.fromRGB(65, 58, 52), Enum.Material.Slate)
     part("RoofFrontTrim", Vector3.new(width + 2, 1.5, 1),
         Vector3.new(0, 13.25, -depth / 2 - 1), darkWood, Enum.Material.Wood)
@@ -157,142 +150,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
             Vector3.new(x, 2.7, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
     end
 
-    -- Interior partition with a wide service opening between kitchen and dining.
-    part("KitchenPartitionLeft", Vector3.new(1, 8, 5.5),
-        Vector3.new(-2, 5.5, 5.25), wallColor)
-    part("KitchenPartitionRight", Vector3.new(1, 8, 1.5),
-        Vector3.new(-2, 5.5, 15.75), wallColor)
-    part("KitchenPassHeader", Vector3.new(1, 2, 7),
-        Vector3.new(-2, 10.5, 11.5), darkWood, Enum.Material.Wood)
-
-    -- Kitchen: work counters on both sides of the stove, prep surface and sink.
-    part("KitchenBackCounter", Vector3.new(11.3, 2, 3),
-        Vector3.new(-7.65, 2.8, 14), darkWood, Enum.Material.Wood)
-    part("KitchenCornerCounter", Vector3.new(3.8, 2, 3),
-        Vector3.new(-18.6, 2.8, 14), darkWood, Enum.Material.Wood)
-    part("PrepCounter", Vector3.new(9, 2, 3),
-        Vector3.new(-12, 2.8, 6), wood, Enum.Material.Wood)
-
-    part("PrepBoard", Vector3.new(4, 0.25, 2),
-        Vector3.new(-12, 3.95, 6), Color3.fromRGB(205, 177, 130), Enum.Material.Wood)
-    part("KitchenSink", Vector3.new(2.5, 0.35, 2),
-        Vector3.new(-5, 3.95, 14), metal, Enum.Material.Metal)
-
-    part("PlateStack", Vector3.new(1.6, 0.6, 1.6),
-        Vector3.new(-9, 4.1, 14), Color3.fromRGB(245, 245, 240))
-
-    -- Storage and dishwashing stations at the rear-left.
-    part("StorageShelving", Vector3.new(1, 7, 4.5),
-        Vector3.new(-19.9, 5.5, 5.25), darkWood, Enum.Material.Wood)
-    part("DishwashingCounter", Vector3.new(5, 2, 2.5),
-        Vector3.new(-5, 2.8, 1), metal, Enum.Material.Metal)
-    part("Dishwasher", Vector3.new(3, 3, 2.5),
-        Vector3.new(-8, 3.3, 1), Color3.fromRGB(130, 140, 143), Enum.Material.Metal)
-
-    -- Imported models.
-    local ServerStorage = game:GetService("ServerStorage")
-    local templates = ServerStorage:WaitForChild("Templates")
-
-    local function placeTemplate(
-        templateName,
-        instanceName,
-        targetPosition,
-        yawDegrees,
-        scale
-    )
-        local template = templates:FindFirstChild(templateName, true)
-        if not template then
-            warn("[RestaurantService] Missing furniture template:", templateName)
-            return nil
-        end
-
-        local clone = template:Clone()
-
-        -- Free models can bring scripts along. Only their looks are wanted.
-        for _, descendant in ipairs(clone:GetDescendants()) do
-            if descendant:IsA("LuaSourceContainer") then
-                descendant:Destroy()
-            end
-        end
-
-        clone.Name = instanceName
-        clone.Parent = model
-
-        if scale and clone:IsA("Model") then
-            clone:ScaleTo(scale)
-        end
-
-        for _, descendant in ipairs(clone:GetDescendants()) do
-            if descendant:IsA("BasePart") then
-                descendant.Anchored = true
-                descendant.CanTouch = true
-                descendant.CanQuery = true
-            end
-        end
-
-        local boxCFrame, boxSize = clone:GetBoundingBox()
-        local rotation = CFrame.Angles(0, math.rad(yawDegrees or 0), 0)
-        local targetBoxCFrame = CFrame.new(
-            targetPosition.X,
-            targetPosition.Y + boxSize.Y / 2,
-            targetPosition.Z
-        ) * rotation
-
-        local pivot = clone:GetPivot()
-        local boxOffset = pivot:PointToObjectSpace(boxCFrame.Position)
-        clone:PivotTo(targetBoxCFrame * CFrame.new(-boxOffset))
-
-        return clone
-    end
-
-    -- Everything below comes from Templates/KitchenModels.rbxm.
-    local fridge = placeTemplate(
-        "Fridge", "Fridge", center + Vector3.new(-19.05, 1.5, 9.8), 0
-    )
-    local stove = placeTemplate(
-        "stove", "Stove", center + Vector3.new(-15, 1.5, 14.6), 0, 0.8
-    )
-    placeTemplate(
-        "Frying Pan", "FryingPan", center + Vector3.new(-15.7, 4.5, 13.9), 0, 0.45
-    )
-    placeTemplate(
-        "ZOFLR Rice Cooker XL", "RiceCooker", center + Vector3.new(-11.8, 3.8, 14.2), 180, 0.8
-    )
-
-    -- KitchenService puts its prompts on these. They sit inside the appliance, so
-    -- the client can highlight the whole model.
-    local function addStation(appliance, name, offset)
-        local station = part(name, Vector3.new(1, 1, 1), offset, wood)
-        station.Transparency = 1
-        station.CanCollide = false
-        station.Parent = appliance or model
-    end
-
-    addStation(fridge, "FridgeStation", Vector3.new(-18, 5, 9.8))
-    addStation(stove, "StoveStation", Vector3.new(-15, 4.5, 14))
-
-    -- Four-seat cafe tables, about 8.6 x 8 studs each. Customers walk up x = 3, then
-    -- along the table's LaneZ (see CustomerService), so keep those lanes clear.
-    for index, spot in ipairs({
-        { X = 12, Z = -11, LaneZ = -5.5 },
-        { X = -11, Z = -11, LaneZ = -5.5 },
-        { X = 12, Z = 0, LaneZ = -5.5 },
-        { X = 12, Z = 12, LaneZ = 6 },
-    }) do
-        local tableSet = placeTemplate(
-            "restaurant table & chairs for cafe",
-            "CafeTable_" .. index,
-            center + Vector3.new(spot.X, 1.5, spot.Z),
-            0
-        )
-
-        for _, descendant in ipairs(tableSet and tableSet:GetDescendants() or {}) do
-            if descendant:IsA("Seat") then
-                descendant:SetAttribute("CustomerSeat", true)
-                descendant:SetAttribute("LaneZ", spot.LaneZ)
-            end
-        end
-    end
+    FurnitureService:Build(model, restaurantProfile)
 
     -- Warm ceiling lights mounted below the fixed roof.
     for index, offset in ipairs({

@@ -1,4 +1,5 @@
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -6,17 +7,17 @@ local Workspace = game:GetService("Workspace")
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local PartModels = require(script.Parent.PartModels)
 
 local KitchenService = {}
 
 local MAX_STATION_DISTANCE = 16
 
--- Part: a part name in the building that RestaurantService creates.
 local STATIONS = {
-    Storage = { Part = "FridgeStation", Action = "Take order & ingredients" },
-    Prep = { Part = "PrepBoard", Action = "Chop", Hint = "Chop at the prep board" },
-    Stove = { Part = "StoveStation", Action = "Cook", Hint = "Cook at the stove" },
-    Plate = { Part = "PlateStack", Action = "Plate up", Hint = "Plate up at the plate stack" },
+    Storage = { Action = "Take order & ingredients" },
+    Prep = { Action = "Chop", Hint = "Chop at the prep counter" },
+    Stove = { Action = "Cook", Hint = "Cook at the stove" },
+    Plate = { Action = "Plate up", Hint = "Plate up at the plate counter" },
 }
 
 local HEAT = {
@@ -28,11 +29,27 @@ local HEAT = {
 
 local event
 
--- [player] = { Order, Model, Steps, Index, Scores, Token, Minigame, Plate }
+-- [player] = { Order, Steps, Index, Scores, Token, Minigame, Plate }
 local jobs = {}
 
-local function getStation(model, step)
-    return model:FindFirstChild(STATIONS[step].Part, true)
+-- The closest station for a step. A kitchen can have several.
+local function findStation(player, step)
+    local character = player.Character
+    local position = character and character:GetPivot().Position or Vector3.new(0, 0, 0)
+    local best, bestDistance
+
+    for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
+        if station:GetAttribute("OwnerUserId") == player.UserId
+            and station:GetAttribute("Step") == step then
+            local distance = (station.Position - position).Magnitude
+
+            if not best or distance < bestDistance then
+                best, bestDistance = station, distance
+            end
+        end
+    end
+
+    return best
 end
 
 local function toast(player, text)
@@ -57,12 +74,9 @@ local function sendStatus(player)
     local target = job.Order.Customer
 
     if step ~= "Serve" then
-        target = getStation(job.Model, step)
-
-        -- Appliances: highlight the model, not the invisible part inside it.
-        if target.Parent ~= job.Model then
-            target = target.Parent
-        end
+        -- Highlight the furniture, not the invisible part inside it.
+        local station = findStation(player, step)
+        target = station and station.Parent
     end
 
     event:FireClient(player, "Status", {
@@ -119,12 +133,8 @@ local function givePlate(player, job)
     handle.Massless = true
     handle.Parent = tool
 
-    local function add(size, offset, color, shape)
-        local part = Instance.new("Part")
-        part.Shape = shape
-        part.Size = size
-        part.Color = color
-        part.Material = Enum.Material.SmoothPlastic
+    local function attach(part, offset)
+        part.Anchored = false
         part.CanCollide = false
         part.Massless = true
         part.CFrame = handle.CFrame * offset
@@ -140,29 +150,37 @@ local function givePlate(player, job)
     -- Boiled dishes come in a bowl, everything else on a flat plate.
     local height = job.Order.Recipe.Method == "Boil" and 0.7 or 0.2
 
-    add(Vector3.new(height, 2.4, 2.4), CFrame.Angles(0, 0, math.rad(90)),
-        Color3.fromRGB(245, 245, 240), Enum.PartType.Cylinder)
+    local dish = Instance.new("Part")
+    dish.Shape = Enum.PartType.Cylinder
+    dish.Size = Vector3.new(height, 2.4, 2.4)
+    dish.Color = Color3.fromRGB(245, 245, 240)
+    dish.Material = Enum.Material.SmoothPlastic
+    attach(dish, CFrame.Angles(0, 0, math.rad(90)))
 
     -- Badly cooked food looks burnt.
     local burnt = (1 - getQuality(job)) * 0.85
-    local pieces = {}
+    local portions = {}
 
     for _, item in ipairs(job.Order.Recipe.Ingredients) do
         for _ = 1, math.min(item.Quantity, 3) do
-            table.insert(pieces, IngredientCatalog.Get(item.IngredientId).Color)
+            table.insert(portions, item.IngredientId)
         end
     end
 
-    for index, color in ipairs(pieces) do
+    for index, id in ipairs(portions) do
+        -- A spiral, so any number of portions spreads over the plate.
         local angle = index * 2.4
-        local radius = 0.8 * math.sqrt((index - 1) / #pieces)
+        local radius = 0.75 * math.sqrt((index - 1) / #portions)
+        local spot = CFrame.new(
+            math.cos(angle) * radius,
+            height / 2 + (index % 3) * 0.06,
+            math.sin(angle) * radius
+        ) * CFrame.Angles(0, angle, 0)
 
-        add(
-            Vector3.new(0.5, 0.5, 0.5),
-            CFrame.new(math.cos(angle) * radius, height / 2 + 0.15, math.sin(angle) * radius),
-            color:Lerp(Color3.fromRGB(25, 20, 18), burnt),
-            Enum.PartType.Ball
-        )
+        for _, piece in ipairs(PartModels.Food[id]():GetChildren()) do
+            piece.Color = piece.Color:Lerp(Color3.fromRGB(25, 20, 18), burnt)
+            attach(piece, spot * piece.CFrame)
+        end
     end
 
     tool.Parent = player:FindFirstChildOfClass("Backpack")
@@ -181,7 +199,8 @@ local function advance(player, job)
     sendStatus(player)
 end
 
-local function startMinigame(player, job, step)
+local function startMinigame(player, job, station)
+    local step = station:GetAttribute("Step")
     local info = { Token = job.Token + 1 }
     local minSeconds
 
@@ -208,13 +227,16 @@ local function startMinigame(player, job, step)
     end
 
     job.Token = info.Token
-    job.Minigame = { Step = step, ReadyAt = os.clock() + minSeconds }
+    job.Minigame = { Station = station, ReadyAt = os.clock() + minSeconds }
 
     event:FireClient(player, "Minigame", info)
 end
 
-local function onStation(player, model, step)
-    if model:GetAttribute("OwnerUserId") ~= player.UserId then
+local function onStation(player, station)
+    local step = station:GetAttribute("Step")
+    local model = Workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    if not model or station:GetAttribute("OwnerUserId") ~= player.UserId then
         toast(player, "This is not your kitchen")
         return
     end
@@ -238,7 +260,6 @@ local function onStation(player, model, step)
 
         jobs[player] = {
             Order = order,
-            Model = model,
             Steps = CookingRules.GetSteps(order.Recipe),
             Index = 2, -- "Storage" is done
             Scores = {},
@@ -253,7 +274,7 @@ local function onStation(player, model, step)
     elseif step == "Plate" then
         advance(player, job)
     else
-        startMinigame(player, job, step)
+        startMinigame(player, job, station)
     end
 end
 
@@ -269,10 +290,10 @@ local function onMinigameResult(player, token, score)
         return
     end
 
-    local station = getStation(job.Model, minigame.Step)
+    local station = minigame.Station
     local character = player.Character
 
-    if not station or not character
+    if not character
         or (character:GetPivot().Position - station.Position).Magnitude > MAX_STATION_DISTANCE then
         job.Minigame = nil
         toast(player, "Stay at the station while you cook")
@@ -320,22 +341,24 @@ local function onOrderCancelled(order)
     end
 end
 
-local function setUpKitchen(model)
-    for step, station in pairs(STATIONS) do
-        local prompt = Instance.new("ProximityPrompt")
-        prompt.Name = "StationPrompt"
-        prompt.ActionText = station.Action
-        prompt.ObjectText = step
-        prompt.KeyboardKeyCode = Enum.KeyCode.E
-        prompt.RequiresLineOfSight = false
-        prompt.MaxActivationDistance = 8
-        prompt.Parent = getStation(model, step)
+local function setUpStation(station)
+    local step = station:GetAttribute("Step")
 
-        prompt.Triggered:Connect(function(player)
-            onStation(player, model, step)
-        end)
-    end
+    local prompt = Instance.new("ProximityPrompt")
+    prompt.Name = "StationPrompt"
+    prompt.ActionText = STATIONS[step].Action
+    prompt.ObjectText = step
+    prompt.KeyboardKeyCode = Enum.KeyCode.E
+    prompt.RequiresLineOfSight = false
+    prompt.MaxActivationDistance = 8
+    prompt.Parent = station
 
+    prompt.Triggered:Connect(function(player)
+        onStation(player, station)
+    end)
+end
+
+local function welcomeOwner(model)
     local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
 
     if owner then
@@ -353,7 +376,8 @@ function KitchenService:Init()
     CustomerService.OnServeRequested = onServeRequested
     CustomerService.OnOrderCancelled = onOrderCancelled
 
-    Workspace.Restaurants.ChildAdded:Connect(setUpKitchen)
+    CollectionService:GetInstanceAddedSignal("KitchenStation"):Connect(setUpStation)
+    Workspace.Restaurants.ChildAdded:Connect(welcomeOwner)
 
     Players.PlayerRemoving:Connect(function(player)
         jobs[player] = nil

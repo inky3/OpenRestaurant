@@ -39,6 +39,12 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
         playerProfile.Restaurants[1] = profile
     end
 
+    -- Version 1 had fixed furniture that was not saved.
+    if profile.DataVersion < 2 then
+        profile.Building = deepCopy(RestaurantProfileTemplate.Building)
+        profile.DataVersion = 2
+    end
+
     local restaurantId = profile.Identity.RestaurantId
     profile.Identity.PlotId = plot:GetAttribute("PlotId") or 0
     profile.Business.IsOpen = false

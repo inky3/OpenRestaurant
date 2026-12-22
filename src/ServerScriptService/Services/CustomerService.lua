@@ -1,8 +1,10 @@
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 
 local CustomerService = {
@@ -18,10 +20,7 @@ local MAX_CUSTOMERS = 6 -- at once; more than one cook can serve only frustrates
 local WALK_ANIMATION = "rbxassetid://507777826"
 local SIT_ANIMATION = "rbxassetid://2506281703"
 
--- shortcut: fixed lanes for the fixed furniture layout. Use PathfindingService
--- when players can move furniture.
-local OUTSIDE = Vector3.new(3, 3.5, -29)
-local AISLE_X = 3
+local OUTSIDE = Vector3.new(1, 3.5, -29)
 local STANDING_HEIGHT = 4.5
 
 local COLORS = {
@@ -34,7 +33,7 @@ local SKIN_COLORS = {
     Color3.fromRGB(150, 100, 70), Color3.fromRGB(95, 65, 45),
 }
 
--- [restaurant model] = { Orders, Seats, TakenSeats, NextCustomerAt }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt }
 local states = {}
 
 local function pick(list)
@@ -45,14 +44,7 @@ local function getState(model)
     local state = states[model]
 
     if not state then
-        state = { Orders = {}, Seats = {}, TakenSeats = {}, NextCustomerAt = 0 }
-
-        for _, descendant in ipairs(model:GetDescendants()) do
-            if descendant:GetAttribute("CustomerSeat") then
-                table.insert(state.Seats, descendant)
-            end
-        end
-
+        state = { Orders = {}, TakenSeats = {}, NextCustomerAt = 0 }
         states[model] = state
     end
 
@@ -217,15 +209,20 @@ local function waitForFood(npc, order)
     removeOrder(order)
 end
 
-local function visit(model, profile, seat)
+local function visit(model, profile, seat, path)
     local center = model:GetAttribute("Center")
     local outside = center + OUTSIDE
-    local aisle = center + Vector3.new(AISLE_X, STANDING_HEIGHT, seat:GetAttribute("LaneZ"))
-    local besideSeat = Vector3.new(seat.Position.X, aisle.Y, aisle.Z)
+    local wayIn, wayOut = {}, { outside }
+
+    for _, corner in ipairs(path) do
+        local point = center + Vector3.new(corner.X, STANDING_HEIGHT, corner.Z)
+        table.insert(wayIn, point)
+        table.insert(wayOut, 1, point)
+    end
 
     local npc, humanoid = createCustomer(model, outside)
 
-    if not walk(npc, humanoid, { aisle, besideSeat }) then
+    if not walk(npc, humanoid, wayIn) then
         return
     end
 
@@ -276,9 +273,38 @@ local function visit(model, profile, seat)
     sitTrack:Stop()
     humanoid.Sit = false
     task.wait(0.2)
-    npc:PivotTo(CFrame.new(besideSeat))
-    walk(npc, humanoid, { aisle, outside })
+    npc:PivotTo(CFrame.new(wayOut[1]))
+    walk(npc, humanoid, wayOut)
     npc:Destroy()
+end
+
+-- Returns a random free seat that can be reached, and the path to it.
+local function findSeat(model, layout)
+    local takenSeats = getState(model).TakenSeats
+    local center = model:GetAttribute("Center")
+    local seats = {}
+
+    for _, descendant in ipairs(model.Furniture:GetDescendants()) do
+        if descendant:GetAttribute("CustomerSeat")
+            and not takenSeats[descendant] and not descendant.Occupant then
+            table.insert(seats, descendant)
+        end
+    end
+
+    while #seats > 0 do
+        local seat = table.remove(seats, math.random(#seats))
+        local offset = seat.Position - center
+
+        for _, entry in ipairs(layout) do
+            if entry.Uid == seat:GetAttribute("Uid") then
+                local path = LayoutRules.FindPath(layout, entry, offset.X, offset.Z)
+
+                if path then
+                    return seat, path
+                end
+            end
+        end
+    end
 end
 
 local function trySpawn(model)
@@ -289,21 +315,19 @@ local function trySpawn(model)
         return
     end
 
-    local freeSeats = {}
-
-    for _, seat in ipairs(state.Seats) do
-        if not state.TakenSeats[seat] and not seat.Occupant then
-            table.insert(freeSeats, seat)
-        end
-    end
-
     local customers = 0
 
     for _ in pairs(state.TakenSeats) do
         customers += 1
     end
 
-    if #freeSeats == 0 or customers >= MAX_CUSTOMERS then
+    if customers >= MAX_CUSTOMERS then
+        return
+    end
+
+    local seat, path = findSeat(model, profile.Building.Furniture)
+
+    if not seat then
         return
     end
 
@@ -315,17 +339,20 @@ local function trySpawn(model)
 
     state.NextCustomerAt = os.clock() + (27 - 3 * stars) * (0.8 + math.random() * 0.4)
 
-    local seat = pick(freeSeats)
     state.TakenSeats[seat] = true
 
     task.spawn(function()
-        local success, problem = pcall(visit, model, profile, seat)
+        local success, problem = pcall(visit, model, profile, seat, path)
         state.TakenSeats[seat] = nil
 
         if not success then
             warn("[Customer]", problem)
         end
     end)
+end
+
+function CustomerService:HasCustomers(model)
+    return next(getState(model).TakenSeats) ~= nil
 end
 
 -- The oldest order nobody is cooking yet.
