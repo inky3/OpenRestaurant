@@ -21,14 +21,21 @@ local IngredientCatalog = require(
     Services:WaitForChild("IngredientCatalog")
 )
 
+local NameFilter = require(
+    Services:WaitForChild("NameFilter")
+)
+
+local GameConfig = require(
+    ReplicatedStorage.Shared.GameConfig
+)
+
 local RestaurantManagementService = {}
 
 local remoteFunction
 
-local MAX_PURCHASE_QUANTITY = 100
-local MAX_INVENTORY_PER_INGREDIENT = 500
 local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
+local MAX_HISTORY = 50
 local UNLIMITED_INGREDIENT_STOCK = 999999
 
 local function getRestaurantData(player)
@@ -80,6 +87,7 @@ local function getPublicCatalog()
             Description = ingredient.Description,
             Price = ingredient.Price,
             Unit = ingredient.Unit,
+            PortionSize = ingredient.PortionSize,
             Icon = ingredient.Icon,
         })
     end
@@ -87,58 +95,19 @@ local function getPublicCatalog()
     return result
 end
 
-local function purchaseIngredient(profile, ingredientId, quantity)
-    if type(ingredientId) ~= "string" then
-        return false, "Invalid ingredient"
+local function isValidPrice(price)
+    return type(price) == "number"
+        and price == math.floor(price)
+        and price >= 1
+        and price <= MAX_RECIPE_PRICE
+end
+
+local function findRecipe(profile, recipeId)
+    for index, recipe in ipairs(profile.Menu.Items) do
+        if recipe.RecipeId == recipeId then
+            return recipe, index
+        end
     end
-
-    if type(quantity) ~= "number"
-        or quantity ~= math.floor(quantity)
-        or quantity < 1
-        or quantity > MAX_PURCHASE_QUANTITY then
-        return false, "Purchase quantity must be between 1 and 100"
-    end
-
-    local ingredient = IngredientCatalog.Get(ingredientId)
-
-    if not ingredient then
-        return false, "Ingredient not found"
-    end
-
-    local inventory = profile.Inventory.Ingredients
-    local currentStock = inventory[ingredientId] or 0
-
-    if currentStock + quantity > MAX_INVENTORY_PER_INGREDIENT then
-        return false, "Inventory limit reached"
-    end
-
-    local totalCost = ingredient.Price * quantity
-
-    if profile.Business.Balance < totalCost then
-        return false, "Not enough business funds"
-    end
-
-    -- Server-authoritative transaction
-    profile.Business.Balance -= totalCost
-    profile.Business.TotalExpenses += totalCost
-
-    inventory[ingredientId] = currentStock + quantity
-
-    print(
-        "[Inventory] Purchase:",
-        ingredient.Name,
-        "x" .. quantity,
-        "Cost:",
-        totalCost
-    )
-
-    return true, {
-        Ingredient = ingredient.Name,
-        Quantity = quantity,
-        TotalCost = totalCost,
-        NewStock = inventory[ingredientId],
-        NewBalance = profile.Business.Balance,
-    }
 end
 
 function RestaurantManagementService:Init()
@@ -200,6 +169,10 @@ function RestaurantManagementService:Init()
                 return false, "Invalid restaurant status"
             end
 
+            if data.IsOpen and #profile.Menu.Items == 0 then
+                return false, "Create a dish in the Menu tab first"
+            end
+
             profile.Business.IsOpen = data.IsOpen
 
             local model = workspace.Restaurants:FindFirstChild(
@@ -247,6 +220,10 @@ function RestaurantManagementService:Init()
                 PlayerUserId = player.UserId,
             })
 
+            if #profile.Transactions > MAX_HISTORY then
+                table.remove(profile.Transactions, 1)
+            end
+
             print(
                 "[RestaurantFinance] Collected:",
                 amount,
@@ -260,27 +237,15 @@ function RestaurantManagementService:Init()
         end
 
         if action == "CreateRecipe" then
-            local name = data.Name
+            local method = data.Method
             local price = data.Price
             local submittedIngredients = data.Ingredients
 
-            if type(name) ~= "string" then
-                return false, "Enter a valid dish name"
+            if not table.find(GameConfig.COOKING_METHODS, method) then
+                return false, "Choose a cooking method"
             end
 
-            name = name:match("^%s*(.-)%s*$")
-
-            if #name < 2 or #name > 40 then
-                return false, "Dish name must be 2–40 characters"
-            end
-
-            if type(price) ~= "number"
-                or price ~= price
-                or price == math.huge
-                or price == -math.huge
-                or price ~= math.floor(price)
-                or price < 1
-                or price > MAX_RECIPE_PRICE then
+            if not isValidPrice(price) then
                 return false, "Price must be a whole number between 1 and 100000"
             end
 
@@ -290,7 +255,6 @@ function RestaurantManagementService:Init()
                 return false, "Choose between 1 and 10 ingredients"
             end
 
-            local inventory = profile.Inventory.Ingredients
             local recipeIngredients = {}
             local usedIds = {}
 
@@ -308,12 +272,10 @@ function RestaurantManagementService:Init()
                 end
 
                 if type(quantity) ~= "number"
-                    or quantity ~= quantity
-                    or quantity == math.huge
-                    or quantity == -math.huge
-                    or quantity <= 0
-                    or quantity > 100 then
-                    return false, "Ingredient quantities must be above 0 and at most 100"
+                    or quantity ~= math.floor(quantity)
+                    or quantity < 1
+                    or quantity > GameConfig.MAX_PORTIONS then
+                    return false, "Use 1 to " .. GameConfig.MAX_PORTIONS .. " portions of each ingredient"
                 end
 
                 -- Prototype rule: ingredients are unlimited and are not consumed.
@@ -323,14 +285,25 @@ function RestaurantManagementService:Init()
                 table.insert(recipeIngredients, {
                     IngredientId = ingredient.Id,
                     Name = ingredient.Name,
-                    Quantity = math.floor(quantity * 100 + 0.5) / 100,
-                    Unit = ingredient.Unit,
+                    Quantity = quantity,
                 })
+            end
+
+            -- NameFilter yields, so the menu limit is checked after it.
+            local name, problem = NameFilter(player, data.Name, 2, 40)
+
+            if not name then
+                return false, problem
+            end
+
+            if #profile.Menu.Items >= GameConfig.MAX_MENU_ITEMS then
+                return false, "Your menu is full. Delete a dish first"
             end
 
             local recipe = {
                 RecipeId = HttpService:GenerateGUID(false),
                 Name = name,
+                Method = method,
                 Price = price,
                 Ingredients = recipeIngredients,
                 CreatedAt = os.time(),
@@ -349,24 +322,29 @@ function RestaurantManagementService:Init()
         end
 
         if action == "DeleteRecipe" then
-            local recipeId = data.RecipeId
+            local _, index = findRecipe(profile, data.RecipeId)
 
-            if type(recipeId) ~= "string" then
-                return false, "Invalid recipe"
+            if not index then
+                return false, "Recipe not found"
             end
 
-            for index, recipe in ipairs(profile.Menu.Items) do
-                if recipe.RecipeId == recipeId then
-                    table.remove(profile.Menu.Items, index)
-                    return true, getRestaurantData(player)
-                end
-            end
-
-            return false, "Recipe not found"
+            table.remove(profile.Menu.Items, index)
+            return true, getRestaurantData(player)
         end
 
-        if action == "PurchaseIngredient" then
-            return false, "Ingredients are unlimited during the prototype"
+        if action == "SetRecipePrice" then
+            local recipe = findRecipe(profile, data.RecipeId)
+
+            if not recipe then
+                return false, "Recipe not found"
+            end
+
+            if not isValidPrice(data.Price) then
+                return false, "Price must be a whole number between 1 and 100000"
+            end
+
+            recipe.Price = data.Price
+            return true, getRestaurantData(player)
         end
 
         return false, "Unknown action"

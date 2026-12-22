@@ -2,6 +2,8 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild(
     "RestaurantManagementFunction"
@@ -22,7 +24,6 @@ local selectedTab = "Overview"
 local restaurantData
 local selectedRestaurant
 local catalog = {}
-local quantities = {}
 local busy = false
 
 local function invoke(action, data)
@@ -233,6 +234,22 @@ local function message(text)
     label.TextWrapped = true
 end
 
+-- Shown at the top, because the bottom of a long tab is off screen.
+local function showProblem(text)
+    local previous = body:FindFirstChild("Problem")
+
+    if previous then
+        previous:Destroy()
+    end
+
+    local label = makeText(body, text, 14, COLORS.Red, Enum.Font.GothamBold)
+    label.Name = "Problem"
+    label.LayoutOrder = -1
+    label.Size = UDim2.new(1, 0, 0, 40)
+    label.TextWrapped = true
+    body.CanvasPosition = Vector2.new(0, 0)
+end
+
 local function sectionLabel(text)
     local label = makeText(
         body,
@@ -284,50 +301,31 @@ local function refreshAndRender()
     render()
 end
 
-local function purchase(ingredient)
-    if busy or not selectedRestaurant then
-        return
-    end
-
-    busy = true
-
-    local quantity = quantities[ingredient.Id] or 1
-
-    local success, result = invoke("PurchaseIngredient", {
-        RestaurantId = selectedRestaurant.RestaurantId,
-        IngredientId = ingredient.Id,
-        Quantity = quantity,
-    })
-
-    busy = false
-
-    if not success then
-        warn("[Shop] Purchase failed:", result)
-        message("Purchase failed: " .. tostring(result))
-        return
-    end
-
-    refreshData()
-
-    local purchaseData = result.Purchase
-
-    print(
-        "[Shop] Purchased",
-        purchaseData.Ingredient,
-        "x" .. purchaseData.Quantity,
-        "Total:",
-        purchaseData.TotalCost
-    )
-
-    render()
-end
-
 local function renderOverview()
     local restaurant = selectedRestaurant
 
     card("RESTAURANT", restaurant.Name)
     card("BUSINESS BALANCE", "฿" .. restaurant.Balance)
     card("BUSINESS STATUS", restaurant.IsOpen and "OPEN" or "CLOSED")
+
+    local ratings = restaurant.Ratings
+
+    if ratings.ReviewCount == 0 then
+        card("RATING", "No reviews yet")
+    else
+        card(
+            string.format(
+                "RATING • taste %.1f • service %.1f • price %.1f",
+                ratings.Taste, ratings.Service, ratings.Price
+            ),
+            string.format(
+                "%.1f ★ (%d reviews)",
+                (ratings.Taste + ratings.Service + ratings.Price) / 3,
+                ratings.ReviewCount
+            )
+        )
+    end
+
     card("TOTAL REVENUE", "฿" .. restaurant.TotalRevenue)
     card("TOTAL EXPENSES", "฿" .. restaurant.TotalExpenses)
     card("TOTAL ORDERS", restaurant.TotalOrders)
@@ -352,7 +350,7 @@ local function renderSettings()
         if success then
             refreshAndRender()
         else
-            warn("[Settings] Rename failed:", result)
+            showProblem("Could not rename: " .. tostring(result))
         end
     end)
 
@@ -370,7 +368,7 @@ local function renderSettings()
             if success then
                 refreshAndRender()
             else
-                warn("[Settings] Status update failed:", result)
+                showProblem(tostring(result))
             end
         end
     )
@@ -427,12 +425,12 @@ local function renderCollect()
             or amount == -math.huge
             or amount ~= math.floor(amount)
             or amount < 1 then
-            message("Enter a valid positive whole-number amount.")
+            showProblem("Enter a valid positive whole-number amount.")
             return
         end
 
         if amount > restaurant.Balance then
-            message("Not enough restaurant funds.")
+            showProblem("Not enough restaurant funds.")
             return
         end
 
@@ -447,7 +445,7 @@ local function renderCollect()
 
         if not success then
             warn("[Collect] Failed:", result)
-            message("Collection failed: " .. tostring(result))
+            showProblem("Collection failed: " .. tostring(result))
             return
         end
 
@@ -490,10 +488,18 @@ local function renderMenu()
     local ingredientInputs = {}
 
     sectionLabel("CREATE NEW DISH")
-    message("Choose ingredients from your current stock. Enter the amount used per serving. Empty fields are ignored.")
+    message("Choose ingredients from your current stock. Enter 1 to " .. GameConfig.MAX_PORTIONS .. " portions. Empty fields are ignored. Customers judge the combination, the cooking and the price.")
 
     local nameInput = textInput("", "Dish name")
     local priceInput = textInput("", "Selling price (฿)")
+
+    local methodIndex = 1
+    local methodButton
+
+    methodButton = actionButton("COOKING METHOD: Fresh (no heat)", COLORS.Accent, function()
+        methodIndex = methodIndex % #GameConfig.COOKING_METHODS + 1
+        methodButton.Text = "COOKING METHOD: " .. GameConfig.COOKING_METHODS[methodIndex]
+    end)
 
     sectionLabel("AVAILABLE INGREDIENTS")
 
@@ -523,7 +529,7 @@ local function renderMenu()
 
             local stockText = makeText(
                 row,
-                "Stock: " .. tostring(stock) .. " " .. ingredient.Unit,
+                "1 portion = " .. ingredient.PortionSize .. " " .. ingredient.Unit,
                 10,
                 COLORS.Muted
             )
@@ -535,7 +541,7 @@ local function renderMenu()
                 Size = UDim2.fromOffset(98, 34),
                 BackgroundColor3 = COLORS.Background,
                 Text = "",
-                PlaceholderText = "Amount",
+                PlaceholderText = "Portions",
                 TextColor3 = COLORS.Text,
                 PlaceholderColor3 = COLORS.Muted,
                 TextSize = 12,
@@ -560,12 +566,12 @@ local function renderMenu()
             local ingredients = {}
 
             for ingredientId, input in pairs(ingredientInputs) do
-                local raw = input.Text:gsub(",", ".")
+                local raw = input.Text
                 if raw ~= "" then
                     local quantity = tonumber(raw)
 
                     if not quantity or quantity <= 0 then
-                        message("Ingredient amounts must be positive numbers.")
+                        showProblem("Ingredient amounts must be positive numbers.")
                         return
                     end
 
@@ -577,12 +583,12 @@ local function renderMenu()
             end
 
             if #ingredients == 0 then
-                message("Choose at least one ingredient.")
+                showProblem("Choose at least one ingredient.")
                 return
             end
 
             if not price or price ~= math.floor(price) or price < 1 then
-                message("Enter a valid whole-number selling price.")
+                showProblem("Enter a valid whole-number selling price.")
                 return
             end
 
@@ -591,6 +597,7 @@ local function renderMenu()
             local success, result = invoke("CreateRecipe", {
                 RestaurantId = restaurant.RestaurantId,
                 Name = nameInput.Text,
+                Method = GameConfig.COOKING_METHODS[methodIndex],
                 Price = price,
                 Ingredients = ingredients,
             })
@@ -598,7 +605,7 @@ local function renderMenu()
             busy = false
 
             if not success then
-                message("Could not create recipe: " .. tostring(result))
+                showProblem("Could not create recipe: " .. tostring(result))
                 return
             end
 
@@ -632,11 +639,11 @@ local function renderMenu()
             recipeName.Position = UDim2.fromOffset(12, 8)
             recipeName.Size = UDim2.new(1, -115, 0, 24)
 
-            local details = {}
+            local details = { recipe.Method }
             for _, ingredient in ipairs(recipe.Ingredients or {}) do
                 table.insert(
                     details,
-                    ingredient.Name .. " " .. tostring(ingredient.Quantity) .. " " .. ingredient.Unit
+                    ingredient.Name .. " x" .. ingredient.Quantity
                 )
             end
 
@@ -650,16 +657,37 @@ local function renderMenu()
             detailText.Size = UDim2.new(1, -125, 0, 28)
             detailText.TextTruncate = Enum.TextTruncate.AtEnd
 
-            local priceText = makeText(
-                frame,
-                "฿" .. tostring(recipe.Price),
-                13,
-                COLORS.Accent,
-                Enum.Font.GothamBold
-            )
-            priceText.Position = UDim2.new(1, -105, 0, 8)
-            priceText.Size = UDim2.fromOffset(92, 22)
-            priceText.TextXAlignment = Enum.TextXAlignment.Right
+            local priceInput = create("TextBox", {
+                Position = UDim2.new(1, -82, 0, 8),
+                Size = UDim2.fromOffset(70, 26),
+                BackgroundColor3 = COLORS.Background,
+                Text = "฿" .. recipe.Price,
+                TextColor3 = COLORS.Accent,
+                TextSize = 13,
+                Font = Enum.Font.GothamBold,
+            }, frame)
+            corner(priceInput, 5)
+
+            priceInput.FocusLost:Connect(function()
+                local digits = priceInput.Text:gsub("[^%d%.]", "")
+                local price = tonumber(digits)
+
+                if price and price ~= recipe.Price then
+                    local success, result = invoke("SetRecipePrice", {
+                        RestaurantId = restaurant.RestaurantId,
+                        RecipeId = recipe.RecipeId,
+                        Price = price,
+                    })
+
+                    if success then
+                        recipe.Price = price
+                    else
+                        showProblem(tostring(result))
+                    end
+                end
+
+                priceInput.Text = "฿" .. recipe.Price
+            end)
 
             local deleteButton = create("TextButton", {
                 Position = UDim2.new(1, -82, 0, 39),
@@ -685,7 +713,7 @@ local function renderMenu()
                 busy = false
 
                 if not success then
-                    message("Could not delete recipe: " .. tostring(result))
+                    showProblem("Could not delete recipe: " .. tostring(result))
                     return
                 end
 
@@ -696,9 +724,20 @@ local function renderMenu()
     end
 end
 
-local function renderPlaceholder(tab)
-    if tab == "Sales" then
-        message("No transactions recorded yet. Sales history will appear when customers start ordering.")
+local function renderSales()
+    local sales = selectedRestaurant.SalesHistory
+
+    if #sales == 0 then
+        message("No sales yet. Open your restaurant and serve a customer.")
+    end
+
+    for index = #sales, 1, -1 do
+        local sale = sales[index]
+
+        card(
+            string.format("%s • %.1f ★ • %s", sale.Dish, sale.Stars, sale.Comment),
+            "฿" .. sale.Amount
+        )
     end
 end
 
@@ -724,7 +763,7 @@ render = function()
     elseif selectedTab == "Menu" then
         renderMenu()
     else
-        renderPlaceholder(selectedTab)
+        renderSales()
     end
 end
 
@@ -740,8 +779,8 @@ local tabs = {
 
 for index, tab in ipairs(tabs) do
     local button = create("TextButton", {
-        Position = UDim2.fromOffset(10, 82 + (index - 1) * 45),
-        Size = UDim2.new(1, -20, 0, 38),
+        Position = UDim2.fromOffset(10, 82 + (index - 1) * 36),
+        Size = UDim2.new(1, -20, 0, 32),
         BackgroundColor3 = COLORS.Sidebar,
         Text = tab,
         TextColor3 = COLORS.Text,

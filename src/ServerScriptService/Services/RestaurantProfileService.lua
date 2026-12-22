@@ -5,6 +5,8 @@ local RestaurantProfileTemplate = require(
     script.Parent:WaitForChild("RestaurantProfileTemplate")
 )
 
+local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
+
 local RestaurantProfileService = {}
 
 local ProfilesById = {}
@@ -24,15 +26,22 @@ local function deepCopy(original)
     return copy
 end
 
-function RestaurantProfileService:CreateRestaurant(player, plot)
-    local restaurantId = HttpService:GenerateGUID(false)
-    local profile = deepCopy(RestaurantProfileTemplate)
+-- Reopens the player's saved restaurant, or creates their first one.
+function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
+    local profile = playerProfile.Restaurants[1]
 
-    profile.Identity.RestaurantId = restaurantId
-    profile.Identity.Name = player.Name .. "'s Restaurant"
-    profile.Identity.OwnerUserId = player.UserId
+    if not profile then
+        profile = deepCopy(RestaurantProfileTemplate)
+        profile.Identity.RestaurantId = HttpService:GenerateGUID(false)
+        profile.Identity.Name = player.Name .. "'s Restaurant"
+        profile.Identity.OwnerUserId = player.UserId
+        profile.Identity.CreatedAt = os.time()
+        playerProfile.Restaurants[1] = profile
+    end
+
+    local restaurantId = profile.Identity.RestaurantId
     profile.Identity.PlotId = plot:GetAttribute("PlotId") or 0
-    profile.Identity.CreatedAt = os.time()
+    profile.Business.IsOpen = false
 
     ProfilesById[restaurantId] = profile
 
@@ -69,19 +78,15 @@ function RestaurantProfileService:UpdateRestaurantName(
         return false, "You do not own this restaurant"
     end
 
-    if type(newName) ~= "string" then
-        return false, "Invalid restaurant name"
+    local name, problem = NameFilter(player, newName, 3, 40)
+
+    if not name then
+        return false, problem
     end
 
-    newName = newName:match("^%s*(.-)%s*$")
+    profile.Identity.Name = name
 
-    if #newName < 3 or #newName > 30 then
-        return false, "Name must be 3–30 characters"
-    end
-
-    profile.Identity.Name = newName
-
-    print("[RestaurantProfile] Renamed:", newName)
+    print("[RestaurantProfile] Renamed:", name)
 
     return true, profile
 end

@@ -20,10 +20,20 @@ local PlotService = require(
     Services:WaitForChild("PlotService")
 )
 
+local CustomerService = require(
+    Services:WaitForChild("CustomerService")
+)
+
+local KitchenService = require(
+    Services:WaitForChild("KitchenService")
+)
+
 -- Initialize services
 PlayerProfileService:Init()
 RestaurantService:Init()
 PlotService:Init()
+CustomerService:Init()
+KitchenService:Init()
 RestaurantManagementService:Init()
 
 -- Server startup message

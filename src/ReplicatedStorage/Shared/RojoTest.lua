@@ -1,1 +1,0 @@
-return "Rojo connection works!"

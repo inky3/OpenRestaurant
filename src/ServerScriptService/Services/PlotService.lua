@@ -1,6 +1,9 @@
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 
 local PlotService = {}
 
@@ -8,7 +11,7 @@ local RestaurantService = require(
     script.Parent:WaitForChild("RestaurantService")
 )
 
-local PLOT_COUNT = 10
+local PLOT_COUNT = GameConfig.MAX_PLAYERS
 local PLOT_SIZE = 64
 local PLOT_SPACING = 90
 local COLUMNS = 5
@@ -22,7 +25,8 @@ local function createPlot(plotId)
     local column = (plotId - 1) % COLUMNS
 
     local x = (column - 2) * PLOT_SPACING
-    local z = row * PLOT_SPACING
+    -- Centered on the origin, so the default spawn is in the street between rows.
+    local z = (row - (PLOT_COUNT / COLUMNS - 1) / 2) * PLOT_SPACING
 
     local plot = Instance.new("Part")
     plot.Name = "Plot_" .. plotId
@@ -94,7 +98,13 @@ local function createPlot(plotId)
         -- Hide the plot locator completely after a successful claim.
         sign.Enabled = false
         prompt.Enabled = false
-        RestaurantService:CreateRestaurant(player, plot)
+        RestaurantService:CreateRestaurant(player, plot, profile)
+
+        -- The building appears around the player, so move them to the entrance.
+        if player.Character then
+            local door = plot.Position + Vector3.new(0, 4, -26)
+            player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
+        end
 
         print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
         print("Remaining deeds:", profile.Land.Deeds)
@@ -119,6 +129,8 @@ function PlotService:Init()
     end
 
     Players.PlayerRemoving:Connect(function(player)
+        RestaurantService:RemoveRestaurant(player)
+
         for plotId, ownerUserId in pairs(claimedPlots) do
             if ownerUserId == player.UserId then
                 claimedPlots[plotId] = nil
@@ -127,6 +139,8 @@ function PlotService:Init()
 
                 if plot then
                     plot:SetAttribute("OwnerUserId", 0)
+                    plot:SetAttribute("RestaurantName", nil)
+                    plot:SetAttribute("RestaurantId", nil)
                     plot.PlotSign.TextLabel.Text = "Plot " .. plotId
                     plot.PlotSign.Enabled = true
 

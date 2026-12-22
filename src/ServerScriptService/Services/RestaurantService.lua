@@ -22,34 +22,7 @@ local function createPart(model, name, size, position, color, material)
     return part
 end
 
-local function createCylinder(model, name, size, position, color, material)
-    -- Public size is (diameter, height, diameter); Roblox cylinders use X as their axis.
-    local part = Instance.new("Part")
-    part.Name = name
-    part.Shape = Enum.PartType.Cylinder
-    part.Size = Vector3.new(size.Y, size.X, size.Z)
-    part.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-    part.Anchored = true
-    part.Color = color
-    part.Material = material or Enum.Material.Wood
-    part.Parent = model
-    return part
-end
-
-local function createSphere(model, name, size, position, color, material)
-    local part = Instance.new("Part")
-    part.Name = name
-    part.Shape = Enum.PartType.Ball
-    part.Size = size
-    part.Position = position
-    part.Anchored = true
-    part.Color = color
-    part.Material = material or Enum.Material.SmoothPlastic
-    part.Parent = model
-    return part
-end
-
-function RestaurantService:CreateRestaurant(player, plot)
+function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     if not plot or plot:GetAttribute("OwnerUserId") ~= player.UserId then
         return
     end
@@ -64,7 +37,7 @@ function RestaurantService:CreateRestaurant(player, plot)
 
     -- Create the restaurant's data profile
     local restaurantProfile =
-        RestaurantProfileService:CreateRestaurant(player, plot)
+        RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
 
     local restaurantId = restaurantProfile.Identity.RestaurantId
     local restaurantName = restaurantProfile.Identity.Name
@@ -74,6 +47,8 @@ function RestaurantService:CreateRestaurant(player, plot)
     model:SetAttribute("OwnerUserId", player.UserId)
     model:SetAttribute("RestaurantId", restaurantId)
     model:SetAttribute("RestaurantName", restaurantName)
+    model:SetAttribute("Center", plot.Position)
+    model:SetAttribute("IsOpen", false)
 
     local center = plot.Position
 
@@ -128,11 +103,17 @@ function RestaurantService:CreateRestaurant(player, plot)
     part("RightWall", Vector3.new(wallThickness, wallHeight, depth),
         Vector3.new(width / 2, wallHeight / 2 + 1.5, 0), wallColor)
 
-    -- Front facade: broad entrance with two window bays.
-    part("FrontLeftWall", Vector3.new(11, wallHeight, wallThickness),
-        Vector3.new(-15.5, wallHeight / 2 + 1.5, -depth / 2), wallColor)
-    part("FrontRightWall", Vector3.new(11, wallHeight, wallThickness),
-        Vector3.new(15.5, wallHeight / 2 + 1.5, -depth / 2), wallColor)
+    -- Front facade: broad entrance with two window bays cut into the wall.
+    for _, x in ipairs({-15.5, 15.5}) do
+        part("FrontWallSill", Vector3.new(11, 1.4, wallThickness),
+            Vector3.new(x, 2.2, -depth / 2), wallColor)
+        part("FrontWallTop", Vector3.new(11, 4.4, wallThickness),
+            Vector3.new(x, 10.3, -depth / 2), wallColor)
+        for _, side in ipairs({-1, 1}) do
+            part("FrontWallPier", Vector3.new(1.25, 5.2, wallThickness),
+                Vector3.new(x + side * 4.875, 5.5, -depth / 2), wallColor)
+        end
+    end
     part("EntranceHeader", Vector3.new(20, 2, wallThickness),
         Vector3.new(0, 10.5, -depth / 2), darkWood, Enum.Material.Wood)
 
@@ -163,23 +144,24 @@ function RestaurantService:CreateRestaurant(player, plot)
 
     -- Front glazing and timber mullions create a storefront rather than blank wall slabs.
     for sideIndex, x in ipairs({-15.5, 15.5}) do
-        part("StorefrontGlass_" .. sideIndex, Vector3.new(8.5, 5.2, 0.18),
-            Vector3.new(x, 5.5, -depth / 2 - 0.12), glass, Enum.Material.Glass)
+        local pane = part("StorefrontGlass_" .. sideIndex, Vector3.new(8.5, 5.2, 0.18),
+            Vector3.new(x, 5.5, -depth / 2), glass, Enum.Material.Glass)
+        pane.Transparency = 0.6
         for _, frameX in ipairs({x - 4.4, x, x + 4.4}) do
             part("WindowFrameVertical", Vector3.new(0.22, 5.6, 0.3),
-                Vector3.new(frameX, 5.5, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+                Vector3.new(frameX, 5.5, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
         end
         part("WindowFrameTop", Vector3.new(8.9, 0.25, 0.3),
-            Vector3.new(x, 8.3, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+            Vector3.new(x, 8.3, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
         part("WindowFrameBottom", Vector3.new(8.9, 0.25, 0.3),
-            Vector3.new(x, 2.7, -depth / 2 - 0.25), darkWood, Enum.Material.Wood)
+            Vector3.new(x, 2.7, -depth / 2 - 0.45), darkWood, Enum.Material.Wood)
     end
 
     -- Interior partition with a wide service opening between kitchen and dining.
-    part("KitchenPartitionLeft", Vector3.new(1, 8, 9),
-        Vector3.new(-2, 5.5, 7), wallColor)
-    part("KitchenPartitionRight", Vector3.new(1, 8, 9),
-        Vector3.new(-2, 5.5, 16), wallColor)
+    part("KitchenPartitionLeft", Vector3.new(1, 8, 5.5),
+        Vector3.new(-2, 5.5, 5.25), wallColor)
+    part("KitchenPartitionRight", Vector3.new(1, 8, 1.5),
+        Vector3.new(-2, 5.5, 15.75), wallColor)
     part("KitchenPassHeader", Vector3.new(1, 2, 7),
         Vector3.new(-2, 10.5, 11.5), darkWood, Enum.Material.Wood)
 
@@ -204,6 +186,9 @@ function RestaurantService:CreateRestaurant(player, plot)
         Vector3.new(-12, 3.95, 6), Color3.fromRGB(205, 177, 130), Enum.Material.Wood)
     part("KitchenSink", Vector3.new(2.5, 0.35, 2),
         Vector3.new(-5, 3.95, 14), metal, Enum.Material.Metal)
+
+    part("PlateStack", Vector3.new(1.6, 0.6, 1.6),
+        Vector3.new(-9, 4.1, 14), Color3.fromRGB(245, 245, 240))
 
     -- Storage and dishwashing stations at the rear-left.
     part("StorageShelving", Vector3.new(1, 7, 8),
@@ -298,6 +283,7 @@ function RestaurantService:CreateRestaurant(player, plot)
         seat.Anchored = true
         seat.CanCollide = false
         seat.CanTouch = true
+        seat:SetAttribute("CustomerSeat", true)
         seat.Parent = chairModel
     end
 
@@ -309,9 +295,12 @@ function RestaurantService:CreateRestaurant(player, plot)
     local boothGreen = Color3.fromRGB(40, 83, 66)
     local metalColor = Color3.fromRGB(37, 40, 43)
 
+    -- One table with its chairs is 11 studs wide. Customers walk along x = 3 and z = -3
+    -- (see CustomerService), so keep those two lanes clear.
     local diningTablePositions = {
-        center + Vector3.new(7, floorY - center.Y, 2),
-        center + Vector3.new(16, floorY - center.Y, 2),
+        center + Vector3.new(12, floorY - center.Y, 2),
+        center + Vector3.new(12, floorY - center.Y, -8),
+        center + Vector3.new(-11, floorY - center.Y, -8),
     }
 
     for index, position in ipairs(diningTablePositions) do
@@ -472,18 +461,12 @@ function RestaurantService:RenameRestaurant(player, restaurantId, newName)
         label.Text = result.Identity.Name
     end
 
-    -- Update the plot information
-    local plotId = result.Identity.PlotId
+    local plot = Workspace.RestaurantPlots:FindFirstChild(
+        "Plot_" .. result.Identity.PlotId
+    )
 
-    -- Find the player's plot without assuming a folder name
-    for _, instance in ipairs(workspace:GetDescendants()) do
-        if instance:IsA("BasePart")
-            and instance:GetAttribute("OwnerUserId") == player.UserId then
-
-            instance:SetAttribute("RestaurantName", result.Identity.Name)
-            instance:SetAttribute("RestaurantId", restaurantId)
-            break
-        end
+    if plot then
+        plot:SetAttribute("RestaurantName", result.Identity.Name)
     end
 
     print("[RestaurantService] Renamed:", result.Identity.Name)
@@ -491,6 +474,14 @@ function RestaurantService:RenameRestaurant(player, restaurantId, newName)
     return true, result
 end
 
+function RestaurantService:RemoveRestaurant(player)
+    local model = restaurantsFolder:FindFirstChild("Restaurant_" .. player.UserId)
+
+    if model then
+        RestaurantProfileService:RemoveRestaurant(model:GetAttribute("RestaurantId"))
+        model:Destroy()
+    end
+end
 
 function RestaurantService:Init()
     restaurantsFolder = Workspace:FindFirstChild("Restaurants")
