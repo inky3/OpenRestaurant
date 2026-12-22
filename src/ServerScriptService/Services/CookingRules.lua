@@ -10,6 +10,7 @@ local BASE_TASTE = 2.5
 local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
 local MAX_FAIR_PRICE = 400
+local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
 
 local WEIGHTS = { Taste = 2, Service = 2, Price = 2, Decoration = 1, Variety = 1, Creativity = 1 }
 
@@ -125,13 +126,13 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
     review.Creativity = math.min(1 + #recipe.Ingredients * 0.8, 5)
 
     review.Overall = CookingRules.GetStars(review)
-    review.Tip = review.Overall >= 4 and math.floor(price * 0.15) or 0
+    review.Tip = review.Overall >= HAPPY_STARS and math.floor(price * 0.15) or 0
 
     if quality < 0.4 then
         review.Comment = "Who cooked this?!"
     elseif review.Taste < 2 then
         review.Comment = "That combination is awful..."
-    elseif review.Overall >= 4 then
+    elseif review.Overall >= HAPPY_STARS then
         review.Comment = "Delicious!"
     elseif review.Price <= math.min(review.Taste, review.Service) then
         review.Comment = "A bit pricey."
