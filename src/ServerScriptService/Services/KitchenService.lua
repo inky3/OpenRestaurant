@@ -13,9 +13,9 @@ local MAX_STATION_DISTANCE = 16
 
 -- Part: a part name in the building that RestaurantService creates.
 local STATIONS = {
-    Storage = { Part = "StorageShelving", Action = "Take order & ingredients" },
+    Storage = { Part = "FridgeStation", Action = "Take order & ingredients" },
     Prep = { Part = "PrepBoard", Action = "Chop", Hint = "Chop at the prep board" },
-    Stove = { Part = "RangeTop", Action = "Cook", Hint = "Cook at the stove" },
+    Stove = { Part = "StoveStation", Action = "Cook", Hint = "Cook at the stove" },
     Plate = { Part = "PlateStack", Action = "Plate up", Hint = "Plate up at the plate stack" },
 }
 
@@ -30,6 +30,10 @@ local event
 
 -- [player] = { Order, Model, Steps, Index, Scores, Token, Minigame, Plate }
 local jobs = {}
+
+local function getStation(model, step)
+    return model:FindFirstChild(STATIONS[step].Part, true)
+end
 
 local function toast(player, text)
     event:FireClient(player, "Toast", text)
@@ -50,12 +54,21 @@ local function sendStatus(player)
     end
 
     local step = job.Steps[job.Index]
+    local target = job.Order.Customer
+
+    if step ~= "Serve" then
+        target = getStation(job.Model, step)
+
+        -- Appliances: highlight the model, not the invisible part inside it.
+        if target.Parent ~= job.Model then
+            target = target.Parent
+        end
+    end
 
     event:FireClient(player, "Status", {
         Dish = job.Order.Recipe.Name,
         Text = getHint(job),
-        Target = step == "Serve" and job.Order.Customer
-            or job.Model:FindFirstChild(STATIONS[step].Part),
+        Target = target,
     })
 end
 
@@ -210,7 +223,7 @@ local function onStation(player, model, step)
 
     if not job then
         if step ~= "Storage" then
-            toast(player, "Take an order at the storage shelf first")
+            toast(player, "Take an order at the fridge first")
             return
         end
 
@@ -256,7 +269,7 @@ local function onMinigameResult(player, token, score)
         return
     end
 
-    local station = job.Model:FindFirstChild(STATIONS[minigame.Step].Part)
+    local station = getStation(job.Model, minigame.Step)
     local character = player.Character
 
     if not station or not character
@@ -316,7 +329,7 @@ local function setUpKitchen(model)
         prompt.KeyboardKeyCode = Enum.KeyCode.E
         prompt.RequiresLineOfSight = false
         prompt.MaxActivationDistance = 8
-        prompt.Parent = model:FindFirstChild(station.Part)
+        prompt.Parent = getStation(model, step)
 
         prompt.Triggered:Connect(function(player)
             onStation(player, model, step)

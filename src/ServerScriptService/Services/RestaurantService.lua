@@ -165,22 +165,13 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     part("KitchenPassHeader", Vector3.new(1, 2, 7),
         Vector3.new(-2, 10.5, 11.5), darkWood, Enum.Material.Wood)
 
-    -- Kitchen: work counters, stove, prep surface and sink.
-    part("KitchenBackCounter", Vector3.new(17, 2, 3),
-        Vector3.new(-10.5, 2.8, 14), darkWood, Enum.Material.Wood)
+    -- Kitchen: work counters on both sides of the stove, prep surface and sink.
+    part("KitchenBackCounter", Vector3.new(11.3, 2, 3),
+        Vector3.new(-7.65, 2.8, 14), darkWood, Enum.Material.Wood)
+    part("KitchenCornerCounter", Vector3.new(3.8, 2, 3),
+        Vector3.new(-18.6, 2.8, 14), darkWood, Enum.Material.Wood)
     part("PrepCounter", Vector3.new(9, 2, 3),
         Vector3.new(-12, 2.8, 6), wood, Enum.Material.Wood)
-    part("CookingRange", Vector3.new(6, 1, 3),
-        Vector3.new(-15, 4.3, 14), metal, Enum.Material.Metal)
-    part("RangeTop", Vector3.new(6, 0.2, 3),
-        Vector3.new(-15, 4.9, 14), Color3.fromRGB(45, 45, 45), Enum.Material.Metal)
-
-    for x = -17, -13, 4 do
-        for z = 13, 15, 2 do
-            part("StoveBurner", Vector3.new(1.2, 0.18, 1.2),
-                Vector3.new(x, 5.08, z), Color3.fromRGB(25, 25, 25), Enum.Material.Metal)
-        end
-    end
 
     part("PrepBoard", Vector3.new(4, 0.25, 2),
         Vector3.new(-12, 3.95, 6), Color3.fromRGB(205, 177, 130), Enum.Material.Wood)
@@ -191,8 +182,8 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
         Vector3.new(-9, 4.1, 14), Color3.fromRGB(245, 245, 240))
 
     -- Storage and dishwashing stations at the rear-left.
-    part("StorageShelving", Vector3.new(1, 7, 8),
-        Vector3.new(-19, 5.5, 7), darkWood, Enum.Material.Wood)
+    part("StorageShelving", Vector3.new(1, 7, 4.5),
+        Vector3.new(-19.9, 5.5, 5.25), darkWood, Enum.Material.Wood)
     part("DishwashingCounter", Vector3.new(5, 2, 2.5),
         Vector3.new(-5, 2.8, 1), metal, Enum.Material.Metal)
     part("Dishwasher", Vector3.new(3, 3, 2.5),
@@ -211,13 +202,21 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
         tint,
         material
     )
-        local template = templates:FindFirstChild(templateName)
+        local template = templates:FindFirstChild(templateName, true)
         if not template then
             warn("[RestaurantService] Missing furniture template:", templateName)
             return nil
         end
 
         local clone = template:Clone()
+
+        -- Free models can bring scripts along. Only their looks are wanted.
+        for _, descendant in ipairs(clone:GetDescendants()) do
+            if descendant:IsA("LuaSourceContainer") then
+                descendant:Destroy()
+            end
+        end
+
         clone.Name = instanceName
         clone.Parent = model
 
@@ -288,6 +287,32 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     end
 
     local floorY = center.Y + 1.5
+
+    -- Kitchen appliances from KitchenModels.rbxm.
+    local fridge = placeTemplate(
+        "Fridge", "Fridge", center + Vector3.new(-19.05, 1.5, 9.8), 0
+    )
+    local stove = placeTemplate(
+        "stove", "Stove", center + Vector3.new(-15, 1.5, 14.6), 0, 0.8
+    )
+    placeTemplate(
+        "Frying Pan", "FryingPan", center + Vector3.new(-15.7, 4.5, 13.9), 0, 0.45
+    )
+    placeTemplate(
+        "ZOFLR Rice Cooker XL", "RiceCooker", center + Vector3.new(-11.8, 3.8, 14.2), 180, 0.8
+    )
+
+    -- KitchenService puts its prompts on these. They sit inside the appliance, so
+    -- the client can highlight the whole model.
+    local function addStation(appliance, name, offset)
+        local station = part(name, Vector3.new(1, 1, 1), offset, wood)
+        station.Transparency = 1
+        station.CanCollide = false
+        station.Parent = appliance or model
+    end
+
+    addStation(fridge, "FridgeStation", Vector3.new(-18, 5, 9.8))
+    addStation(stove, "StoveStation", Vector3.new(-15, 4.5, 14))
 
     -- Imported furniture, scaled to Roblox avatar proportions and grounded on the floor.
     local walnut = Color3.fromRGB(104, 67, 47)

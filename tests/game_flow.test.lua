@@ -100,7 +100,9 @@ instanceMeta.__newindex = function(o, k, v)
         o._p[k] = v
     end
 end
-function methods:FindFirstChild(name) for _, c in ipairs(self._c) do if c.Name == name then return c end end end
+function methods:FindFirstChild(name, recursive)
+    for _, c in ipairs(recursive and self:GetDescendants() or self._c) do if c.Name == name then return c end end
+end
 methods.WaitForChild = methods.FindFirstChild
 function methods:FindFirstChildOfClass(class) for _, c in ipairs(self._c) do if c.ClassName == class then return c end end end
 function methods:GetChildren() return { table.unpack(self._c) } end
@@ -216,7 +218,7 @@ for _, name in ipairs({ "CookingRules", "CustomerService", "IngredientCatalog", 
 end
 local templates = new("Folder", "Templates")
 templates.Parent = game:GetService("ServerStorage")
-for _, name in ipairs({ "DiningTable", "DiningChair", "BootBench" }) do new("Model", name).Parent = templates end
+for _, name in ipairs({ "DiningTable", "DiningChair", "BootBench", "Fridge", "stove", "Frying Pan", "ZOFLR Rice Cooker XL" }) do new("Model", name).Parent = templates end
 game.ServerScriptService = nil
 
 local realPrint = print
@@ -247,8 +249,9 @@ end
 local function data(p) local _, d = call(p, "GetData") return d[1] end
 local function model(p) return workspace.Restaurants["Restaurant_" .. p.UserId] end
 local function use(p, part)
-    p.Character:PivotTo(CFrame.new(model(p)[part].Position))
-    model(p)[part].StationPrompt.Triggered:Fire(p)
+    local station = model(p):FindFirstChild(part, true)
+    p.Character:PivotTo(CFrame.new(station.Position))
+    station.StationPrompt.Triggered:Fire(p)
 end
 local function finish(p, score) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, lastMinigame[p].Token, score) end
 local function waitingCustomer(p)
@@ -293,10 +296,10 @@ assert(data(ink).Menu[1].Price == 80)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 run(30, function() return waitingCustomer(ink) end)
 local customer = assert(waitingCustomer(ink), "a customer orders")
-use(ink, "RangeTop")
-assert(lastToast[ink]:find("storage"), "must take the order first")
-use(ink, "StorageShelving")
-use(ink, "RangeTop")
+use(ink, "StoveStation")
+assert(lastToast[ink]:find("fridge"), "must take the order first")
+use(ink, "FridgeStation")
+use(ink, "StoveStation")
 assert(lastToast[ink]:find("Chop"), "steps go in order")
 use(ink, "PrepBoard")
 assert(#lastMinigame[ink].Items == 6, "chicken, basil and chili, two cuts each")
@@ -306,14 +309,14 @@ run(2)
 finish(ink, 0 / 0)
 assert(lastStatus[ink].Text:find("Chop"), "NaN is ignored")
 finish(ink, 1)
-use(ink, "RangeTop")
+use(ink, "StoveStation")
 run(7)
 finish(ink, 999)
 use(ink, "PlateStack")
 assert(ink.Character:FindFirstChild("ข้าวผัดกะเพราไก่"), "the player holds the plate")
 
 local stranger = join("Stranger", 2)
-model(ink).StorageShelving.StationPrompt.Triggered:Fire(stranger)
+model(ink).Fridge.FridgeStation.StationPrompt.Triggered:Fire(stranger)
 assert(lastToast[stranger]:find("not your kitchen"))
 assert(not call(stranger, "Collect", { RestaurantId = id, Amount = 1 }), "only the owner collects")
 
