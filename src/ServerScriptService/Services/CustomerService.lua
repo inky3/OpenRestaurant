@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local CookingRules = require(script.Parent.CookingRules)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
@@ -25,6 +26,8 @@ local MAX_SALES_HISTORY = 50
 local DRINK_CHANCE = 0.45 -- to go with the food
 local SECOND_DISH_CHANCE = 0.3
 local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
+local RARE_LESSON_CHANCE = 0.35 -- the same for a dish that is not popular here
+local POPULAR_CHANCE = 0.85 -- how often a customer picks what the restaurant is known for
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
 local SIT_ANIMATION = "rbxassetid://2506281703"
@@ -68,28 +71,41 @@ local function getState(model)
     return state
 end
 
--- Removes and returns a random dish, if possible one that nobody is waiting for.
-local function takeDish(dishes, isOrdered)
-    local notOrdered = {}
+-- Removes and returns a random dish: mostly a popular one, and if possible one that
+-- nobody is waiting for.
+local function takeDish(dishes, isOrdered, popular)
+    local wanted, notOrdered = {}, {}
+    local wantsPopular = math.random() < POPULAR_CHANCE
 
     for _, recipe in ipairs(dishes) do
+        if CookingRules.IsPopular(recipe, popular) == wantsPopular then
+            table.insert(wanted, recipe)
+        end
+    end
+
+    if #wanted == 0 then
+        wanted = dishes
+    end
+
+    for _, recipe in ipairs(wanted) do
         if not isOrdered[recipe] then
             table.insert(notOrdered, recipe)
         end
     end
 
-    local recipe = pick(#notOrdered > 0 and notOrdered or dishes)
+    local recipe = pick(#notOrdered > 0 and notOrdered or wanted)
     table.remove(dishes, table.find(dishes, recipe))
 
     return recipe
 end
 
--- What one customer orders: food, and later in the game also a drink, which comes
--- first, or more food. wantedDish is on it for sure. Returns an empty list if everything is too expensive.
+-- What one customer orders: food (or just a drink where those are popular), and later in
+-- the game also a drink, which comes first, or more food. wantedDish is on it for sure. Returns an empty list if everything is too expensive.
 local function chooseDishes(profile, orders, wantedDish)
     local food, drinks = {}, {}
     local isOrdered = {}
     local lesson
+    local popular = RestaurantKinds.Get(profile.Kind).Popular
 
     for _, order in ipairs(orders) do
         for _, recipe in ipairs(order.Recipes) do
@@ -104,7 +120,7 @@ local function chooseDishes(profile, orders, wantedDish)
             table.insert(CookingRules.IsDrink(recipe) and drinks or food, recipe)
 
             if StandardMenu.IsLesson(profile, recipe) and not isOrdered[recipe]
-                and math.random() < LESSON_CHANCE then
+                and math.random() < (CookingRules.IsPopular(recipe, popular) and LESSON_CHANCE or RARE_LESSON_CHANCE) then
                 lesson = recipe
             end
         end
@@ -122,18 +138,19 @@ local function chooseDishes(profile, orders, wantedDish)
         table.insert(chosen, first)
     end
 
-    local hasFood = first ~= nil and not CookingRules.IsDrink(first)
+    local isEnough = first ~= nil and not CookingRules.IsDrink(first)
+        or popular.Drinks and #drinks > 0 and math.random() < 0.5 -- only a drink
 
-    if #food > 0 and not hasFood and #chosen < maximum then
-        table.insert(chosen, takeDish(food, isOrdered))
+    if #food > 0 and not isEnough and #chosen < maximum then
+        table.insert(chosen, takeDish(food, isOrdered, popular))
     end
 
     if #drinks > 0 and (#chosen == 0 or #chosen < maximum and math.random() < DRINK_CHANCE) then
-        table.insert(chosen, 1, takeDish(drinks, isOrdered))
+        table.insert(chosen, 1, takeDish(drinks, isOrdered, popular))
     end
 
     if #food > 0 and #chosen < maximum and math.random() < SECOND_DISH_CHANCE then
-        table.insert(chosen, takeDish(food, isOrdered))
+        table.insert(chosen, takeDish(food, isOrdered, popular))
     end
 
     return chosen

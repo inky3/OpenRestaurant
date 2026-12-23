@@ -77,6 +77,21 @@ function CookingRules.IsDrink(recipe)
     return true
 end
 
+-- Is this what guests of such a restaurant come for? popular is from RestaurantKinds.
+function CookingRules.IsPopular(recipe, popular)
+    if popular.Drinks and CookingRules.IsDrink(recipe) then
+        return true
+    end
+
+    for _, item in ipairs(recipe.Ingredients) do
+        if table.find(popular.Ingredients, item.IngredientId) then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- What a chef does for one dish.
 function CookingRules.GetSteps(recipe)
     local steps = { "Bills", "Storage" }

@@ -127,6 +127,7 @@ local function getRestaurantData(player)
         table.insert(result, {
             RestaurantId = profile.Identity.RestaurantId,
             Name = profile.Identity.Name,
+            Kind = profile.Kind,
 
             Balance = profile.Business.Balance,
             TotalRevenue = profile.Business.TotalRevenue,

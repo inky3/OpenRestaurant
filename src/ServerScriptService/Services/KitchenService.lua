@@ -1,5 +1,6 @@
 
 local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -26,12 +27,13 @@ local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_COOLDOWN = 0.12
 local MAX_PAPERS = 3
 local MAX_LAG_SECONDS = 1
+local DRAWER_SECONDS = 1.5
 local CUT_ANIMATION = "rbxassetid://522635514"
 
 local BOARD_OFFSET = CFrame.new(-0.5 * SCALE, 0.16 * SCALE, 0)
 
 local ACTIONS = {
-    Cashier = "Print bills",
+    Cashier = "Open the cashier",
     Bills = "Take a bill",
     Storage = "Open the fridge",
     Prep = "Chop",
@@ -802,6 +804,15 @@ local function putOnPlate(player, station)
     updateHands(player)
 end
 
+-- What the owner can take out at this station, or nil for anyone else and anywhere else
+local function getTill(player, station)
+    local model = getModel(station)
+
+    if station:GetAttribute("Step") == "Cashier" and model and model:GetAttribute("OwnerUserId") == player.UserId then
+        return getProfile(model).Business.Balance
+    end
+end
+
 -- pressedAt is only for the stove, see tryCheck.
 local function onStation(player, station, pressedAt)
     local model = getModel(station)
@@ -818,6 +829,7 @@ local function onStation(player, station, pressedAt)
     if step == "Cashier" and not station:GetAttribute("HasBills") then
         local count = CustomerService:PrintBills(model)
         toast(player, count > 0 and count .. " printed in the kitchen" or "No new orders")
+        event:FireClient(player, "OpenBills", { Till = getTill(player, station), Bills = {} })
     elseif station:GetAttribute("HasBills") then
         local bills = {}
 
@@ -850,14 +862,14 @@ local function onStation(player, station, pressedAt)
             end
         end
 
-        if #bills == 0 then
+        if #bills == 0 and step == "Bills" then
             toast(player, model:GetAttribute("WaitingOrders") > 0
                 and "Print the new orders at the cashier first" or "No bills yet")
         else
             table.sort(bills, function(a, b)
                 return a.SecondsLeft < b.SecondsLeft
             end)
-            event:FireClient(player, "OpenBills", bills)
+            event:FireClient(player, "OpenBills", { Till = getTill(player, station), Bills = bills })
         end
     elseif step == "Storage" and station:GetAttribute("Special") then
         takeAll(player)
@@ -949,7 +961,7 @@ end
 
 ---------------------------------------------------------------- set-up
 
-local function addPrompt(station, name, action, key, offset)
+local function addPrompt(station, name, action, key)
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = name
     prompt.ActionText = action
@@ -957,31 +969,44 @@ local function addPrompt(station, name, action, key, offset)
     prompt.KeyboardKeyCode = key
     prompt.RequiresLineOfSight = false
     prompt.MaxActivationDistance = 10
-    prompt.UIOffset = offset
     prompt.Parent = station
 
     return prompt
 end
 
+-- The drawer of the till slides out for a moment.
+local function showDrawer(station)
+    local function addPart(size, x, y, z, color, material)
+        local part = Instance.new("Part")
+        part.Size = size * SCALE
+        part.CFrame = station.CFrame * CFrame.new(x * SCALE, y * SCALE, z * SCALE)
+        part.Color = color
+        part.Material = material
+        part.Anchored = true
+        part.CanCollide = false
+        part.Parent = station
+        Debris:AddItem(part, DRAWER_SECONDS)
+    end
+
+    addPart(Vector3.new(1.2, 0.2, 0.9), 1, 0.14, 1.2, Color3.fromRGB(40, 38, 44), Enum.Material.SmoothPlastic)
+
+    for index = -1, 1 do
+        addPart(Vector3.new(0.32, 0.1, 0.6), 1 + index * 0.36, 0.26, 1.2, Color3.fromRGB(110, 200, 120), Enum.Material.SmoothPlastic)
+    end
+end
+
 -- Everything in the till goes to the owner's wallet.
-local function openTill(player, station)
-    local model = getModel(station)
+local function collectTill(player)
+    local station = getCook(player).Station
+    local amount = station and isNear(player, station) and getTill(player, station)
     local playerProfile = PlayerProfileService:GetProfile(player)
 
-    if not model or model:GetAttribute("OwnerUserId") ~= player.UserId then
-        toast(player, "Only the owner opens the till")
+    if not amount or amount < 1 or not playerProfile then
         return
     end
 
-    local profile = getProfile(model)
-    local amount = profile.Business.Balance
-
-    if amount < 1 or not playerProfile then
-        toast(player, "The till is empty")
-        return
-    end
-
-    RestaurantProfileService:Collect(profile, playerProfile, amount)
+    RestaurantProfileService:Collect(getProfile(getModel(station)), playerProfile, amount)
+    showDrawer(station)
     Sounds.Play(station, "Pay")
     toast(player, "+฿" .. amount .. " in your wallet")
 end
@@ -990,17 +1015,10 @@ local function setUpStation(station)
     local step = station:GetAttribute("Step")
 
     addPrompt(station, "StationPrompt", SPECIAL_ACTIONS[station:GetAttribute("Special") or ""]
-        or ACTIONS[station:GetAttribute("HasBills") and "Bills" or step], Enum.KeyCode.E, Vector2.new(0, 0))
+        or ACTIONS[step], Enum.KeyCode.E)
         .Triggered:Connect(function(player)
             onStation(player, station)
         end)
-
-    if step == "Cashier" then
-        addPrompt(station, "TillPrompt", "Open the till", Enum.KeyCode.F, Vector2.new(0, 80))
-            .Triggered:Connect(function(player)
-                openTill(player, station)
-            end)
-    end
 
     if step == "Stove" then
         local sign = Instance.new("BillboardGui")
@@ -1112,6 +1130,8 @@ function KitchenService:Init()
             takeIngredient(player, value)
         elseif action == "TakeAll" then
             takeAll(player)
+        elseif action == "CollectTill" then
+            collectTill(player)
         elseif action == "Use" then
             -- Pressing in the close-up view. value is when, for the skill check.
             local station = getCook(player).Station

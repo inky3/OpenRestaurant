@@ -238,7 +238,15 @@ local takeAllButton = makeButton("TAKE ALL ON THE BILL", UDim2.fromOffset(190, 3
 end)
 takeAllButton.Position = UDim2.new(1, -244, 0, 8)
 
-local openWindow -- "Fridge" or "Bills"
+-- Only for the owner, at the cashier
+local tillButton = makeButton("", UDim2.fromOffset(190, 36), GREEN, window, function()
+    event:FireServer("CollectTill")
+    closeWindow()
+end)
+tillButton.Name = "CollectTill"
+tillButton.Position = UDim2.new(1, -244, 0, 8)
+
+local openWindow -- "Fridge", "Bills" or "Cashier"
 
 local function clearGrid(title, cellSize)
     for _, child in ipairs(grid:GetChildren()) do
@@ -269,6 +277,7 @@ local function showFridge()
     end
 
     openWindow = "Fridge"
+    tillButton.Visible = false
     clearGrid("FRIDGE", UDim2.fromOffset(98, 112))
 
     local needed = {}
@@ -366,13 +375,20 @@ local function addBillCard(data, order)
     end
 end
 
-local function showBills(bills)
-    openWindow = "Bills"
+-- data: { Bills, Till }. Till is the money in it, or nil if this player cannot take it.
+local function showBills(data)
+    openWindow = data.Till and "Cashier" or "Bills"
     takeAllButton.Visible = false
-    clearGrid("BILLS  •  the most urgent one is first", UDim2.new(0.5, -10, 0, 164))
+    tillButton.Visible = data.Till ~= nil
+    clearGrid(data.Till and "CASHIER" or "BILLS  •  the most urgent one is first", UDim2.new(0.5, -10, 0, 164))
 
-    for index, data in ipairs(bills) do
-        addBillCard(data, index)
+    if data.Till then
+        tillButton.Text = data.Till > 0 and "💰 COLLECT ฿" .. data.Till or "The till is empty"
+        tillButton.BackgroundColor3 = data.Till > 0 and GREEN or PANEL
+    end
+
+    for index, bill in ipairs(data.Bills) do
+        addBillCard(bill, index)
     end
 end
 
@@ -817,7 +833,7 @@ task.spawn(function()
             local model = getWorkplace()
             local owner = status.Bill and status.Bill.OwnerUserId or model and model:GetAttribute("OwnerUserId")
             local furniture = owner and (openWindow == "Fridge" and findStation(owner, "Storage")
-                or openWindow == "Bills" and findBills(owner))
+                or openWindow == "Cashier" and findStation(owner, "Cashier") or findBills(owner))
 
             if not furniture or (furniture:GetPivot().Position
                 - player.Character:GetPivot().Position).Magnitude > 18 then

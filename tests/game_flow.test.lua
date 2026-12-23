@@ -238,9 +238,10 @@ function methods:UpdateAsync(k, change)
     return clone(v)
 end
 
-local lastToast, lastStatus, lastBills = {}, {}, {}
+local lastToast, lastStatus, lastBills, lastTill = {}, {}, {}, {}
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {} })[kind][p] = data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {} })[kind][p] = kind == "OpenBills" and data.Bills or data
+    if kind == "OpenBills" then lastTill[p] = data.Till end
 end
 
 ---------------------------------------------------------------- load the real code
@@ -319,8 +320,8 @@ local function station(p, step, special)
         if s:GetAttribute("OwnerUserId") == p.UserId and s:GetAttribute("Step") == step and s:GetAttribute("Special") == special then return s end
     end
 end
-local function use(p, step)
-    local station = station(p, step)
+local function use(p, step, owner)
+    local station = station(owner or p, step)
     p.Character:PivotTo(CFrame.new(station.Position))
     station.StationPrompt.Triggered:Fire(p)
 end
@@ -451,9 +452,18 @@ local earned = d.Balance
 assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
 assert(not ink.Character:FindFirstChild("Dish"), "the plate is gone")
 assert(not lastStatus[ink].Bill and not lastStatus[ink].Holding)
-station(ink, "Cashier").TillPrompt.Triggered:Fire(stranger)
+use(stranger, "Cashier", ink)
+assert(not lastTill[stranger])
+send(stranger, "CollectTill")
 assert(data(ink).Balance == earned, "only the owner opens the till")
-station(ink, "Cashier").TillPrompt.Triggered:Fire(ink)
+use(ink, "Cashier")
+assert(lastTill[ink] == earned)
+ink.Character:PivotTo(CFrame.new(vec(900, 0, 900)))
+send(ink, "CollectTill")
+assert(data(ink).Balance == earned, "only at the cashier")
+use(ink, "Cashier")
+send(ink, "CollectTill")
+send(ink, "CollectTill")
 assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2000 + earned)
 
 -- A friend helps
@@ -881,7 +891,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
             local hasFood = false
             for _, recipe in ipairs(order.Recipes) do hasFood = hasFood or not require(folder.CookingRules).IsDrink(recipe) end
-            assert(hasFood or order.Recipes[1].Standard ~= 1, "nobody comes only for the first drink")
+            assert(hasFood or kind == "Cafe" or order.Recipes[1].Standard ~= 1, "nobody comes only for the first drink")
         end
         if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
     end
@@ -895,6 +905,30 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do most = math.max(most, #order.Recipes) end
     end
     assert(most == 2 or most == 3, "an experienced cook gets bigger bills: " .. most)
+    -- Guests come for what the place is known for, even if there are as many other dishes
+    for i = 1, 6 do
+        assert(call(new1, "CreateRecipe", { RestaurantId = data(new1).RestaurantId, Name = "Grill " .. i, Method = "Grill", Price = 40,
+            Ingredients = { { IngredientId = "pork", Quantity = 1 }, { IngredientId = "garlic", Quantity = 1 } } }))
+    end
+    run(200)
+    local popular, all, seenOrders = 0, 0, {}
+    local rules = require(folder.CookingRules)
+    for _ = 1, 1500 do
+        run(1)
+        for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
+            if not seenOrders[order] then
+                seenOrders[order] = true
+                for _, recipe in ipairs(order.Recipes) do
+                    if kind == "Cafe" or not rules.IsDrink(recipe) then
+                        all = all + 1
+                        popular = popular + (rules.IsPopular(recipe, require(shared.RestaurantKinds).Get(kind).Popular) and 1 or 0)
+                    end
+                end
+            end
+        end
+    end
+    if os.getenv("SHOW") then realPrint(kind, popular, all) end
+    assert(all > 20 and popular / all > 0.6, kind .. " guests order " .. popular .. " popular dishes of " .. all)
     local getMax = require(folder.CookingRules).GetMaxDishes
     assert(getMax(0) == 1 and getMax(10) == 2 and getMax(40) == 3)
     if kind == "Cafe" then

@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
@@ -613,6 +614,7 @@ local function renderMenu()
 
     sectionLabel("CREATE NEW DISH")
     message("Pick 1 to " .. GameConfig.MAX_PORTIONS .. " portions of each ingredient. Customers judge the combination, the cooking and the price.")
+    message("Guests here mostly order " .. RestaurantKinds.Get(restaurant.Kind).Popular.Text .. ".")
 
     local nameInput = textInput("", "Dish name")
     local priceInput = textInput("", "Selling price (฿)")

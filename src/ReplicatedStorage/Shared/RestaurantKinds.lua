@@ -2,7 +2,8 @@
 -- What a player can open first. Each kind has its own layout and standard menu; after
 -- that every restaurant can grow into anything.
 -- See LayoutRules for the building format. Dishes unlock from first to last. Specials
--- are the special stations in its layout.
+-- are the special stations in its layout. Popular is what most guests come for: dishes with
+-- one of its Ingredients, and with Drinks also any drink.
 local RestaurantKinds = {}
 
 -- Calls callback("x,z") for a block of cells.
@@ -125,6 +126,7 @@ RestaurantKinds.All = {
         Pictures = { "rice", "egg", "chili" },
         Build = buildThai,
         Specials = {},
+        Popular = { Text = "rice and noodle dishes", Ingredients = { "rice", "noodle" } },
         Dishes = {
             { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" },
                 Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
@@ -150,6 +152,7 @@ RestaurantKinds.All = {
         Pictures = { "noodle", "pork", "seaweed" },
         Build = buildRamen,
         Specials = { "NoodlePot" },
+        Popular = { Text = "ramen and other noodles", Ingredients = { "noodle" } },
         Dishes = {
             { Name = "Iced Green Tea", Method = "Fresh", Ingredients = { "tea", "water", "ice" },
                 Tip = "Take everything from the fridge, put it together at the plate counter, then serve." },
@@ -175,6 +178,7 @@ RestaurantKinds.All = {
         Pictures = { "coffee", "strawberry", "chocolate" },
         Build = buildCafe,
         Specials = { "CoffeeMachine", "Grinder", "Microwave", "DisplayCase" },
+        Popular = { Text = "drinks, cake and other bakery (with flour)", Ingredients = { "cake", "flour" }, Drinks = true },
         Dishes = {
             { Name = "Iced Milk", Method = "Fresh", Ingredients = { "milk", "ice" },
                 Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
