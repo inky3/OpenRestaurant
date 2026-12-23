@@ -90,6 +90,7 @@ function StandardMenu.Start(profile)
             for index, standard in ipairs(getDishes(profile)) do
                 if standard.Name == recipe.Name then
                     recipe.Standard = index
+                    recipe.Method = standard.Method
                     break
                 end
             end

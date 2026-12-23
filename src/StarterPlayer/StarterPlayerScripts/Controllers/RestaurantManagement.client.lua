@@ -1022,7 +1022,18 @@ end
 local walletPill = makePill("Wallet", 160, HUD.Yellow, 1)
 local tillPill = makePill("Till", 200, HUD.White, 2)
 local starPill = makePill("Stars", 94, HUD.White, 3)
-tillPill.AutoButtonColor = true
+
+-- Signs and prompts of free plots are only for players without a restaurant.
+local function hideFreePlots()
+    for _, plot in ipairs(workspace.RestaurantPlots:GetChildren()) do
+        local sign, prompt = plot:FindFirstChild("PlotSign"), plot:FindFirstChild("ClaimPrompt")
+
+        if sign and prompt then
+            sign.Enabled = false
+            prompt.Enabled = false
+        end
+    end
+end
 
 local function getModel()
     local restaurants = workspace:FindFirstChild("Restaurants")
@@ -1036,20 +1047,6 @@ local function formatMoney(amount)
 
     return "฿" .. (digits:gsub("^,", ""))
 end
-
--- One click moves everything from the till to the wallet.
-tillPill.MouseButton1Click:Connect(function()
-    local model = getModel()
-    local balance = model and model:GetAttribute("Balance") or 0
-
-    if busy or balance < 1 then
-        return
-    end
-
-    busy = true
-    invoke("Collect", { RestaurantId = model:GetAttribute("RestaurantId"), Amount = balance })
-    busy = false
-end)
 
 toggleButton.MouseButton1Click:Connect(function()
     local model = getModel()
@@ -1094,9 +1091,10 @@ task.spawn(function()
             local stars = model:GetAttribute("Stars") or 0
 
             walletPill.Text = "👛 " .. formatMoney(player:GetAttribute("Cash") or 0)
-            tillPill.Text = balance > 0 and "💰 COLLECT " .. formatMoney(balance) or "💰 Till ฿0"
+            tillPill.Text = "💰 Till " .. formatMoney(balance)
             tillPill.BackgroundColor3 = balance > 0 and HUD.Green or HUD.White
             starPill.Text = string.format("⭐ %.1f", stars)
+            hideFreePlots()
         end
 
         task.wait(0.25)

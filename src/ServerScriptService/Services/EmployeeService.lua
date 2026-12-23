@@ -7,6 +7,7 @@ local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(script.Parent.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureService = require(script.Parent.FurnitureService)
+local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
@@ -80,7 +81,8 @@ local function cook(model, profile, employee, npc, humanoid, order)
             and not LayoutRules.TakesTableOrders(profile.Building.Level) and "Cashier" or step
         local part = step == "Serve" and order.Seat
             or FurnitureService:FindStation(
-                model:GetAttribute("OwnerUserId"), station, npc:GetPivot().Position
+                model:GetAttribute("OwnerUserId"), station, npc:GetPivot().Position,
+                KitchenRules.GetSpecial(order.Recipe, step)
             )
 
         if not part or not walkTo(model, profile, npc, humanoid, part)

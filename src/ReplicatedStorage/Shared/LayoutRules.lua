@@ -433,7 +433,7 @@ function LayoutRules.GetProblem(building)
 
         if (item.Station or item.Seats) and LayoutRules.FindPath(building, entry) then
             if item.Station then
-                reachable[item.Station] = true
+                reachable[item.Station] = reachable[item.Station] or not item.Special
             else
                 hasTable = true
             end

@@ -1,6 +1,7 @@
 
 -- PortionSize is in Unit. Recipes count ingredients in portions.
--- A dish with only Drink ingredients is served in a glass.
+-- A dish with only Drink ingredients is served in a glass. Special is the station (see
+-- FurnitureCatalog) where it is taken, or cut if it has Chop.
 local IngredientCatalog = {
     {
         Id = "flour",
@@ -229,12 +230,14 @@ local IngredientCatalog = {
         Id = "coffee",
         Name = "Coffee",
         Category = "Drinks",
-        Description = "Freshly ground beans.",
+        Description = "Whole beans. Grind them first.",
         Price = 120,
         Unit = "kg",
         Icon = "☕",
         PortionSize = 0.05,
         Drink = true,
+        Chop = true,
+        Special = "Grinder",
     },
     {
         Id = "chocolate",
@@ -258,6 +261,17 @@ local IngredientCatalog = {
         PortionSize = 0.08,
         Drink = true,
         Chop = true,
+    },
+    {
+        Id = "cake",
+        Name = "Cake slice",
+        Category = "Sweets",
+        Description = "Ready to serve, from the cake display.",
+        Price = 200,
+        Unit = "cake",
+        Icon = "🍰",
+        PortionSize = 0.1,
+        Special = "DisplayCase",
     },
 }
 

@@ -3,6 +3,9 @@
 -- Items with a Template come from KitchenModels.rbxm, the others from PartModels.
 -- Station is the cooking step a player can do there. Level is the restaurant level
 -- that unlocks the item.
+-- Special stations do one thing: recipes that want one use it if the restaurant has it,
+-- and otherwise the ordinary station for that step. See KitchenRules.
+-- Pan is where the food lies, from the middle of the counter top.
 local FurnitureCatalog = {
     { Id = "Stairs", Name = "Stairs", Category = "Decor", Price = 500, Size = { 2, 6 }, Level = 2 },
     { Id = "Cashier", Name = "Cashier", Category = "Dining", Price = 250, Size = { 2, 1 },
@@ -15,8 +18,21 @@ local FurnitureCatalog = {
         Station = "Prep" },
     { Id = "Stove", Name = "Stove", Category = "Kitchen", Price = 800, Size = { 2, 2 },
         Station = "Stove", Template = "stove", Scale = 0.8,
-        SkillZone = 0.28, -- part of the slider that is green; a better stove gets more
+        SkillZone = 0.12, -- part of the slider that is green; a better stove gets more
+        Pan = { -0.7, 0.25, -0.7 },
         Extra = { Template = "Frying Pan", Scale = 0.45, Position = { -0.7, 3, -0.7 } } },
+    { Id = "NoodlePot", Name = "Noodle pot", Category = "Kitchen", Price = 500, Size = { 2, 1 },
+        Station = "Stove", Special = true, SkillZone = 0.12, Pan = { 0, 0.95, 0 } },
+    { Id = "Oven", Name = "Oven", Category = "Kitchen", Price = 700, Size = { 2, 1 },
+        Station = "Stove", Special = true, SkillZone = 0.12, Pan = { 0, -0.85, -0.55 } },
+    { Id = "Microwave", Name = "Microwave", Category = "Kitchen", Price = 350, Size = { 2, 1 },
+        Station = "Stove", Special = true, SkillZone = 0.12, Pan = { -0.3, 0.35, -0.2 } },
+    { Id = "CoffeeMachine", Name = "Espresso machine", Category = "Kitchen", Price = 600, Size = { 2, 1 },
+        Station = "Stove", Special = true, SkillZone = 0.12, Pan = { 0, 0.2, -0.55 } },
+    { Id = "Grinder", Name = "Coffee grinder", Category = "Kitchen", Price = 250, Size = { 2, 1 },
+        Station = "Prep", Special = true },
+    { Id = "DisplayCase", Name = "Cake display", Category = "Kitchen", Price = 320, Size = { 2, 1 },
+        Station = "Storage", Special = true },
     { Id = "PlateCounter", Name = "Plate counter", Category = "Kitchen", Price = 200, Size = { 2, 1 },
         Station = "Plate" },
     { Id = "Sink", Name = "Sink", Category = "Kitchen", Price = 250, Size = { 2, 1 } },
@@ -32,8 +48,6 @@ local FurnitureCatalog = {
     -- Shared: people who do not know each other sit next to each other here.
     { Id = "BarCounter", Name = "Bar counter (2 stools)", Category = "Dining", Price = 280, Size = { 2, 2 },
         Seats = 2, Shared = true },
-    { Id = "DisplayCase", Name = "Cake display", Category = "Decor", Price = 320, Size = { 2, 1 } },
-    { Id = "CoffeeMachine", Name = "Coffee machine", Category = "Decor", Price = 380, Size = { 2, 1 } },
     { Id = "Lantern", Name = "Red lantern", Category = "Decor", Price = 90, Size = { 1, 1 } },
 
     { Id = "Plant", Name = "Plant", Category = "Decor", Price = 60, Size = { 1, 1 } },

@@ -1,6 +1,6 @@
 -- See RestaurantKinds for Kind, Building and the first dishes.
 local RestaurantProfileTemplate = {
-    DataVersion = 4,
+    DataVersion = 5,
 
     Identity = {
         RestaurantId = "",

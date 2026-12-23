@@ -289,9 +289,78 @@ function Furniture.CoffeeMachine()
         disc(model, 0.44, 0.4, { x, 4.72, 0.2 }, WHITE)
     end
 
-    -- Coffee beans
-    disc(model, 0.7, 1, { 1.3, 3.5, 0.2 }, Color3.fromRGB(96, 60, 42))
-    disc(model, 0.76, 0.14, { 1.3, 4.05, 0.2 }, BLACK)
+    return model
+end
+
+function Furniture.NoodlePot()
+    local model = counter()
+
+    -- Burner, a big pot with an open top, and two noodle baskets on its edge
+    add(model, { 2.4, 0.2, 1.7 }, { 0, 3.1, 0 }, BLACK, Material.Metal)
+    disc(model, 1.9, 0.95, { 0, 3.65, 0 }, STEEL, Material.Metal)
+    disc(model, 1.7, 0.06, { 0, 4.12, 0 }, Color3.fromRGB(232, 206, 150), Material.Glass)
+    for _, x in ipairs({ -1, 1 }) do
+        disc(model, 0.5, 0.5, { x * 0.62, 4.1, 0.45 }, STEEL, Material.DiamondPlate)
+        add(model, { 0.9, 0.1, 0.1 }, { x * 1.25, 4.4, 0.45 }, DARK_WOOD, Material.Wood, { 0, 0, x * 18 })
+    end
+    -- Bowls
+    for index = 0, 2 do
+        disc(model, 0.75, 0.16, { 1.55, 3.08 + index * 0.14, -0.5 }, index % 2 == 0 and WHITE or Color3.fromRGB(196, 54, 44))
+    end
+
+    return model
+end
+
+function Furniture.Oven()
+    local model = counter()
+
+    -- The door covers the cupboard doors; the food is behind its glass.
+    add(model, { 3.5, 2.2, 0.12 }, { 0, 1.55, -0.92 }, Color3.fromRGB(60, 62, 70), Material.Metal)
+    add(model, { 2.6, 1.3, 0.1 }, { 0, 1.75, -0.96 }, Color3.fromRGB(255, 170, 90), Material.Neon)
+    add(model, { 2.7, 1.4, 0.06 }, { 0, 1.75, -1.02 }, BLACK, Material.Glass).Transparency = 0.35
+    add(model, { 2.8, 0.12, 0.16 }, { 0, 2.62, -1.08 }, STEEL, Material.Metal)
+    for index = -1, 1 do
+        ball(model, 0.22, { index * 0.7, 2.86, -1 }, STEEL, Material.Metal)
+    end
+
+    return model
+end
+
+function Furniture.Microwave()
+    local model = counter()
+    local shell = Color3.fromRGB(236, 238, 242)
+
+    add(model, { 2.6, 0.12, 1.5 }, { 0, 3.1, 0 }, shell)
+    add(model, { 2.6, 0.12, 1.5 }, { 0, 4.4, 0 }, shell)
+    add(model, { 0.12, 1.3, 1.5 }, { -1.24, 3.75, 0 }, shell)
+    add(model, { 2.6, 1.3, 0.12 }, { 0, 3.75, 0.7 }, shell)
+    add(model, { 0.7, 1.3, 1.5 }, { 0.95, 3.75, 0 }, shell)
+    disc(model, 1.2, 0.06, { -0.3, 3.2, -0.1 }, Color3.fromRGB(190, 220, 230), Material.Glass)
+    add(model, { 1.8, 1.16, 0.06 }, { -0.3, 3.75, -0.74 }, BLACK, Material.Glass).Transparency = 0.6
+    -- Clock and buttons
+    add(model, { 0.5, 0.24, 0.05 }, { 0.95, 4.1, -0.77 }, Color3.fromRGB(90, 230, 150), Material.Neon)
+    for index = 0, 2 do
+        add(model, { 0.45, 0.12, 0.05 }, { 0.95, 3.8 - index * 0.2, -0.77 }, Color3.fromRGB(150, 154, 164))
+    end
+
+    return model
+end
+
+function Furniture.Grinder()
+    local model = counter(WOOD, Material.WoodPlanks)
+    local red = Color3.fromRGB(214, 70, 70)
+
+    -- Body, bean hopper and cup. The beans are ground on the left, like food is chopped.
+    add(model, { 0.9, 1.1, 0.9 }, { -0.5, 3.6, 0.35 }, red, Material.Metal)
+    disc(model, 0.85, 0.7, { -0.5, 4.5, 0.35 }, Color3.fromRGB(200, 220, 226), Material.Glass).Transparency = 0.5
+    disc(model, 0.7, 0.45, { -0.5, 4.38, 0.35 }, Color3.fromRGB(82, 48, 32))
+    disc(model, 0.9, 0.12, { -0.5, 4.9, 0.35 }, BLACK)
+    add(model, { 0.4, 0.2, 0.4 }, { -0.5, 3.6, -0.25 }, BLACK)
+    -- Sacks of beans
+    for index, x in ipairs({ 0.9, 1.45 }) do
+        add(model, { 0.6, 0.75, 0.5 }, { x, 3.37, index * 0.2 }, Color3.fromRGB(150, 104, 66), Material.Fabric)
+        add(model, { 0.4, 0.14, 0.4 }, { x, 3.8, index * 0.2 }, Color3.fromRGB(120, 80, 50), Material.Fabric)
+    end
 
     return model
 end
@@ -572,6 +641,15 @@ food("strawberry", function(m)
     add(m, { 0.22, 0.05, 0.22 }, { 0.2, 0.37, 0.08 }, LEAF)
 end)
 
+food("cake", function(m)
+    local pink = Color3.fromRGB(250, 176, 192)
+    add(m, { 0.5, 0.2, 0.7 }, { 0, 0.1, 0 }, Color3.fromRGB(244, 214, 150))
+    add(m, { 0.51, 0.07, 0.71 }, { 0, 0.23, 0 }, pink)
+    add(m, { 0.5, 0.18, 0.7 }, { 0, 0.35, 0 }, Color3.fromRGB(244, 214, 150))
+    add(m, { 0.53, 0.1, 0.73 }, { 0, 0.48, 0 }, WHITE)
+    ball(m, 0.2, { 0, 0.6, -0.15 }, Color3.fromRGB(226, 46, 60))
+end)
+
 ---------------------------------------------------------------- raw ingredients
 -- About 0.9 studs, resting on y = 0, seen from -Z.
 
@@ -769,5 +847,8 @@ raw("strawberry", function(m)
             Color3.fromRGB(255, 226, 140))
     end
 end)
+
+-- A slice of cake looks the same before and after.
+Raw.cake = Food.cake
 
 return PartModels

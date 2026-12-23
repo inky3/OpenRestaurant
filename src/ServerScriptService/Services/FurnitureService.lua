@@ -82,7 +82,9 @@ local function addToRestaurant(model, entry)
         station.Anchored = true
         station:SetAttribute("Step", item.Station)
         station:SetAttribute("Uid", entry.Uid)
+        station:SetAttribute("Special", item.Special and item.Id or nil)
         station:SetAttribute("SkillZone", item.SkillZone)
+        station:SetAttribute("Pan", item.Pan and Vector3.new(item.Pan[1], item.Pan[2], item.Pan[3]) or nil)
         -- Without table orders, the bills are at the cashier instead of a printer.
         station:SetAttribute("HasBills", item.Station == "Bills"
             or item.Station == "Cashier" and not LayoutRules.TakesTableOrders(model:GetAttribute("Level")))
@@ -116,19 +118,25 @@ local function findEntry(layout, uid)
     end
 end
 
--- The closest station for a cooking step. A kitchen can have several.
-function FurnitureService:FindStation(ownerUserId, step, position)
+-- The closest station for a cooking step. A kitchen can have several. special is the
+-- special station that would be best, or nil; without it the ordinary one has to do.
+function FurnitureService:FindStation(ownerUserId, step, position, special)
     local best, bestDistance
 
     for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
         if station:GetAttribute("OwnerUserId") == ownerUserId
-            and station:GetAttribute("Step") == step then
+            and station:GetAttribute("Step") == step
+            and station:GetAttribute("Special") == special then
             local distance = (station.Position - position).Magnitude
 
             if not best or distance < bestDistance then
                 best, bestDistance = station, distance
             end
         end
+    end
+
+    if not best and special then
+        return FurnitureService:FindStation(ownerUserId, step, position)
     end
 
     return best

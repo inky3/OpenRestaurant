@@ -13,10 +13,11 @@ local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
+local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
 local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
 
 local TOAST_SECONDS = 4
-local RESULT_SECONDS = 0.5
+local RESULT_SECONDS = 0.8
 
 local BACKGROUND = Color3.fromRGB(45, 35, 75)
 local PANEL = Color3.fromRGB(88, 74, 138)
@@ -273,7 +274,7 @@ local function showFridge()
     local needed = {}
 
     for _, line in ipairs(status.Bill and status.Bill.Lines or {}) do
-        if line.IsMissing then
+        if line.IsMissing and not line.Special then
             needed[line.Id] = true
         end
     end
@@ -281,16 +282,19 @@ local function showFridge()
     takeAllButton.Visible = next(needed) ~= nil
 
     for _, ingredient in ipairs(catalog) do
-        local button = makeButton(
+        local button = (ingredient.Special ~= "DisplayCase" or needed[ingredient.Id]) and makeButton(
             ingredient.Name,
             UDim2.new(), needed[ingredient.Id] and GREEN or PANEL, grid,
             function()
                 event:FireServer("TakeIngredient", ingredient.Id)
             end
         )
-        button.LayoutOrder = needed[ingredient.Id] and 0 or 1
-        button.TextYAlignment = Enum.TextYAlignment.Bottom
-        FoodPicture(button, ingredient.Id, UDim2.new(1, -8, 1, -26), UDim2.fromOffset(4, 2))
+
+        if button then
+            button.LayoutOrder = needed[ingredient.Id] and 0 or 1
+            button.TextYAlignment = Enum.TextYAlignment.Bottom
+            FoodPicture(button, ingredient.Id, UDim2.new(1, -8, 1, -26), UDim2.fromOffset(4, 2))
+        end
     end
 end
 
@@ -406,14 +410,16 @@ local function getWorkplace()
     return own
 end
 
-local function findStation(ownerUserId, step)
+-- special: see FurnitureCatalog; nil is an ordinary station
+local function findStation(ownerUserId, step, special)
     local character = player.Character
     local position = character and character:GetPivot().Position or Vector3.new(0, 0, 0)
     local best, bestDistance
 
     for _, station in ipairs(CollectionService:GetTagged("KitchenStation")) do
         if station:GetAttribute("OwnerUserId") == ownerUserId
-            and station:GetAttribute("Step") == step then
+            and station:GetAttribute("Step") == step
+            and station:GetAttribute("Special") == special then
             local distance = (station.Position - position).Magnitude
 
             if not best or distance < bestDistance then
@@ -438,10 +444,12 @@ local function getHint()
         local target = data.Customer
 
         if data.Step ~= "Serve" then
-            target = data.Step and findStation(data.OwnerUserId, data.Step)
+            target = data.Step and findStation(data.OwnerUserId, data.Step, data.Special)
         end
 
-        return STEP_NAMES[data.Step] and "Go to the " .. STEP_NAMES[data.Step] .. "\n" .. data.Text or data.Text, target
+        local place = data.Special and FurnitureCatalog.Get(data.Special).Name:lower() or STEP_NAMES[data.Step]
+
+        return place and "Go to the " .. place .. "\n" .. data.Text or data.Text, target
     end
 
     local model = getWorkplace()
@@ -572,68 +580,82 @@ end
 local focus -- the station the camera is looking at
 local focusAt = 0
 
--- The skill check: press when the marker is in the green zone.
+-- The skill check: black is a miss, then red, yellow, and green is perfect.
 local slider = create("Frame", {
     Size = UDim2.new(0.8, 0, 0, 34),
     Position = UDim2.new(0.5, 0, 1, -140),
     AnchorPoint = Vector2.new(0.5, 0),
-    BackgroundColor3 = BACKGROUND,
+    BackgroundColor3 = SkillCheck.FAILED.Color,
+    ClipsDescendants = false,
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(420, 34) }, slider)
 round(slider, 8)
 
-local zone = create("Frame", {
-    AnchorPoint = Vector2.new(0.5, 0),
-    BackgroundColor3 = GREEN,
-    BorderSizePixel = 0,
-}, slider)
-round(zone, 6)
+create("UIStroke", { Color = TEXT, Thickness = 2 }, slider)
+
+-- One frame per zone; the green one is on top.
+local zones = {}
+
+for index, zone in ipairs(SkillCheck.ZONES) do
+    zones[index] = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0),
+        BackgroundColor3 = zone.Color,
+        BorderSizePixel = 0,
+        ZIndex = 5 - index,
+    }, slider)
+end
 
 local marker = create("Frame", {
     Size = UDim2.new(0, 6, 1, 12),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = Color3.fromRGB(255, 255, 255),
     BorderSizePixel = 0,
-    ZIndex = 2,
+    ZIndex = 6,
 }, slider)
 
+-- Stays for a moment after the slider is gone.
 local resultLabel = makeLabel({
-    Size = UDim2.new(1, 0, 0, 34),
-    Position = UDim2.fromOffset(0, -62),
+    Size = UDim2.fromOffset(300, 40),
+    Position = UDim2.new(0.5, 0, 1, -214),
+    AnchorPoint = Vector2.new(0.5, 0),
     BackgroundTransparency = 1,
-    TextStrokeTransparency = 0.3,
-    TextSize = 26,
+    TextStrokeTransparency = 0.2,
+    TextSize = 30,
     Text = "",
-}, slider)
+}, gui)
 
 local roundLabel = makeLabel({
     Size = UDim2.new(1, 0, 0, 22),
-    Position = UDim2.fromOffset(0, -24),
+    Position = UDim2.fromOffset(0, -28),
     BackgroundTransparency = 1,
     TextStrokeTransparency = 0.3,
     TextSize = 16,
 }, slider)
 
 local resultAt = 0
+local shownCheck -- the check whose slider was on screen last
 local pressedFor -- the check that was already answered
+
+local function showResult(zone)
+    resultAt = os.clock()
+    resultLabel.Text = zone.Name
+    resultLabel.TextColor3 = zone.Points > 0 and zone.Color or RED
+end
 
 local function useFocus()
     local now = Workspace:GetServerTimeNow()
     local from = focus:GetAttribute("CheckFrom")
 
     if from then
-        if now < from or from == pressedFor then
+        if now < from or from == pressedFor or now > focus:GetAttribute("CheckUntil") then
             return
         end
 
-        local isHit = SkillCheck.IsHit(
-            from, focus:GetAttribute("CheckCenter"), focus:GetAttribute("SkillZone"), now
-        )
         pressedFor = from
-        resultAt = os.clock()
-        resultLabel.Text = isHit and "PERFECT!" or "MISS"
-        resultLabel.TextColor3 = isHit and GREEN or RED
+        showResult(SkillCheck.GetZone(
+            from, focus:GetAttribute("CheckCenter"), focus:GetAttribute("SkillZone"), now
+        ))
     end
 
     event:FireServer("Use", now)
@@ -648,24 +670,37 @@ useButton.Visible = false
 
 local function updateSlider()
     local from = focus:GetAttribute("CheckFrom")
-    slider.Visible = from ~= nil
+    local now = Workspace:GetServerTimeNow()
+    local isOpen = from ~= nil and from ~= pressedFor and now >= from and now <= focus:GetAttribute("CheckUntil")
+    slider.Visible = isOpen
 
     if focus:GetAttribute("Step") == "Prep" then
-        useButton.Text = "CHOP  (click or E)"
+        useButton.Text = focus:GetAttribute("Special") and "GRIND  (click or E)" or "CHOP  (click or E)"
     else
-        useButton.Text = from and "NOW!  (click or E)"
+        useButton.Text = isOpen and "NOW!  (click or E)"
             or focus:GetAttribute("IsReady") and "TAKE OFF  (click or E)" or "COOKING..."
     end
 
-    if from then
-        -- The marker stops where it was pressed until the next check starts.
-        if from ~= pressedFor then
-            marker.Position = UDim2.fromScale(SkillCheck.GetPosition(from, Workspace:GetServerTimeNow()), 0.5)
+    if isOpen then
+        if from ~= shownCheck then
+            shownCheck = from
+            roundLabel.Text = "Skill check " .. focus:GetAttribute("CheckRound") .. " of " .. focus:GetAttribute("CheckRounds")
+
+            -- They end at the edge of the slider.
+            for index, zone in ipairs(SkillCheck.ZONES) do
+                local half = zone.Width * focus:GetAttribute("SkillZone") / 2
+                local left = math.max(0, focus:GetAttribute("CheckCenter") - half)
+                local right = math.min(1, focus:GetAttribute("CheckCenter") + half)
+                zones[index].Size = UDim2.fromScale(right - left, 1)
+                zones[index].Position = UDim2.fromScale((left + right) / 2, 0)
+            end
         end
 
-        roundLabel.Text = "Round " .. focus:GetAttribute("CheckRound") .. " of " .. focus:GetAttribute("CheckRounds")
-        zone.Size = UDim2.fromScale(focus:GetAttribute("SkillZone"), 1)
-        zone.Position = UDim2.fromScale(focus:GetAttribute("CheckCenter"), 0)
+        marker.Position = UDim2.fromScale(SkillCheck.GetPosition(from, now), 0.5)
+    elseif shownCheck and shownCheck ~= pressedFor then
+        -- Too late
+        pressedFor = shownCheck
+        showResult(SkillCheck.FAILED)
     end
 
     if os.clock() - resultAt > RESULT_SECONDS then
@@ -687,6 +722,7 @@ local function endFocus()
         focus = nil
         useButton.Visible = false
         slider.Visible = false
+        resultLabel.Text = ""
         Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
     end
 end
@@ -733,7 +769,8 @@ task.spawn(function()
 
         if focus and os.clock() - focusAt > 0.5 then
             local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            local isDone = status.Bill and status.Bill.Step ~= focus:GetAttribute("Step")
+            local isDone = status.Bill and (status.Bill.Step ~= focus:GetAttribute("Step")
+                or status.Bill.Special ~= focus:GetAttribute("Special"))
 
             if isDone or not humanoid or humanoid.Health <= 0 or not focus:IsDescendantOf(Workspace)
                 or humanoid.MoveDirection.Magnitude > 0 then
@@ -755,7 +792,7 @@ event.OnClientEvent:Connect(function(kind, data)
 
         if window.Visible and openWindow == "Fridge" then
             -- Close by itself when everything on the bill is taken.
-            if data.Bill and data.Bill.Step ~= "Storage" then
+            if data.Bill and (data.Bill.Step ~= "Storage" or data.Bill.Special) then
                 closeWindow()
             else
                 showFridge()

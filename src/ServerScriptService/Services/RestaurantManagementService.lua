@@ -74,7 +74,6 @@ local remoteFunction
 
 local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
-local MAX_HISTORY = 50
 
 -- Only while the restaurant is closed and empty
 local BUILD_ACTIONS = {
@@ -438,21 +437,7 @@ function RestaurantManagementService:Init()
                 return false, "Not enough restaurant funds"
             end
 
-            -- Server-authoritative, one-way transfer: restaurant to player.
-            profile.Business.Balance -= amount
-            playerProfile.Economy.Cash += amount
-
-            profile.Transactions = profile.Transactions or {}
-            table.insert(profile.Transactions, {
-                Type = "Collection",
-                Amount = amount,
-                Timestamp = os.time(),
-                PlayerUserId = player.UserId,
-            })
-
-            if #profile.Transactions > MAX_HISTORY then
-                table.remove(profile.Transactions, 1)
-            end
+            RestaurantProfileService:Collect(profile, playerProfile, amount)
 
             print(
                 "[RestaurantFinance] Collected:",

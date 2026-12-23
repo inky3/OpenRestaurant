@@ -303,9 +303,9 @@ local function call(p, action, data)
 end
 local function data(p) local _, d = call(p, "GetData") return d[1] end
 local function model(p) return workspace.Restaurants["Restaurant_" .. p.UserId] end
-local function station(p, step)
+local function station(p, step, special)
     for _, s in ipairs(services.CollectionService:GetTagged()) do
-        if s:GetAttribute("OwnerUserId") == p.UserId and s:GetAttribute("Step") == step then return s end
+        if s:GetAttribute("OwnerUserId") == p.UserId and s:GetAttribute("Step") == step and s:GetAttribute("Special") == special then return s end
     end
 end
 local function use(p, step)
@@ -314,8 +314,8 @@ local function use(p, step)
     station.StationPrompt.Triggered:Fire(p)
 end
 local function send(p, action, value) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, action, value) end
-local function useAt(p, owner, step)
-    local s = station(owner, step)
+local function useAt(p, owner, step, special)
+    local s = station(owner, step, special)
     p.Character:PivotTo(CFrame.new(s.Position))
     s.StationPrompt.Triggered:Fire(p)
 end
@@ -333,13 +333,13 @@ local function cookBill(p, owner)
         assert(actions < 100, "the guide goes in circles at " .. tostring(step(p)))
         local current = step(p)
         if current == "Storage" then
-            useAt(p, owner, "Storage")
-            send(p, "TakeAll")
+            useAt(p, owner, "Storage", lastStatus[p].Bill.Special)
+            if not lastStatus[p].Bill.Special then send(p, "TakeAll") end
         elseif current == "Stove" and lastStatus[p].Bill.Text:find("READY") then
-            useAt(p, owner, "Stove") -- stirs, or takes the food off
+            useAt(p, owner, "Stove", lastStatus[p].Bill.Special) -- takes the food off when it is ready
             run(3)
         else
-            useAt(p, owner, current)
+            useAt(p, owner, current, lastStatus[p].Bill.Special)
             run(0.3)
         end
     end
@@ -440,7 +440,9 @@ local earned = d.Balance
 assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
 assert(not ink.Character:FindFirstChild("Dish"), "the plate is gone")
 assert(not lastStatus[ink].Bill and not lastStatus[ink].Holding)
-assert(call(ink, "Collect", { RestaurantId = id, Amount = earned }))
+station(ink, "Cashier").TillPrompt.Triggered:Fire(stranger)
+assert(data(ink).Balance == earned, "only the owner opens the till")
+station(ink, "Cashier").TillPrompt.Triggered:Fire(ink)
 assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2000 + earned)
 
 -- A friend helps
@@ -467,31 +469,35 @@ use(ink, "Stove")
 local seen = false
 for _, line in ipairs(lastStatus[stranger].Bill.Lines) do seen = seen or line.State == "cooking" end
 assert(seen, "the friend sees the rice in the pan")
-do -- the skill check
+do -- the skill checks: evenly spread, each worth its zone
     local stove, check = station(ink, "Stove"), require(shared.SkillCheck)
-    local function findTime(hit)
-        local from, time = stove:GetAttribute("CheckFrom"), nil
+    local function press(points)
+        run(20, function() return stove:GetAttribute("CheckFrom") end)
+        local from, center = stove:GetAttribute("CheckFrom"), stove:GetAttribute("CheckCenter")
         for i = 0, 200 do
             local t = from + i * 0.01
-            if check.IsHit(from, stove:GetAttribute("CheckCenter"), stove:GetAttribute("SkillZone"), t) == hit then time = t break end
+            if check.GetZone(from, center, stove:GetAttribute("SkillZone"), t).Points == points then
+                assert(t < stove:GetAttribute("CheckUntil"), "every zone can be reached in time")
+                run(math.max(t - now, 0))
+                send(ink, "Use", t)
+                break
+            end
         end
-        run(math.max(time - now, 0))
-        return time
+        assert(not stove:GetAttribute("CheckFrom"), "one press per round")
+        return from
     end
     local before = stove:GetAttribute("CheckFrom")
     for _, bad in ipairs({ "x", 0 / 0, now - 50, now + 50, false }) do send(ink, "Use", bad) end
-    assert(stove:GetAttribute("CheckFrom") == before, "bad times are ignored")
-    send(ink, "Use", findTime(false))
-    assert(stove:GetAttribute("CheckFrom") > before, "a miss starts the next check")
-    before = stove:GetAttribute("CheckFrom")
-    local sounds = 0
-    for _, s in ipairs(stove:GetChildren()) do if s.Name == "Hit" then sounds = sounds + 1 end end
-    assert(sounds == 0)
-    send(ink, "Use", findTime(true))
-    assert(stove:FindFirstChild("Hit"))
-    local rounds = 2
-    while stove:GetAttribute("CheckFrom") do send(ink, "Use", findTime(true)) rounds = rounds + 1 end
-    assert(rounds == stove:GetAttribute("CheckRounds") and rounds == 4, "a dish with 4 ingredients has 4 rounds")
+    assert(before and stove:GetAttribute("CheckFrom") == before, "bad times are ignored")
+    local starts = { press(1), press(0.6), press(0.3) }
+    -- Not pressing in the last round is a miss
+    run(20, function() return stove:GetAttribute("CheckFrom") end)
+    starts[4] = stove:GetAttribute("CheckFrom")
+    assert(stove:GetAttribute("CheckRounds") == 4 and stove:GetAttribute("CheckRound") == 4)
+    for i = 2, 4 do assert(math.abs(starts[i] - starts[i - 1] - 2.5) < 0.01, "evenly spread") end
+    run(20, function() return stove:GetAttribute("IsReady") end)
+    run(0.5)
+    assert(not stove:GetAttribute("CheckFrom"), "no checks after it is done")
 end
 use(ink, "Stove")
 send(ink, "ThrowAway")
@@ -817,7 +823,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         end
         if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
     end
-    assert(#profile.Menu.Items == 7 and profile.Kind == kind)
+    assert(#profile.Menu.Items == #require(shared.RestaurantKinds).Get(kind).Dishes and profile.Kind == kind)
     -- Bills grow with experience
     local most = 0
     profile.Business.TotalOrders = 100
@@ -845,13 +851,69 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
     new1 = nil
 end
 
+-- Coffee needs the grinder and the machine, if there are any
+do
+    local rules = require(folder.KitchenRules)
+    local coffee = { Method = "Brew", Ingredients = { { IngredientId = "coffee", Name = "Coffee", Quantity = 1 }, { IngredientId = "milk", Name = "Milk", Quantity = 1 } } }
+    local beans, milk = { Id = "coffee", Heat = 0 }, { Id = "milk", Heat = 0 }
+    local places = { Hands = { beans, milk }, Plate = {}, Board = {}, Pan = {}, Friends = {} }
+    local all = { Grinder = true, CoffeeMachine = true }
+    local step1, _, _, at = rules.GetGuide(coffee, places, all) assert(step1 == "Prep" and at == "Grinder")
+    step1, _, _, at = rules.GetGuide(coffee, places, {}) assert(step1 == "Prep" and at == nil)
+    beans.Chopped = true
+    step1, _, _, at = rules.GetGuide(coffee, places, all) assert(step1 == "Stove" and at == "CoffeeMachine")
+    beans.Heat, beans.Method = 1.1, "Brew"
+    assert(rules.GetGuide(coffee, places, all) == "Plate", "the milk is not brewed")
+    beans.Hits = 3
+    local best, why, skill = rules.Judge(coffee, { beans, milk }) assert(best == 1 and not why and skill == 1)
+end
+
+-- An old cafe gets its machines in place of spare counters
+do
+    local old = join("Oldie", 12)
+    require(folder.PlayerProfileService):GetProfile(old).NextKind = "Cafe"
+    claim(old, 9)
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(data(old).RestaurantId)
+    profile.DataVersion = 4
+    for _, entry in ipairs(profile.Building.Furniture) do
+        if entry.Id == "Grinder" or entry.Id == "Microwave" then entry.Id, entry.R = "Counter", 0 end
+    end
+    leave(old)
+    old = join("Oldie", 12)
+    claim(old, 9)
+    local found = {}
+    for _, entry in ipairs(data(old).Building.Furniture) do found[entry.Id] = entry.R end
+    assert(found.Grinder == 2 and found.Microwave == 2 and not found.Counter)
+    leave(old)
+end
+
 -- The grid
 local Layout = require(shared.LayoutRules)
+-- Where the seats of an item are, in studs from the middle of the plot (see PartModels)
+local SEATS = { SmallTable = { { -2.75, 0 }, { 2.75, 0 } }, BarCounter = { { -1, -1 }, { 1, -1 } } }
+local function seatSpots(entry)
+    local spots = {}
+    local x, z = Layout.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
+    for _, at in ipairs(SEATS[entry.Id] or {}) do
+        local sin, cos = math.sin(math.rad(entry.R * 90)), math.cos(math.rad(entry.R * 90))
+        table.insert(spots, { X = x + (at[1] * cos + at[2] * sin) * 1.25, Z = z + (at[2] * cos - at[1] * sin) * 1.25 })
+    end
+    return spots
+end
 for _, kind in ipairs(require(shared.RestaurantKinds).All) do
     local default = kind.Build()
     for _, entry in ipairs(default.Furniture) do
         assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), kind.Id .. " starter: " .. entry.Id)
         assert(Layout.FindPath(default, entry), kind.Id .. " cannot walk to: " .. entry.Id)
+    end
+    -- Guests can walk right up to every seat, not only to one end of the table
+    for _, entry in ipairs(default.Furniture) do
+        for _, spot in ipairs(seatSpots(entry)) do
+            local path = Layout.FindPath(default, entry, spot.X, spot.Z)
+            local last = path[#path]
+            assert(math.max(math.abs(last.X - spot.X), math.abs(last.Z - spot.Z)) <= 1.8 * Layout.CELL,
+                kind.Id .. " has a seat that nobody can reach: " .. entry.Id .. " " .. entry.X .. "," .. entry.Z)
+        end
     end
     for id, wall in pairs(default.Walls) do
         local x, z, side = id:match("^(%d+),(%d+),(%a)$")
@@ -960,7 +1022,7 @@ while not Standard.IsFinished(lessons) do
     Standard.OnServed(lessons, newest, 1)
     assert(not Standard.OnServed(lessons, newest, 1), "a dish unlocks only one other")
 end
-assert(#lessons.Menu.Items == 7)
+assert(#lessons.Menu.Items == #kind.Dishes and #kind.Dishes >= 5 and #kind.Dishes <= 8)
 end
 local skipped = { Kind = "Thai", Menu = { Items = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)

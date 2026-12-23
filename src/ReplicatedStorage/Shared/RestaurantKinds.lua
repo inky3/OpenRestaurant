@@ -1,7 +1,8 @@
 
 -- What a player can open first. Each kind has its own layout and standard menu; after
 -- that every restaurant can grow into anything.
--- See LayoutRules for the building format. Dishes unlock from first to last.
+-- See LayoutRules for the building format. Dishes unlock from first to last. Specials
+-- are the special stations in its layout.
 local RestaurantKinds = {}
 
 -- Calls callback("x,z") for a block of cells.
@@ -13,12 +14,12 @@ local function forCells(minX, maxX, minZ, maxZ, callback)
     end
 end
 
--- furniture: { { Id, X, Z }, ... }
+-- furniture: { { Id, X, Z, R }, ... }
 local function newBuilding(furniture)
     local building = { Level = 1, Storeys = 1, Floors = {}, Roofs = {}, Walls = {}, Furniture = {} }
 
     for uid, item in ipairs(furniture) do
-        building.Furniture[uid] = { Uid = uid, Id = item[1], X = item[2], Z = item[3], R = 0 }
+        building.Furniture[uid] = { Uid = uid, Id = item[1], X = item[2], Z = item[3], R = item[4] or 0 }
     end
 
     return building
@@ -66,7 +67,7 @@ end
 local function buildRamen()
     local building = newBuilding({
         { "Fridge", 9, 9 }, { "Stove", 11, 9 }, { "PrepCounter", 13, 10 }, { "PlateCounter", 15, 10 },
-        { "Counter", 17, 10 },
+        { "NoodlePot", 17, 10 },
         { "BarCounter", 9, 5 }, { "BarCounter", 11, 5 }, { "Cashier", 13, 6 },
         { "BarCounter", 15, 5 }, { "BarCounter", 17, 5 },
         { "Lantern", 9, 3 }, { "Lantern", 18, 3 }, { "MenuBoard", 11, 2 }, { "Plant", 20, 1 }, { "Plant", 9, 1 },
@@ -93,9 +94,9 @@ local function buildCafe()
     local building = newBuilding({
         { "Fridge", 9, 9 }, { "Stove", 11, 9 }, { "PrepCounter", 13, 10 }, { "PlateCounter", 15, 10 },
         { "CoffeeMachine", 17, 10 },
-        { "Counter", 9, 7 }, { "Counter", 11, 7 }, { "Cashier", 13, 7 }, { "DisplayCase", 15, 7 },
-        { "SmallTable", 9, 5 }, { "SmallTable", 9, 2 }, { "SmallTable", 17, 2 },
-        { "Plant", 18, 5 }, { "Plant", 20, 5 }, { "MenuBoard", 13, 2 },
+        { "Grinder", 9, 7, 2 }, { "Microwave", 11, 7, 2 }, { "Cashier", 13, 7 }, { "DisplayCase", 15, 7 },
+        { "BarCounter", 9, 5, 3 }, { "SmallTable", 9, 2 }, { "SmallTable", 17, 2 },
+        { "Plant", 18, 5 }, { "Plant", 20, 5 }, { "MenuBoard", 13, 1 },
     })
 
     forCells(9, 20, 1, 4, function(cell)
@@ -123,11 +124,12 @@ RestaurantKinds.All = {
         Color = Color3.fromRGB(74, 190, 120),
         Pictures = { "rice", "egg", "chili" },
         Build = buildThai,
+        Specials = {},
         Dishes = {
             { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" },
                 Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
             { Name = "Fried Egg on Rice", Method = "Fry", Ingredients = { "egg", "rice" },
-                Tip = "Put the food in the pan. Press E when the marker is in the green zone, and take it off when READY." },
+                Tip = "Put the food on the heat. Press E each time the marker is in the green zone, and take it off when READY." },
             { Name = "Thai Iced Tea", Method = "Fresh", Ingredients = { "tea", "milk", "ice" },
                 Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
             { Name = "Tomato Cheese Salad", Method = "Fresh", Ingredients = { "tomato", "cheese", "onion", "basil" },
@@ -147,11 +149,12 @@ RestaurantKinds.All = {
         Color = Color3.fromRGB(240, 90, 80),
         Pictures = { "noodle", "pork", "seaweed" },
         Build = buildRamen,
+        Specials = { "NoodlePot" },
         Dishes = {
             { Name = "Iced Green Tea", Method = "Fresh", Ingredients = { "tea", "water", "ice" },
                 Tip = "Take everything from the fridge, put it together at the plate counter, then serve." },
             { Name = "Simple Ramen", Method = "Boil", Ingredients = { "noodle", "egg" },
-                Tip = "Put the food in the pan. Press E when the marker is in the green zone, and take it off when READY." },
+                Tip = "Put the food on the heat. Press E each time the marker is in the green zone, and take it off when READY." },
             { Name = "Seaweed Ramen", Method = "Boil", Ingredients = { "noodle", "seaweed", "egg" },
                 Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
             { Name = "Pork Ramen", Method = "Boil", Ingredients = { "pork", "noodle", "egg", "garlic" },
@@ -171,21 +174,24 @@ RestaurantKinds.All = {
         Color = Color3.fromRGB(255, 150, 180),
         Pictures = { "coffee", "strawberry", "chocolate" },
         Build = buildCafe,
+        Specials = { "CoffeeMachine", "Grinder", "Microwave", "DisplayCase" },
         Dishes = {
             { Name = "Iced Milk", Method = "Fresh", Ingredients = { "milk", "ice" },
                 Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
+            { Name = "Slice of Cake", Method = "Fresh", Ingredients = { "cake" },
+                Tip = "The cake is ready: take it from the cake display, put it on a plate, and serve." },
             { Name = "Egg Toast", Method = "Fry", Ingredients = { "flour", "egg" },
-                Tip = "Put the food in the pan. Press E when the marker is in the green zone, and take it off when READY." },
-            { Name = "Iced Coffee", Method = "Fresh", Ingredients = { "coffee", "milk", "ice" },
-                Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
+                Tip = "Put the food on the heat. Press E each time the marker is in the green zone, and take it off when READY." },
+            { Name = "Iced Coffee", Method = "Brew", Ingredients = { "coffee", "milk", "ice" },
+                Tip = "Grind the beans, then brew them in the espresso machine. Milk and ice are added on the plate." },
             { Name = "Strawberry Milk", Method = "Fresh", Ingredients = { "strawberry", "milk", "ice" },
                 Tip = "Some food has to be cut. Tap E at the prep counter until everything is chopped." },
             { Name = "Pancakes", Method = "Fry", Ingredients = { "flour", "milk", "egg" },
                 Tip = "Customers pay extra when you hit the green zone every time." },
+            { Name = "Hot Chocolate", Method = "Heat", Ingredients = { "chocolate", "milk" },
+                Tip = "Heat it up in the microwave." },
             { Name = "Strawberry Pancakes", Method = "Fry", Ingredients = { "flour", "milk", "egg", "strawberry" },
-                Tip = "Harder dishes need more hits in the green zone. Chop first, then fry." },
-            { Name = "Chocolate Cake", Method = "Bake", Ingredients = { "flour", "egg", "milk", "chocolate", "strawberry" },
-                Tip = "Baking is the slowest, so start it early. Next, create a dish of your own in MANAGE > Menu!" },
+                Tip = "Harder dishes have more skill checks. Next, create a dish of your own in MANAGE > Menu!" },
         },
     },
 }

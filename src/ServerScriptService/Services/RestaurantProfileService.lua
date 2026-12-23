@@ -11,6 +11,8 @@ local RestaurantProfileTemplate = require(
 local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
 local StandardMenu = require(script.Parent:WaitForChild("StandardMenu"))
 
+local MAX_TRANSACTIONS = 50
+
 local RestaurantProfileService = {}
 
 local ProfilesById = {}
@@ -31,6 +33,27 @@ local function deepCopy(original)
 end
 
 -- Reopens the player's saved restaurant, or creates their first one.
+local function replaceCounter(building, id)
+    for _, entry in ipairs(building.Furniture) do
+        if entry.Id == id then
+            return
+        end
+    end
+
+    for _, entry in ipairs(building.Furniture) do
+        if entry.Id == "Counter" then
+            entry.Id = id
+
+            -- A counter towards the guests has the cook behind it.
+            if entry.R == 0 and entry.Z < 9 then
+                entry.R = 2
+            end
+
+            return
+        end
+    end
+end
+
 function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     local profile = playerProfile.Restaurants[1]
 
@@ -53,6 +76,15 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     if profile.DataVersion < 4 then
         profile.Building = RestaurantKinds.Get(profile.Kind).Build()
         profile.DataVersion = 4
+    end
+
+    -- Version 5 has special kitchen stations. Spare counters become those of this kind.
+    if profile.DataVersion < 5 then
+        for _, id in ipairs(RestaurantKinds.Get(profile.Kind).Specials) do
+            replaceCounter(profile.Building, id)
+        end
+
+        profile.DataVersion = 5
     end
 
     profile.Building.Storeys = profile.Building.Storeys or 1
@@ -79,6 +111,24 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     print("[RestaurantProfile] ID:", restaurantId)
 
     return profile
+end
+
+-- One-way transfer: restaurant to owner. The caller checks the amount.
+function RestaurantProfileService:Collect(profile, playerProfile, amount)
+    profile.Business.Balance -= amount
+    playerProfile.Economy.Cash += amount
+
+    profile.Transactions = profile.Transactions or {}
+    table.insert(profile.Transactions, {
+        Type = "Collection",
+        Amount = amount,
+        Timestamp = os.time(),
+        PlayerUserId = profile.Identity.OwnerUserId,
+    })
+
+    if #profile.Transactions > MAX_TRANSACTIONS then
+        table.remove(profile.Transactions, 1)
+    end
 end
 
 -- A new beginning on the same plot. The name, the money and the history stay.

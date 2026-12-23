@@ -33,6 +33,7 @@ local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
 local QUEUE_GAP = 3.5 -- studs
+local SEAT_REACH = 1.8 * LayoutRules.CELL -- from where they stand to the seat
 
 -- How customers feel while they wait: { part of the time that is left, face, color }
 local MOODS = {
@@ -395,7 +396,12 @@ local function findSeat(model, building, party)
 
         for _, entry in ipairs(building.Furniture) do
             if entry.Uid == seat:GetAttribute("Uid") then
-                if LayoutRules.FindPath(building, entry, offset.X, offset.Z) then
+                local path = LayoutRules.FindPath(building, entry, offset.X, offset.Z)
+                local last = path and path[#path]
+
+                -- Not through the table to its other side
+                if last and math.abs(last.X - offset.X) <= SEAT_REACH
+                    and math.abs(last.Z - offset.Z) <= SEAT_REACH then
                     return seat, entry
                 end
             end
@@ -493,6 +499,7 @@ local function visit(model, profile, visitor, party, wantedDish)
     end
 
     local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
+    sitTrack.Priority = Enum.AnimationPriority.Action -- over the walking legs
     sitTrack:Play()
 
     Npc.Say(npc, "")
@@ -527,7 +534,8 @@ local function visit(model, profile, visitor, party, wantedDish)
     end
 
     local wayOut = reverse(wayIn)
-    sitTrack:Stop()
+    Npc.Say(npc, "")
+    sitTrack:Stop(0)
     Npc.StandUp(npc, seat, toPoints(model, wayOut)[1])
     leave(model, npc, humanoid, wayOut)
 end

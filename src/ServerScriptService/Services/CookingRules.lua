@@ -43,6 +43,7 @@ local GOOD_PAIRS = {
     coffee = { "milk", "ice", "chocolate" },
     chocolate = { "milk", "flour", "strawberry" },
     strawberry = { "milk", "flour", "ice" },
+    cake = { "strawberry", "chocolate", "coffee" },
 }
 
 local BAD_PAIRS = {
@@ -114,12 +115,13 @@ function CookingRules.GetTaste(recipe)
     local items = recipe.Ingredients
     local taste = BASE_TASTE
 
-    if #items == 1 then
+    -- One plain ingredient is dull, but a cake is a dish by itself.
+    if #items == 1 and items[1].IngredientId ~= "cake" then
         taste -= 0.5
     end
 
     for i, item in ipairs(items) do
-        if recipe.Method == "Fresh"
+        if (recipe.Method == "Fresh" or recipe.Method == "Brew")
             and IngredientCatalog.Get(item.IngredientId).NeedsCooking then
             return 1
         end
