@@ -624,6 +624,7 @@ function CustomerService:Serve(order, quality, share, problem)
     review.Comment = problem or review.Comment
     review.Cut = math.floor(amount * share)
     order.Review = review
+    removeOrder(order) -- at once, so nobody can take this bill again
 
     local payer = order.Customer:FindFirstChild("HumanoidRootPart")
 

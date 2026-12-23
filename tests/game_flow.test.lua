@@ -209,8 +209,12 @@ local function clone(v)
 end
 function methods:GetServerTimeNow() return now end
 function methods:GetDataStore() return self end
-function methods:GetAsync(k) if databaseDown then error("down") end return clone(database[k]) end
-function methods:SetAsync(k, v) database[k] = clone(v) end
+function methods:UpdateAsync(k, change)
+    if databaseDown then error("down") end
+    local v = change(clone(database[k]))
+    if v ~= nil then database[k] = clone(v) end
+    return clone(v)
+end
 
 local lastToast, lastStatus, lastBills = {}, {}, {}
 function methods:FireClient(p, kind, data)
@@ -690,6 +694,27 @@ ink = join("Ink", 1)
 claim(ink, 20)
 assert(#data(ink).Building.Furniture == 15 and #data(ink).Menu == 1 and data(ink).PlayerCash == savedCash)
 
+-- Only one server at a time may write a save
+leave(ink)
+assert(not database.Player_1.Session, "leaving unlocks the save")
+database.Player_1.Session = { Id = "other server", At = os.time() }
+ink = join("Ink", 1)
+local profiles = require(folder.PlayerProfileService)
+assert(not profiles:GetProfile(ink), "the last server is still saving")
+database.Player_1.Session = nil
+database.Player_1.Economy.Cash = 777
+run(4)
+assert(profiles:GetProfile(ink).Economy.Cash == 777, "it waits for the newest save")
+database.Player_1.Session.Id = "other server"
+profiles:GetProfile(ink).Economy.Cash = 1
+leave(ink)
+assert(database.Player_1.Economy.Cash == 777, "a server without the lock cannot save")
+ink = join("Ink", 1)
+run(31)
+assert(profiles:GetProfile(ink), "a crashed server does not lock the player out")
+profiles:GetProfile(ink).Economy.Cash = savedCash
+claim(ink, 20)
+
 -- If loading fails, the real save must survive
 leave(ink)
 databaseDown = true
@@ -699,6 +724,36 @@ assert(ink:GetAttribute("SaveDisabled"))
 claim(ink, 5)
 leave(ink)
 assert(database.Player_1.Economy.Cash == savedCash, "a failed load never overwrites the save")
+
+databaseDown = false
+
+-- Every dish of the standard menu, from the first to the last, cooked by a new player
+do
+    local new1 = join("Newbie", 7)
+    claim(new1, 8)
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
+    local served = 0
+    while data(new1).HasLessons do
+        served = served + 1
+        local lesson = profile.Menu.Items[#profile.Menu.Items]
+        assert(served < 60, "stuck at " .. lesson.Name)
+        run(300, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
+        takeBill(new1, new1)
+        local bill = lastStatus[new1].Bill
+        cookBill(new1, new1)
+        -- The food may be ready before the customer sits down
+        run(20, function() return bill.Customer.HumanoidRootPart:FindFirstChild("ServePrompt") end)
+        bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(new1)
+        for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
+            assert(order.Customer ~= bill.Customer, "a served bill is gone at once")
+        end
+        local sale = profile.SalesHistory[#profile.SalesHistory]
+        assert(sale.Dish == bill.Dish and sale.Stars >= 3, bill.Dish .. " " .. sale.Stars .. " " .. sale.Comment)
+        if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
+    end
+    assert(#profile.Menu.Items == 10)
+    leave(new1)
+end
 
 -- The grid
 local Layout = require(shared.LayoutRules)

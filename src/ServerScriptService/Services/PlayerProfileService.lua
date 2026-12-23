@@ -1,5 +1,6 @@
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -11,6 +12,9 @@ local PlayerProfileService = {}
 
 local AUTOSAVE_SECONDS = 180
 local ATTEMPTS = 3
+local LOCK_SECONDS = AUTOSAVE_SECONDS * 2 + 60 -- a lock this old is from a server that crashed
+local LOCK_WAIT_SECONDS = 30
+local LOCK_CHECK_SECONDS = 3
 local STUDIO_CASH = 500000
 
 local Profiles = {}
@@ -52,24 +56,78 @@ local function withRetries(callback)
     return success, result
 end
 
--- shortcut: no session lock, so a very fast server hop can load the previous save.
--- Add one (e.g. ProfileStore) before items are traded or bought with Robux.
-local function save(player, profile)
+local function disableSaving(player)
+    saveDisabled[player] = true
+    player:SetAttribute("SaveDisabled", true)
+end
+
+-- Each visit locks the save with its own id (profile.Session), so a server that the
+-- player has already left can never overwrite newer progress. isLast opens the lock.
+local function save(player, profile, isLast)
     if saveDisabled[player] then
         return
     end
 
     savesRunning += 1
 
+    local sessionId = profile.Session.Id
+    local isOurs
+
     local success, result = withRetries(function()
-        store:SetAsync("Player_" .. player.UserId, profile)
+        store:UpdateAsync("Player_" .. player.UserId, function(old)
+            isOurs = old ~= nil and old.Session ~= nil and old.Session.Id == sessionId
+
+            if not isOurs then
+                return nil
+            end
+
+            local data = deepCopy(profile)
+            data.Session = not isLast and { Id = sessionId, At = os.time() } or nil
+
+            return data
+        end)
     end)
 
     savesRunning -= 1
 
     if not success then
         warn("[PlayerProfile] Save failed for", player.Name, result)
+    elseif not isOurs then
+        print("[PlayerProfile] Another server has the save of", player.Name)
+        disableSaving(player)
     end
+end
+
+-- Returns success, and the save (or what went wrong). Waits a little if the player's
+-- last server is still saving, then takes over.
+local function load(player)
+    local waitUntil = os.clock() + LOCK_WAIT_SECONDS
+    local success, result, isLocked
+
+    repeat
+        success, result = withRetries(function()
+            return store:UpdateAsync("Player_" .. player.UserId, function(old)
+                local session = old and old.Session
+                isLocked = session ~= nil and os.time() - session.At < LOCK_SECONDS
+                    and os.clock() < waitUntil
+
+                if isLocked then
+                    return nil
+                end
+
+                local data = old or deepCopy(PlayerProfileTemplate)
+                data.Session = { Id = HttpService:GenerateGUID(false), At = os.time() }
+
+                return data
+            end)
+        end)
+
+        if success and isLocked then
+            task.wait(LOCK_CHECK_SECONDS)
+        end
+    until not success or not isLocked or not player.Parent
+
+    return success, result
 end
 
 function PlayerProfileService:GetProfile(player)
@@ -83,21 +141,22 @@ function PlayerProfileService:LoadProfile(player)
 
     loading[player] = true
 
-    local success, saved = withRetries(function()
-        return store:GetAsync("Player_" .. player.UserId)
-    end)
+    local success, saved = load(player)
 
     loading[player] = nil
 
     if not player.Parent then
+        if success and saved then
+            save(player, saved, true)
+        end
+
         return
     end
 
     if not success then
         -- Saving now would overwrite real progress with a new profile.
         warn("[PlayerProfile] Load failed, saving is off for", player.Name, saved)
-        saveDisabled[player] = true
-        player:SetAttribute("SaveDisabled", true)
+        disableSaving(player)
     end
 
     local profile = success and saved or deepCopy(PlayerProfileTemplate)
@@ -120,7 +179,7 @@ function PlayerProfileService:ReleaseProfile(player)
     Profiles[player] = nil
 
     if profile then
-        save(player, profile)
+        save(player, profile, true)
         print("[PlayerProfile] Released:", player.Name)
     end
 
