@@ -2,6 +2,7 @@
 -- Characters that customers and chefs share: creating, walking, talking.
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WALK_ANIMATION = "rbxassetid://507777826"
@@ -10,9 +11,16 @@ local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
 
 local NPC_GROUP = "Npc"
 local BUILDING_GROUP = "Building"
+local PLAYER_GROUP = "Player"
+
+local ARRIVED = 1.6 -- studs; Roblox stops a character a little before its goal
+local STUCK_SECONDS = 2.5
+local SIT_SECONDS = 0.35
 
 PhysicsService:RegisterCollisionGroup(NPC_GROUP)
 PhysicsService:RegisterCollisionGroup(BUILDING_GROUP)
+PhysicsService:RegisterCollisionGroup(PLAYER_GROUP)
+PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, PLAYER_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, BUILDING_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, NPC_GROUP, false)
 
@@ -26,6 +34,28 @@ local function setGroup(instance, group)
             descendant.CollisionGroup = group
         end
     end
+end
+
+-- Players do not block the way of customers.
+local function onPlayer(player)
+    player.CharacterAdded:Connect(function(character)
+        setGroup(character, PLAYER_GROUP)
+        character.DescendantAdded:Connect(function(descendant)
+            if descendant:IsA("BasePart") then
+                descendant.CollisionGroup = PLAYER_GROUP
+            end
+        end)
+    end)
+
+    if player.Character then
+        setGroup(player.Character, PLAYER_GROUP)
+    end
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+
+for _, player in ipairs(Players:GetPlayers()) do
+    onPlayer(player)
 end
 
 -- Paths already go around furniture and walls. Not touching them means a character
@@ -168,6 +198,11 @@ function Npc.Face(npc, direction)
     end
 end
 
+local function glide(root, goal)
+    TweenService:Create(root, TweenInfo.new(SIT_SECONDS), { CFrame = goal }):Play()
+    task.wait(SIT_SECONDS)
+end
+
 -- Puts the character on the seat, facing the way the seat faces. Seat:Sit() left them
 -- beside it. Anchored, so nothing can push them off.
 function Npc.SitOn(npc, seat)
@@ -175,14 +210,22 @@ function Npc.SitOn(npc, seat)
 
     seat.Disabled = true -- no player may sit on their lap
     root.Anchored = true
-    root.CFrame = seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0)
+    glide(root, seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0))
 end
 
-function Npc.StandUp(npc, seat)
+-- position is where to stand, or nil if the character is going to be removed.
+function Npc.StandUp(npc, seat, position)
     seat.Disabled = false
 
-    if npc and npc:FindFirstChild("HumanoidRootPart") then
-        npc.HumanoidRootPart.Anchored = false
+    local root = position and npc:FindFirstChild("HumanoidRootPart")
+
+    if root then
+        glide(root, CFrame.new(position))
+        root.Anchored = false
+
+        if npc:IsDescendantOf(Workspace) then
+            root:SetNetworkOwner(nil)
+        end
     end
 end
 
@@ -203,6 +246,12 @@ function Npc.LoadAnimation(humanoid, id)
     return tracks[humanoid][id]
 end
 
+local function getFlatDistance(npc, point)
+    local offset = npc:GetPivot().Position - point
+
+    return Vector3.new(offset.X, 0, offset.Z).Magnitude
+end
+
 -- Returns false if the character was removed on the way.
 function Npc.Walk(npc, humanoid, points)
     if not npc:IsDescendantOf(Workspace) then
@@ -210,32 +259,34 @@ function Npc.Walk(npc, humanoid, points)
     end
 
     local track = Npc.LoadAnimation(humanoid, WALK_ANIMATION)
-    track:Play()
 
     for _, point in ipairs(points) do
-        local distance = (npc:GetPivot().Position - point).Magnitude
-        local deadline = os.clock() + distance / humanoid.WalkSpeed + 3
+        local distance = getFlatDistance(npc, point)
+        local nearest = distance
+        local nearestAt = os.clock()
         local moveAgainAt = 0
 
-        while npc:IsDescendantOf(Workspace) do
-            local offset = npc:GetPivot().Position - point
-
-            if Vector3.new(offset.X, 0, offset.Z).Magnitude < 1 then
-                break
+        while distance > ARRIVED and npc:IsDescendantOf(Workspace) do
+            if not track.IsPlaying then
+                track:Play()
             end
 
             -- Roblox gives up on MoveTo after 8 seconds.
             if os.clock() >= moveAgainAt then
-                moveAgainAt = os.clock() + 4
+                moveAgainAt = os.clock() + 2
                 humanoid:MoveTo(point)
             end
 
-            if os.clock() > deadline then
+            task.wait(0.1)
+            distance = getFlatDistance(npc, point)
+
+            if distance < nearest - 0.3 then
+                nearest, nearestAt = distance, os.clock()
+            elseif os.clock() - nearestAt > STUCK_SECONDS then
+                -- Something is in the way; this should not happen.
                 npc:PivotTo(CFrame.new(point))
                 break
             end
-
-            task.wait(0.1)
         end
     end
 

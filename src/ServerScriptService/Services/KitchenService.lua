@@ -159,6 +159,12 @@ local function sendStatus(player)
     if order then
         local step, text, lines = KitchenRules.GetGuide(order.Recipe, getPlaces(player, cook))
 
+        local allNames = {}
+
+        for _, recipe in ipairs(order.Recipes) do
+            table.insert(allNames, recipe.Name)
+        end
+
         status.Bill = {
             Number = order.Number,
             Dish = order.Recipe.Name,
@@ -167,6 +173,8 @@ local function sendStatus(player)
             Step = step,
             Text = text,
             Price = order.Price,
+            Position = order.Served + 1,
+            Dishes = allNames,
             Tip = StandardMenu.GetTip(getProfile(order.Model), order.Recipe),
             Customer = order.Customer,
             OwnerUserId = order.Model:GetAttribute("OwnerUserId"),
@@ -187,6 +195,17 @@ local function sendStatusToKitchen(model)
 end
 
 ---------------------------------------------------------------- bills
+
+-- The dishes that are still to come
+local function getDishNames(order)
+    local names = {}
+
+    for index = order.Served + 1, #order.Recipes do
+        table.insert(names, order.Recipes[index].Name)
+    end
+
+    return names
+end
 
 local function addPaper(folder, station, order, offset)
     local paper = Instance.new("Part")
@@ -209,7 +228,7 @@ local function addPaper(folder, station, order, offset)
     label.TextColor3 = Color3.fromRGB(40, 36, 32)
     label.TextScaled = true
     label.Font = Enum.Font.Code
-    label.Text = "#" .. order.Number .. "\n" .. order.Recipe.Name
+    label.Text = "#" .. order.Number .. "\n" .. table.concat(getDishNames(order), "\n")
     label.Parent = gui
 
     paper.Parent = folder
@@ -722,6 +741,12 @@ local function onStation(player, station, pressedAt)
         for _, order in ipairs(CustomerService:GetOrders(model)) do
             if order.Printed and not order.ByChef then
                 local ids = {}
+                local names = getDishNames(order)
+                local total = 0
+
+                for index = order.Served + 1, #order.Recipes do
+                    total += order.Recipes[index].Price
+                end
 
                 for _, item in ipairs(order.Recipe.Ingredients) do
                     table.insert(ids, item.IngredientId)
@@ -730,12 +755,13 @@ local function onStation(player, station, pressedAt)
                 table.insert(bills, {
                     Number = order.Number,
                     Dish = order.Recipe.Name,
+                    Dishes = names,
                     Method = order.Recipe.Method,
                     Taken = order.Taken,
                     IsMine = order == cook.Order,
                     SecondsLeft = CustomerService:GetSecondsLeft(order),
                     Patience = CookingRules.PATIENCE_SECONDS,
-                    Price = order.Price,
+                    Price = total,
                     Ingredients = ids,
                 })
             end
@@ -784,6 +810,7 @@ local function onServeRequested(player, order)
 
     local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
     local quality, problem, skill = KitchenRules.Judge(order.Recipe, cook.Plate)
+    local recipe = order.Recipe -- serving moves the bill on to the next dish
     local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem, skill)
 
     if not review then
@@ -795,7 +822,7 @@ local function onServeRequested(player, order)
 
     for other, otherCook in pairs(cooks) do
         if otherCook.Order == order then
-            otherCook.Order = nil
+            otherCook.Order = not order.Review and order or nil
             sendStatus(other)
         end
     end
@@ -803,7 +830,7 @@ local function onServeRequested(player, order)
     sendStatus(player)
 
     local restaurant = getProfile(order.Model)
-    local unlocked = StandardMenu.OnServed(restaurant, order.Recipe, quality)
+    local unlocked = StandardMenu.OnServed(restaurant, recipe, quality)
 
     if unlocked then
         order.Model:SetAttribute("MenuSize", #restaurant.Menu.Items)
@@ -820,6 +847,7 @@ local function onServeRequested(player, order)
             .. (review.IsSpoiled and "  (half price, no tip)" or "")
             .. (review.Tip > 0 and "  tip ฿" .. review.Tip or "")
             .. (review.SkillBonus > 0 and "  skill ฿" .. review.SkillBonus or "")
+            .. (not order.Review and "\nNext: " .. order.Recipe.Name or "")
             .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
     end
 end

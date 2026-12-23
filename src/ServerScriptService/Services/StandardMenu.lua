@@ -66,9 +66,15 @@ local function unlockFrom(profile, index)
 end
 
 -- For new restaurants, and for those from before the standard menu or with its old order.
+-- They start with a drink and the first real dish, because nobody comes only to drink.
 function StandardMenu.Start(profile)
     if not profile.Lesson then
-        unlockFrom(profile, 1)
+        profile.Lesson = 1
+        add(profile, 1)
+    end
+
+    if profile.Lesson == 1 then
+        unlockFrom(profile, 2)
         return
     end
 
@@ -96,9 +102,13 @@ function StandardMenu.IsFinished(profile)
     return profile.Lesson > #getDishes(profile)
 end
 
--- What the newest dish teaches, or nil for any other dish.
+function StandardMenu.IsLesson(profile, recipe)
+    return recipe.Standard ~= nil and recipe.Standard == profile.Lesson
+end
+
+-- What a new dish teaches, or nil for any other dish. The first two are new together.
 function StandardMenu.GetTip(profile, recipe)
-    if recipe.Standard and recipe.Standard == profile.Lesson then
+    if StandardMenu.IsLesson(profile, recipe) or recipe.Standard == 1 and profile.Lesson == 2 then
         return getDishes(profile)[recipe.Standard].Tip
     end
 end

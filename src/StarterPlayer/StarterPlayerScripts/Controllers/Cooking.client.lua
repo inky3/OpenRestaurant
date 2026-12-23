@@ -163,7 +163,14 @@ local function showBill()
     end
 
     addBillText("BILL #" .. data.Number .. "   ฿" .. data.Price, 14)
-    addBillText(data.Dish, 18, INK, Enum.Font.GothamBold)
+
+    -- What this customer ordered, and which dish is next
+    for index, name in ipairs(data.Dishes) do
+        local isNow = index == data.Position
+        addBillText((isNow and "➜ " or index < data.Position and "✓ " or "    ") .. name, isNow and 18 or 14,
+            index < data.Position and Color3.fromRGB(60, 130, 80) or INK, Enum.Font.GothamBold)
+    end
+
     addBillText(data.Method == "Fresh" and "Serve fresh" or "Method: " .. data.Method, 13)
     billTime = addBillText("", 13)
     addBillText("- - - - - - - - - - - -", 13)
@@ -326,9 +333,9 @@ local function addBillCard(data, order)
     number.TextColor3 = INK
     round(number, 8)
 
-    addText(data.Dish, 18, UDim2.fromOffset(68, 6), UDim2.new(1, -78, 0, 40))
+    addText(table.concat(data.Dishes, "\n+ "), #data.Dishes > 1 and 14 or 18, UDim2.fromOffset(68, 4), UDim2.new(1, -78, 0, 44))
     addText((data.Method == "Fresh" and "No cooking" or data.Method) .. "   ฿" .. data.Price, 14,
-        UDim2.fromOffset(12, 44), UDim2.new(1, -24, 0, 20), Enum.Font.GothamMedium)
+        UDim2.fromOffset(12, 48), UDim2.new(1, -24, 0, 18), Enum.Font.GothamMedium)
 
     for index, id in ipairs(data.Ingredients) do
         if index <= 5 then

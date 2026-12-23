@@ -22,6 +22,8 @@ local CustomerService = {
 local WALK_SPEED = 12
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
+local DRINK_CHANCE = 0.45 -- to go with the food
+local SECOND_DISH_CHANCE = 0.15
 local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
@@ -65,33 +67,79 @@ local function getState(model)
     return state
 end
 
--- Prefers what nobody is waiting for, so the orders differ.
-local function chooseDish(profile, orders)
-    local affordable, notOrdered = {}, {}
+-- Removes and returns a random dish, if possible one that nobody is waiting for.
+local function takeDish(dishes, isOrdered)
+    local notOrdered = {}
+
+    for _, recipe in ipairs(dishes) do
+        if not isOrdered[recipe] then
+            table.insert(notOrdered, recipe)
+        end
+    end
+
+    local recipe = pick(#notOrdered > 0 and notOrdered or dishes)
+    table.remove(dishes, table.find(dishes, recipe))
+
+    return recipe
+end
+
+-- What one customer orders: food, and often a drink, which comes first. wantedDish is
+-- on it for sure. Returns an empty list if everything is too expensive.
+local function chooseDishes(profile, orders, wantedDish)
+    local food, drinks = {}, {}
     local isOrdered = {}
+    local lesson
 
     for _, order in ipairs(orders) do
-        isOrdered[order.Recipe] = true
+        for _, recipe in ipairs(order.Recipes) do
+            isOrdered[recipe] = true
+        end
     end
 
     for _, recipe in ipairs(profile.Menu.Items) do
         local budget = CookingRules.GetFairPrice(recipe) * (1 + math.random() * 0.6)
 
-        if recipe.Price <= budget and StandardMenu.GetTip(profile, recipe)
-            and not isOrdered[recipe] and math.random() < LESSON_CHANCE then
-            return recipe
-        elseif recipe.Price <= budget then
-            table.insert(affordable, recipe)
+        if recipe == wantedDish or recipe.Price <= budget then
+            table.insert(CookingRules.IsDrink(recipe) and drinks or food, recipe)
 
-            if not isOrdered[recipe] then
-                table.insert(notOrdered, recipe)
+            if StandardMenu.IsLesson(profile, recipe) and not isOrdered[recipe]
+                and math.random() < LESSON_CHANCE then
+                lesson = recipe
             end
         end
     end
 
-    if #affordable > 0 then
-        return pick(#notOrdered > 0 and notOrdered or affordable)
+    local first = wantedDish and table.find(profile.Menu.Items, wantedDish) and wantedDish or lesson
+    local chosen = {}
+
+    if first and not CookingRules.IsDrink(first) then
+        table.remove(food, table.find(food, first))
+        table.insert(chosen, first)
+    elseif #food > 0 then
+        table.insert(chosen, takeDish(food, isOrdered))
     end
+
+    if #food > 0 and math.random() < SECOND_DISH_CHANCE then
+        table.insert(chosen, takeDish(food, isOrdered))
+    end
+
+    if first and CookingRules.IsDrink(first) then
+        table.insert(chosen, 1, first)
+    elseif #drinks > 0 and (#chosen == 0 or math.random() < DRINK_CHANCE) then
+        table.insert(chosen, 1, takeDish(drinks, isOrdered))
+    end
+
+    return chosen
+end
+
+local function getNames(recipes)
+    local names = {}
+
+    for _, recipe in ipairs(recipes) do
+        table.insert(names, recipe.Name)
+    end
+
+    return table.concat(names, " + ")
 end
 
 -- Bills start at the cashier (WaitingOrders) and hang in the kitchen once they are
@@ -159,14 +207,17 @@ local function waitForFood(npc, order)
     removeOrder(order)
 end
 
-local function createOrder(model, npc, seat, recipe, isPrinted)
+-- Recipe and Price are the dish that has to come next. Served counts the ones before it.
+local function createOrder(model, npc, seat, recipes, isPrinted)
     local state = getState(model)
     state.LastNumber += 1
 
     local order = {
         Number = state.LastNumber,
-        Recipe = recipe,
-        Price = recipe.Price,
+        Recipes = recipes,
+        Served = 0,
+        Recipe = recipes[1],
+        Price = recipes[1].Price,
         Model = model,
         Customer = npc,
         Seat = seat,
@@ -237,7 +288,7 @@ local function leaveQueue(state, npc)
 end
 
 -- Returns the order, or nil after the customer has left.
-local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
+local function orderAtCashier(model, building, npc, humanoid, seat, recipes)
     local state = getState(model)
     local deadline = os.clock() + QUEUE_SECONDS
 
@@ -271,11 +322,11 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
         Npc.Face(npc, toCashier)
-        Npc.Say(npc, recipe and recipe.Name .. ", please!" or "💸 Too expensive!")
+        Npc.Say(npc, #recipes > 0 and getNames(recipes) .. ", please!" or "💸 Too expensive!")
         task.wait(2)
 
-        if recipe and npc:IsDescendantOf(Workspace) then
-            order = createOrder(model, npc, seat, recipe, true)
+        if #recipes > 0 and npc:IsDescendantOf(Workspace) then
+            order = createOrder(model, npc, seat, recipes, true)
         end
     end
 
@@ -403,21 +454,16 @@ local function visit(model, profile, visitor, party, wantedDish)
 
     local seatOffset = seat.Position - center
 
-    local recipe = chooseDish(profile, getState(model).Orders)
-
-    if recipe and wantedDish and table.find(profile.Menu.Items, wantedDish) then
-        recipe = wantedDish
-    end
-
+    local recipes = chooseDishes(profile, getState(model).Orders, wantedDish)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
     local order
 
-    if not recipe and #profile.Menu.Items > 0 then
+    if #recipes == 0 and #profile.Menu.Items > 0 then
         CookingRules.AddReview(profile.Ratings, { Price = 1 })
     end
 
     if not atTable then
-        order = orderAtCashier(model, building, npc, humanoid, seat, recipe)
+        order = orderAtCashier(model, building, npc, humanoid, seat, recipes)
 
         if not order then
             return
@@ -435,13 +481,18 @@ local function visit(model, profile, visitor, party, wantedDish)
 
     Npc.SitOn(npc, seat)
 
+    -- The restaurant may have closed for good while they sat down.
+    if not npc:IsDescendantOf(Workspace) then
+        return
+    end
+
     local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
     sitTrack:Play()
 
     Npc.Say(npc, "")
 
-    if atTable and recipe then
-        order = createOrder(model, npc, seat, recipe, false)
+    if atTable and #recipes > 0 then
+        order = createOrder(model, npc, seat, recipes, false)
     end
 
     if order then
@@ -469,12 +520,9 @@ local function visit(model, profile, visitor, party, wantedDish)
         return
     end
 
-    sitTrack:Stop()
-    Npc.StandUp(npc, seat)
-    task.wait(0.2)
-
     local wayOut = reverse(wayIn)
-    npc:PivotTo(CFrame.new(toPoints(model, wayOut)[1]))
+    sitTrack:Stop()
+    Npc.StandUp(npc, seat, toPoints(model, wayOut)[1])
     leave(model, npc, humanoid, wayOut)
 end
 
@@ -490,7 +538,7 @@ local function spawnCustomer(model, profile, party, wantedDish)
         leaveQueue(state, visitor.Npc)
 
         if visitor.Seat then
-            Npc.StandUp(visitor.Npc, visitor.Seat)
+            Npc.StandUp(nil, visitor.Seat)
             state.TakenSeats[visitor.Seat] = nil
 
             if state.AtCashier == visitor.Seat then
@@ -643,7 +691,8 @@ end
 
 -- Pays the restaurant, minus the share (0 to 1) of whoever cooked it.
 -- problem is the customer's complaint, or nil. skill (0 to 1) is for the bonus.
--- Returns the review, or nil if the customer is already gone.
+-- Returns the review, or nil if the customer is already gone. After the last dish the
+-- order has a Review; before that, its Recipe is the next one.
 function CustomerService:Serve(order, quality, share, problem, skill)
     local profile = RestaurantProfileService:GetRestaurant(
         order.Model:GetAttribute("RestaurantId")
@@ -661,8 +710,6 @@ function CustomerService:Serve(order, quality, share, problem, skill)
 
     review.Comment = problem or review.Comment
     review.Cut = math.floor(amount * share)
-    order.Review = review
-    removeOrder(order) -- at once, so nobody can take this bill again
 
     local payer = order.Customer:FindFirstChild("HumanoidRootPart")
 
@@ -681,7 +728,6 @@ function CustomerService:Serve(order, quality, share, problem, skill)
     business.TotalExpenses += review.Cut
     business.TotalRevenue += amount
     business.TotalOrders += 1
-    business.TotalCustomers += 1
 
     CookingRules.AddReview(profile.Ratings, review)
 
@@ -695,6 +741,20 @@ function CustomerService:Serve(order, quality, share, problem, skill)
 
     if #profile.SalesHistory > MAX_SALES_HISTORY then
         table.remove(profile.SalesHistory, 1)
+    end
+
+    order.Served += 1
+    local nextRecipe = order.Recipes[order.Served + 1]
+
+    if nextRecipe then
+        order.Recipe = nextRecipe
+        order.Price = nextRecipe.Price
+        order.CreatedAt = os.clock() -- happy again, for now
+        onOrdersChanged(order.Model)
+    else
+        business.TotalCustomers += 1
+        order.Review = review
+        removeOrder(order) -- at once, so nobody can take this bill again
     end
 
     return review

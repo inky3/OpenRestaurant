@@ -68,7 +68,7 @@ CFrame = {
     Angles = function() return any end,
 }
 Color3, UDim2, UDim, Vector2, Enum = any, any, any, any, any
-NumberRange, NumberSequence, ColorSequence = any, any, any
+NumberRange, NumberSequence, ColorSequence, TweenInfo = any, any, any, any
 
 local function signal()
     local handlers = {}
@@ -83,7 +83,7 @@ local instanceMeta = {}
 local function new(class, name)
     return setmetatable({ _p = { ClassName = class, Name = name or class, Position = vec(0, 0, 0) }, _c = {}, _a = {}, _s = {} }, instanceMeta)
 end
-local SIGNALS = { Triggered = 1, Destroying = 1, CharacterAdded = 1, ChildAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, OnServerEvent = 1 }
+local SIGNALS = { Triggered = 1, Destroying = 1, CharacterAdded = 1, ChildAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, DescendantAdded = 1, OnServerEvent = 1 }
 instanceMeta.__index = function(o, k)
     if methods[k] then return methods[k] end
     if SIGNALS[k] then
@@ -156,6 +156,7 @@ function methods:Sit(h) h.Sit = true end
 function methods:EquipTool(t) t.Parent = self.Parent end
 function methods:GetPlayingAnimationTracks() return {} end
 function methods:Play() end
+function methods:Create() return self end
 function methods:AddItem() end
 function methods:LoadAnimation() return { Play = function() end, Stop = function() end } end
 Instance = { new = new }
@@ -374,9 +375,10 @@ do -- 8 + 16 + 24 plots in rings around the square
 end
 local id = data(ink).RestaurantId
 
--- Every restaurant starts with one easy dish
+-- Every restaurant starts with a drink and a dish
 local menu = data(ink).Menu
-assert(#menu == 1 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
+assert(#menu == 2 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
+assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[2].RecipeId }))
 assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[1].RecipeId }))
 assert(#data(ink).Menu == 0 and not data(ink).HasLessons, "deleting the lesson dish ends the lessons")
 assert(data(ink).IsOpen, "a new restaurant opens at once")
@@ -780,7 +782,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
     assert(call(new1, "ChooseKind", { Kind = kind }) and not new1:GetAttribute("NeedsKind"))
     claim(new1, 8)
     local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
-    local served = 0
+    local served, sawTwo = 0, false
     while data(new1).HasLessons do
         served = served + 1
         local lesson = profile.Menu.Items[#profile.Menu.Items]
@@ -788,21 +790,35 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         run(300, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
         takeBill(new1, new1)
         for _, choice in ipairs(lastBills[new1]) do
-            if choice.Dish == lesson.Name then send(new1, "TakeBill", choice.Number) end
+            if table.concat(choice.Dishes, "|"):find(lesson.Name, 1, true) then send(new1, "TakeBill", choice.Number) end
         end
         local bill = lastStatus[new1].Bill
-        cookBill(new1, new1)
-        -- The food may be ready before the customer sits down
-        run(20, function() return bill.Customer.HumanoidRootPart:FindFirstChild("ServePrompt") end)
-        bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(new1)
+        assert(#bill.Dishes == 1 or not bill.Dishes[1]:find("Rice") or not bill.Dishes[2]:find("Iced"), "drinks come first")
+        sawTwo = sawTwo or #bill.Dishes > 1
+        local sale
+        for number = 1, #bill.Dishes do
+            local now1 = lastStatus[new1].Bill
+            assert(now1.Customer == bill.Customer and now1.Position == number and now1.Dish == bill.Dishes[number])
+            cookBill(new1, new1)
+            -- The food may be ready before the customer sits down
+            run(20, function() return bill.Customer.HumanoidRootPart:FindFirstChild("ServePrompt") end)
+            bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(new1)
+            sale = profile.SalesHistory[#profile.SalesHistory]
+            assert(sale.Dish == bill.Dishes[number] and sale.Stars >= 3, sale.Dish .. " " .. sale.Stars .. " " .. sale.Comment)
+        end
+        assert(not lastStatus[new1].Bill, "the bill is done")
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
             assert(order.Customer ~= bill.Customer, "a served bill is gone at once")
         end
-        local sale = profile.SalesHistory[#profile.SalesHistory]
-        assert(sale.Dish == bill.Dish and sale.Stars >= 3, bill.Dish .. " " .. sale.Stars .. " " .. sale.Comment)
+        for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
+            local hasFood = false
+            for _, recipe in ipairs(order.Recipes) do hasFood = hasFood or not require(folder.CookingRules).IsDrink(recipe) end
+            assert(hasFood, "nobody comes only to drink")
+        end
         if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
     end
     assert(#profile.Menu.Items == 10 and profile.Kind == kind)
+    assert(sawTwo, "some bills have more than one dish")
     if kind == "Cafe" then
         -- Another kind on the same plot
         local over = { RestaurantId = data(new1).RestaurantId, Kind = "Ramen" }
@@ -812,7 +828,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         local balance = data(new1).Balance
         assert(not call(new1, "StartOver", { RestaurantId = over.RestaurantId, Kind = "Casino" }))
         assert(call(new1, "StartOver", over))
-        assert(data(new1).Balance == balance and #data(new1).Menu == 1 and data(new1).Menu[1].Name == "Iced Green Tea")
+        assert(data(new1).Balance == balance and #data(new1).Menu == 2 and data(new1).Menu[1].Name == "Iced Green Tea")
         assert(data(new1).IsOpen)
     end
     leave(new1)
@@ -925,8 +941,8 @@ for _, kind in ipairs(require(shared.RestaurantKinds).All) do
 local lessons = { Kind = kind.Id, Menu = { Items = {} } }
 Standard.Start(lessons)
 Standard.Start(lessons)
-assert(#lessons.Menu.Items == 1)
-assert(not Standard.OnServed(lessons, lessons.Menu.Items[1], 0.2), "badly cooked food teaches nothing")
+assert(#lessons.Menu.Items == 2)
+assert(not Standard.OnServed(lessons, lessons.Menu.Items[2], 0.2), "badly cooked food teaches nothing")
 while not Standard.IsFinished(lessons) do
     local newest = lessons.Menu.Items[#lessons.Menu.Items]
     assert(Standard.GetTip(lessons, newest))

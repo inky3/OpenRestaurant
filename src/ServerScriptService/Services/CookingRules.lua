@@ -61,7 +61,17 @@ local function isPair(pairsById, a, b)
         or (pairsById[b] and table.find(pairsById[b], a))
 end
 
--- What a chef does for one bill.
+function CookingRules.IsDrink(recipe)
+    for _, item in ipairs(recipe.Ingredients) do
+        if not IngredientCatalog.Get(item.IngredientId).Drink then
+            return false
+        end
+    end
+
+    return true
+end
+
+-- What a chef does for one dish.
 function CookingRules.GetSteps(recipe)
     local steps = { "Bills", "Storage" }
 
