@@ -1,8 +1,8 @@
 
 -- Pure rules for the staff, so tests can run it directly.
 --
--- An employee is { Name, Skill, Traits, Fee, Role, Wage, Mood, Jobs, IsUnpaid }. Skill and
--- Mood are 0 to 100, Wage is for a minute, and Jobs is how much they have done.
+-- An employee is { Name, Skill, Traits, Fee, Roles, Wage, Mood, Jobs, IsUnpaid }. Skill and
+-- Mood are 0 to 100, Roles is [id] = true for every job they do, Wage is for a minute, and Jobs is how much they have done.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
@@ -112,7 +112,8 @@ end
 
 -- Adds what employees from older saves do not have yet.
 function EmployeeRules.Upgrade(employee)
-    employee.Role = employee.Role or "Chef"
+    employee.Roles = employee.Roles or { [employee.Role or "Chef"] = true }
+    employee.Role = nil -- from when everybody had one job
     employee.Wage = employee.Wage or EmployeeRules.GetAskedWage(employee)
     employee.Mood = employee.Mood or 50
     employee.Jobs = employee.Jobs or 0
@@ -130,9 +131,10 @@ function EmployeeRules.IsRole(id)
     return false
 end
 
-function EmployeeRules.HasRole(employees, id)
+-- except: somebody who does not count, or nil
+function EmployeeRules.HasRole(employees, id, except)
     for _, employee in ipairs(employees) do
-        if employee.Role == id then
+        if employee ~= except and employee.Roles[id] then
             return true
         end
     end
@@ -228,6 +230,8 @@ end
 
 -- Everything the player sees, in words
 function EmployeeRules.Describe(employee)
+    EmployeeRules.Upgrade(employee)
+
     local stats = EmployeeRules.GetStats(employee)
     local skill = getLevel(SKILLS, stats.Skill)
     local mood, face = EmployeeRules.GetMood(employee)
@@ -241,7 +245,7 @@ function EmployeeRules.Describe(employee)
     return {
         Name = employee.Name,
         Fee = employee.Fee,
-        Role = employee.Role,
+        Roles = employee.Roles,
         Wage = employee.Wage,
         AskedWage = asked,
         Skill = skill[2],

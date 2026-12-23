@@ -20,11 +20,6 @@ local WHITE = Color3.fromRGB(248, 246, 240)
 local CHEF_PIECES = {
     { "Head", { 1.1, 0.42 }, { 0, 0.62, 0 }, WHITE, "Cylinder", "Fabric" },
     { "Head", { 1.34, 0.5 }, { 0, 1.02, 0 }, WHITE, "Cylinder", "Fabric" },
-    { "UpperTorso", { 0.8, 1, 0.1 }, { 0, -0.1, -0.52 }, WHITE, nil, "Fabric" },
-}
-
-local STAFF_PIECES = {
-    { "UpperTorso", { 0.8, 1, 0.1 }, { 0, -0.1, -0.52 }, Color3.fromRGB(224, 88, 28), nil, "Fabric" }, -- an apron
 }
 
 local people = {} -- HumanoidDescriptions
@@ -86,11 +81,6 @@ function Looks.Chef()
     description.HatAccessory = ""
 
     return { Description = description, Pieces = CHEF_PIECES }
-end
-
--- Everybody who works here but does not cook
-function Looks.Staff()
-    return { Description = getDescription(), Pieces = STAFF_PIECES }
 end
 
 return Looks

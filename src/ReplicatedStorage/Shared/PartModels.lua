@@ -2,7 +2,7 @@
 -- Furniture and food built from plain parts, so nothing has to be uploaded.
 -- Furniture stands on y = 0 around the origin, with its front facing -Z.
 -- Raw is how an ingredient looks in the fridge, Food how it looks prepared.
-local PartModels = { Furniture = {}, Food = {}, Raw = {} }
+local PartModels = { Furniture = {}, Food = {}, Raw = {}, Served = {}, Dishware = {} }
 
 local Furniture, Food, Raw = PartModels.Furniture, PartModels.Food, PartModels.Raw
 
@@ -846,5 +846,175 @@ end)
 
 -- A slice of cake looks the same before and after.
 Raw.cake = Food.cake
+
+---------------------------------------------------------------- finished dishes
+-- Bigger and nicer than Food, resting on y = 0. The rest of a dish lies on or around them.
+
+local function served(id, build)
+    PartModels.Served[id] = function()
+        local model = Instance.new("Model")
+        build(model)
+        return model
+    end
+end
+
+served("rice", function(m)
+    local mound = add(m, { 1.3, 0.9, 1.3 }, { 0, 0.06, 0 }, WHITE)
+    local mesh = Instance.new("SpecialMesh")
+    mesh.MeshType = Enum.MeshType.Sphere
+    mesh.Parent = mound
+
+    for index = 1, 18 do
+        local turn, up = index * 2.4, index / 19
+        local out = math.sqrt(1 - up * up)
+        add(m, { 0.15, 0.06, 0.06 },
+            { math.cos(turn) * out * 0.65, 0.06 + up * 0.45, math.sin(turn) * out * 0.65 },
+            index % 3 == 0 and STONE or WHITE, nil, { index * 50, index * 70, 0 })
+    end
+end)
+
+served("noodle", function(m)
+    for index = 1, 26 do
+        local turn = index * 2.4
+        local out = 0.62 - index * 0.02
+        add(m, { 1.5 * math.sqrt(0.75 - out * out), 0.06, 0.06 },
+            { math.cos(turn) * out, 0.05 + index * 0.01, math.sin(turn) * out },
+            index % 3 == 0 and Color3.fromRGB(226, 188, 104) or Color3.fromRGB(242, 212, 136),
+            nil, { 0, 90 - math.deg(turn) + index % 3 * 12, 0 }, Enum.PartType.Cylinder)
+    end
+end)
+
+served("toast", function(m)
+    add(m, { 1.2, 0.16, 1.1 }, { 0, 0.08, 0 }, Color3.fromRGB(164, 104, 52))
+    add(m, { 1.04, 0.18, 0.94 }, { 0, 0.08, 0 }, Color3.fromRGB(236, 196, 130))
+end)
+
+served("pancakes", function(m)
+    for index = 0, 2 do
+        disc(m, 1.36, 0.14, { index % 2 * 0.05, 0.07 + index * 0.15, 0 }, Color3.fromRGB(244, 208, 140))
+        disc(m, 1.26, 0.15, { index % 2 * 0.05, 0.075 + index * 0.15, 0 }, Color3.fromRGB(204, 134, 62))
+    end
+
+    disc(m, 0.8, 0.03, { 0, 0.46, 0 }, Color3.fromRGB(140, 74, 26)) -- syrup
+    add(m, { 0.3, 0.12, 0.3 }, { 0, 0.52, 0 }, Color3.fromRGB(252, 226, 120), nil, { 0, 25, 0 })
+end)
+
+served("boiledEgg", function(m)
+    for _, x in ipairs({ -0.24, 0.24 }) do
+        disc(m, 0.44, 0.2, { x, 0.1, 0 }, WHITE)
+        disc(m, 0.26, 0.22, { x, 0.1, 0 }, Color3.fromRGB(246, 156, 40))
+    end
+end)
+
+served("chicken", function(m) -- cut meat, no bones
+    for index = 0, 3 do
+        add(m, { 0.36, 0.2, 0.24 },
+            { math.cos(index * 1.6) * 0.22, 0.11 + index % 2 * 0.05, math.sin(index * 1.6) * 0.22 },
+            index % 2 == 0 and Color3.fromRGB(206, 142, 74) or Color3.fromRGB(226, 176, 112),
+            nil, { index * 7, index * 50, 8 })
+    end
+end)
+
+---------------------------------------------------------------- dishware, resting on y = 0
+
+-- A round wall of small blocks, from the radius and height at the bottom to those at the top
+local function ring(parent, count, from, to, color)
+    local out, up = to[1] - from[1], to[2] - from[2]
+    local length = math.sqrt(out * out + up * up)
+
+    for index = 1, count do
+        local turn = index * 2 * math.pi / count
+        local middle = (from[1] + to[1]) / 2
+        local part = add(parent, { length + 0.05, 0.07, 2 * to[1] * math.tan(math.pi / count) + 0.01 },
+            { 0, 0, 0 }, color)
+
+        part.CFrame = CFrame.Angles(0, turn, 0) * CFrame.new(middle, (from[2] + to[2]) / 2, 0)
+            * CFrame.Angles(0, 0, math.atan(up / out))
+    end
+end
+
+local function dishware(id, build)
+    PartModels.Dishware[id] = function()
+        local model = Instance.new("Model")
+        build(model)
+        return model
+    end
+end
+
+dishware("Plate", function(m)
+    disc(m, 1.62, 0.1, { 0, 0.05, 0 }, WHITE)
+    ring(m, 18, { 0.78, 0.07 }, { 1.2, 0.18 }, WHITE:Lerp(STONE, 0.25))
+end)
+
+dishware("Bowl", function(m)
+    disc(m, 1.1, 0.12, { 0, 0.06, 0 }, WHITE)
+    ring(m, 14, { 0.45, 0.1 }, { 0.95, 0.38 }, WHITE)
+    ring(m, 14, { 0.95, 0.38 }, { 1.14, 0.78 }, WHITE:Lerp(STONE, 0.25))
+end)
+
+dishware("Glass", function(m)
+    disc(m, 1.1, 1.6, { 0, 0.8, 0 }, Color3.fromRGB(210, 232, 240), Material.Glass).Transparency = 0.65
+    disc(m, 0.96, 0.1, { 0, 0.05, 0 }, Color3.fromRGB(196, 220, 230))
+    add(m, { 1.9, 0.1, 0.1 }, { 0.28, 1.15, 0.1 }, Color3.fromRGB(230, 70, 70), nil, { 0, 0, 74 },
+        Enum.PartType.Cylinder) -- a straw
+end)
+
+dishware("Cup", function(m)
+    disc(m, 1.9, 0.08, { 0, 0.04, 0 }, WHITE:Lerp(STONE, 0.25))
+    disc(m, 1.2, 0.95, { 0, 0.55, 0 }, WHITE)
+    add(m, { 0.36, 0.1, 0.14 }, { 0.72, 0.82, 0 }, WHITE)
+    add(m, { 0.36, 0.1, 0.14 }, { 0.72, 0.36, 0 }, WHITE)
+    add(m, { 0.1, 0.56, 0.14 }, { 0.88, 0.59, 0 }, WHITE)
+end)
+
+local function fork(m, x, y, turn)
+    local model = Instance.new("Model")
+    add(model, { 0.07, 0.04, 1.1 }, { 0, 0, -0.25 }, STEEL, Material.Metal)
+    add(model, { 0.26, 0.04, 0.1 }, { 0, 0, 0.32 }, STEEL, Material.Metal)
+    for tine = -1, 1 do
+        add(model, { 0.05, 0.04, 0.32 }, { tine * 0.1, 0, 0.5 }, STEEL, Material.Metal)
+    end
+    for _, part in ipairs(model:GetChildren()) do
+        part.CFrame = CFrame.new(x, y, 0) * CFrame.Angles(0, math.rad(turn), 0) * part.CFrame
+        part.Parent = m
+    end
+end
+
+-- What is left in them after the meal
+local SAUCE = Color3.fromRGB(150, 92, 44)
+
+local function leftovers(m, y, reach)
+    for index, size in ipairs({ 0.62, 0.4, 0.26, 0.2 }) do
+        disc(m, size * reach, 0.02 + index * 0.002, { math.cos(index * 2.1) * 0.36 * reach, y, math.sin(index * 2.1) * 0.36 * reach }, SAUCE:Lerp(WHITE, index * 0.12))
+    end
+    for index = 1, 7 do
+        add(m, { 0.12, 0.06, 0.09 },
+            { math.cos(index * 2.4) * index * 0.09 * reach, y + 0.03, math.sin(index * 2.4) * index * 0.09 * reach },
+            index % 3 == 0 and LEAF or DARK_WOOD, nil, { 0, index * 40, 0 })
+    end
+end
+
+dishware("DirtyPlate", function(m)
+    leftovers(m, 0.11, 1)
+    fork(m, 0.3, 0.2, 35)
+end)
+
+dishware("DirtyBowl", function(m)
+    disc(m, 1.3, 0.04, { 0, 0.22, 0 }, SAUCE)
+    leftovers(m, 0.25, 0.7)
+    for _, z in ipairs({ -0.1, 0.1 }) do -- chopsticks across the bowl
+        add(m, { 2.7, 0.08, 0.08 }, { 0.15, 0.84, z }, DARK_WOOD, Material.Wood, { 0, 20 + z * 40, 0 })
+    end
+end)
+
+dishware("DirtyGlass", function(m)
+    disc(m, 0.94, 0.1, { 0, 0.14, 0 }, SAUCE:Lerp(WHITE, 0.4))
+end)
+
+dishware("DirtyCup", function(m)
+    disc(m, 1.04, 0.02, { 0, 1.03, 0 }, STONE:Lerp(BLACK, 0.25)) -- the shadow inside
+    disc(m, 0.7, 0.03, { 0.08, 1.03, 0 }, STONE:Lerp(BLACK, 0.4))
+    disc(m, 0.45, 0.04, { 0.1, 1.03, 0 }, DARK_WOOD)
+end)
 
 return PartModels

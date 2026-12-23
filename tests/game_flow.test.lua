@@ -594,6 +594,7 @@ use(ink, "Stove")
 send(ink, "ThrowAway")
 -- Three misses in a row burn the food, if there is time for three
 repeat
+    for _, order in ipairs(require(folder.CustomerService):GetOrders(model(ink))) do order.CreatedAt = now end -- nobody leaves
     send(ink, "ThrowAway")
     use(ink, "Storage")
     send(ink, "TakeIngredient", "rice")
@@ -669,11 +670,17 @@ local function staff(action, extra)
     extra.RestaurantId = id
     return call(ink, action, extra)
 end
+local function setJob(index, role) -- only this one
+    assert(staff("SetRole", { Index = index, Role = role, IsOn = true }))
+    for other in pairs(data(ink).Employees[index].Roles) do
+        if other ~= role then assert(staff("SetRole", { Index = index, Role = other, IsOn = false })) end
+    end
+end
 for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not staff("Hire", { Index = bad })) end
 local fee, wallet = data(ink).Candidates[1].Fee, data(ink).PlayerCash
 assert(staff("Hire", { Index = 1 }))
 assert(data(ink).PlayerCash == wallet - fee and #data(ink).Candidates == 2 and #data(ink).Employees == 1)
-assert(data(ink).Employees[1].Role == "Chef", "the first one cooks")
+assert(data(ink).Employees[1].Roles.Chef, "the first one cooks")
 local people = require(folder.RestaurantProfileService):GetRestaurant(id).Employees
 local orders = data(ink).TotalOrders
 cleanAll(ink)
@@ -693,17 +700,17 @@ do
     assert(dirty >= 4 and model(ink):GetAttribute("DirtySeats") == dirty, dirty)
     local full = data(ink).TotalOrders
     -- A cleaner fixes that
-    assert(staff("Hire", { Index = 1 }) and data(ink).Employees[2].Role == "Waiter", "the next free job")
-    assert(not staff("SetRole", { Index = 2, Role = "King" }) and not staff("SetRole", { Index = 7, Role = "Chef" }))
-    assert(staff("SetRole", { Index = 2, Role = "Cleaner" }))
+    assert(staff("Hire", { Index = 1 }) and data(ink).Employees[2].Roles.Waiter, "the next free job")
+    assert(not staff("SetRole", { Index = 2, Role = "King", IsOn = true }) and not staff("SetRole", { Index = 7, Role = "Chef", IsOn = true }))
+    setJob(2, "Cleaner")
     run(400)
     assert(data(ink).TotalOrders > full + 4 and people[2].Jobs >= 4, "clean tables bring guests")
     -- A waiter brings what the chef and the player cooked
-    assert(staff("SetRole", { Index = 2, Role = "Waiter" }))
+    setJob(2, "Waiter")
     local jobs = people[2].Jobs
     for _ = 1, 40 do run(10) cleanAll(ink) end
     assert(people[2].Jobs > jobs + 2, "the waiter serves")
-    assert(staff("SetRole", { Index = 1, Role = "Cleaner" }))
+    setJob(1, "Cleaner")
     run(60)
     run(200, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
     takeBill(ink, ink)
@@ -714,7 +721,7 @@ do
     run(40, function() told = told or lastToast[ink]:find(" DISH ") end)
     assert(data(ink).TotalOrders == served + 1 and people[2].Jobs == mine + 1 and told, lastToast[ink])
     -- A cashier makes guests wait longer
-    assert(staff("SetRole", { Index = 2, Role = "Cashier" }))
+    setJob(2, "Cashier")
     run(60)
     assert(model(ink):GetAttribute("HasCashier"), "stands at the till")
     local left = 0
@@ -723,10 +730,26 @@ do
         return left > require(folder.CookingRules).PATIENCE_SECONDS and people[2].Jobs > mine + 1
     end)
     assert(left > require(folder.CookingRules).PATIENCE_SECONDS and people[2].Jobs > mine + 1, left)
-    assert(staff("SetRole", { Index = 2, Role = "Waiter" }))
+    setJob(2, "Waiter")
     run(20)
     assert(not model(ink):GetAttribute("HasCashier"))
-    assert(staff("SetRole", { Index = 1, Role = "Chef" }))
+    -- One person can do everything
+    assert(not staff("SetRole", { Index = 2, Role = "Waiter", IsOn = false }), "at least one job")
+    assert(staff("Fire", { Index = 1 }))
+    for _, role in ipairs({ "Chef", "Cleaner", "Cashier" }) do assert(staff("SetRole", { Index = 1, Role = role, IsOn = true })) end
+    run(120)
+    local sold, cleaned = data(ink).TotalOrders, false
+    run(900, function()
+        if (model(ink):GetAttribute("DirtySeats") or 0) > 0 then dirty = -1 elseif dirty == -1 then cleaned = true end
+    end)
+    assert(countStaff() == 1 and data(ink).TotalOrders > sold + 8 and cleaned, data(ink).TotalOrders - sold)
+    assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
+    run(400)
+    assert(model(ink):GetAttribute("HasCashier"), "at the till when there is nothing else to do")
+    assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
+    assert(staff("MeetPeople") and staff("Hire", { Index = 1 }))
+    setJob(1, "Waiter")
+    setJob(2, "Chef")
 end
 -- Wages
 for _, bad in ipairs({ 0, 7, 105, -5, "20", 0 / 0 }) do assert(not staff("SetWage", { Index = 1, Wage = bad })) end
@@ -754,7 +777,7 @@ assert(staff("Fire", { Index = 1 }))
 run(60)
 assert(countStaff() == 1 and #data(ink).Employees == 1, "they leave")
 assert(not staff("Fire", { Index = 2 }))
-assert(staff("SetRole", { Index = 1, Role = "Chef" }))
+setJob(1, "Chef")
 assert(staff("MeetPeople") and #data(ink).Candidates == 3)
 cleanAll(ink)
 local savedCash = data(ink).PlayerCash
@@ -1275,7 +1298,7 @@ do
     for _ = 1, 50 do EmployeeRules.OnJobDone(veteran) end
     assert(veteran.Skill == 60)
     local described = EmployeeRules.Describe(EmployeeRules.Upgrade({ Name = "Lek", Skill = 47, Fee = 1, Traits = { "Slow", "Careful", "Loyal" } }))
-    assert(described.Skill == "Okay" and described.Role == "Chef" and not described.Traits[1].Good and described.Traits[1].Text == "Works 25% slower", "from an old save")
+    assert(described.Skill == "Okay" and described.Roles.Chef and not described.Traits[1].Good and described.Traits[1].Text == "Works 25% slower", "from an old save")
 end
 
 -- Stars: from 0, slowly up, faster down, and 5 is possible

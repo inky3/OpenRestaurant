@@ -550,19 +550,19 @@ local function renderStaff()
 
         for _, role in ipairs(restaurant.Roles) do
             table.insert(jobs, {
-                Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = role.Id == person.Role,
+                Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = person.Roles[role.Id],
                 Callback = function()
-                    act("SetRole", { Index = index, Role = role.Id })
+                    act("SetRole", { Index = index, Role = role.Id, IsOn = not person.Roles[role.Id] })
                 end,
             })
         end
 
-        staffLine(frame, "JOB", 12, COLORS.Muted, Enum.Font.GothamBold)
+        staffLine(frame, "JOBS   (click to turn on or off, one person can do several)", 12, COLORS.Muted, Enum.Font.GothamBold)
         staffButtons(frame, jobs)
 
         for _, role in ipairs(restaurant.Roles) do
-            if role.Id == person.Role then
-                staffLine(frame, role.Text, 13, COLORS.Muted)
+            if person.Roles[role.Id] then
+                staffLine(frame, role.Icon .. " " .. role.Text, 13, COLORS.Muted)
             end
         end
 

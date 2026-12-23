@@ -535,7 +535,7 @@ function RestaurantManagementService:Init()
             elseif action == "Fire" then
                 success, problem = EmployeeService:Fire(profile, data.Index)
             elseif action == "SetRole" then
-                success, problem = EmployeeService:SetRole(profile, data.Index, data.Role)
+                success, problem = EmployeeService:SetRole(profile, data.Index, data.Role, data.IsOn == true)
             elseif action == "SetWage" then
                 success, problem = EmployeeService:SetWage(profile, data.Index, data.Wage)
             else

@@ -93,15 +93,14 @@ local function addPiece(npc, piece)
     part.CanQuery = false
     part.Massless = true
 
-    local place = bodyPart.CFrame * CFrame.new(offset[1] * unit.X, offset[2] * unit.Y, offset[3] * unit.Z)
+    local place = CFrame.new(offset[1] * unit.X, offset[2] * unit.Y, offset[3] * unit.Z)
 
     if shape == "Cylinder" then
         part.Size = Vector3.new(size[2] * unit.Y, size[1] * unit.X, size[1] * unit.X)
-        part.CFrame = place * CFrame.Angles(0, 0, math.rad(90))
+        place = place * CFrame.Angles(0, 0, math.rad(90))
     else
         -- A ball that is not round has to be a block with a round mesh.
         part.Size = Vector3.new(size[1] * unit.X, size[2] * unit.Y, size[3] * unit.Z)
-        part.CFrame = place
 
         if shape == "Ball" then
             part.Shape = Enum.PartType.Block
@@ -112,9 +111,11 @@ local function addPiece(npc, piece)
         end
     end
 
-    local weld = Instance.new("WeldConstraint")
+    -- Not a WeldConstraint: that keeps the distance from before the body is put together.
+    local weld = Instance.new("Weld")
     weld.Part0 = bodyPart
     weld.Part1 = part
+    weld.C0 = place
     weld.Parent = part
     part.Parent = npc
 end

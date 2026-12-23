@@ -3,7 +3,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
@@ -17,8 +16,8 @@ local Npc = require(script.Parent.Npc)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 
--- What the staff does. Everybody has one job at a time, see EmployeeRules.ROLES. Nobody is
--- needed: without them the player does it.
+-- What the staff does. Everybody can have several jobs (see EmployeeRules.ROLES), but does
+-- one thing at a time. Nobody is needed: without them the player does it.
 local EmployeeService = {}
 
 local WALK_SPEED = 11
@@ -52,11 +51,20 @@ local function findEntry(layout, uid)
     end
 end
 
--- worker is { Model, Profile, Employee, Npc, Humanoid }.
+local function leaveTill(worker)
+    if worker.IsAtTill then
+        worker.IsAtTill = false
+        worker.Model:SetAttribute("HasCashier", nil)
+    end
+end
+
+-- worker is { Model, Profile, Employee, Npc, Humanoid, IsAtTill }.
 --
 -- Walks next to the furniture with this id, as close as possible to the target in studs
 -- from the middle of the plot.
 local function walkTo(worker, uid, targetX, targetZ)
+    leaveTill(worker)
+
     local building = worker.Profile.Building
     local entry = findEntry(building.Furniture, uid)
 
@@ -208,9 +216,9 @@ local function cook(worker, order)
 end
 
 local function cookOrder(worker)
-    local hasWaiter = EmployeeRules.HasRole(worker.Profile.Employees, "Waiter")
+    local hasWaiter = EmployeeRules.HasRole(worker.Profile.Employees, "Waiter", worker.Employee)
 
-    -- Without a waiter chefs also bring what is still on the counter.
+    -- Without another waiter chefs also bring what is still on the counter.
     if not hasWaiter and bringDish(worker) then
         return true
     end
@@ -273,10 +281,13 @@ local function workAtTill(worker)
             local angle = math.rad(entry.R * 90)
             local behind = Vector3.new(math.sin(angle), 0, math.cos(angle))
 
+            local wasThere = worker.IsAtTill
+
             if walkTo(worker, entry.Uid, x + behind.X * LayoutRules.CELL, z + behind.Z * LayoutRules.CELL) then
+                worker.IsAtTill = true
                 model:SetAttribute("HasCashier", true)
 
-                if worker.OrderCount == nil then
+                if not wasThere then
                     Npc.Face(worker.Npc, Vector3.new(-behind.X, 0, -behind.Z))
                 end
 
@@ -286,7 +297,7 @@ local function workAtTill(worker)
                 end
 
                 local count = CustomerService:CountOrders(model)
-                local isNew = worker.OrderCount ~= nil and count > worker.OrderCount
+                local isNew = wasThere and count > worker.OrderCount
                 worker.OrderCount = count
 
                 return isNew
@@ -299,33 +310,48 @@ local function workAtTill(worker)
     return false
 end
 
-local JOBS = { Chef = cookOrder, Waiter = bringDish, Cleaner = cleanTable, Cashier = workAtTill }
+-- The most urgent first. Whoever has nothing else to do stands at the till.
+local JOBS = { { "Waiter", bringDish }, { "Cleaner", cleanTable }, { "Chef", cookOrder }, { "Cashier", workAtTill } }
+
+local function doNextJob(worker)
+    for _, job in ipairs(JOBS) do
+        if worker.Employee.Roles[job[1]] and job[2](worker) then
+            return true
+        end
+    end
+
+    return false
+end
 
 local function isEmployed(profile, employee)
     return table.find(profile.Employees, employee) ~= nil
 end
 
--- Until they get another job, or leave
+-- Until they leave, or need other clothes
 local function work(model, profile, employee, index)
-    local role = employee.Role
+    local isChef = employee.Roles.Chef
 
     -- They start in a row at the entrance.
     local x, z = LayoutRules.GetCellCenter(15, index)
     local npc, humanoid = Npc.Create(
         model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
-        role == "Chef" and Looks.Chef() or Looks.Staff()
+        isChef and Looks.Chef() or Looks.Random()
     )
     local worker = { Model = model, Profile = profile, Employee = employee, Npc = npc, Humanoid = humanoid }
 
-    while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) and employee.Role == role do
+    while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) and employee.Roles.Chef == isChef do
         humanoid.WalkSpeed = WALK_SPEED * EmployeeRules.GetStats(employee).Speed
 
-        local success, isDone = pcall(JOBS[role], worker)
+        local success, isDone = pcall(doNextJob, worker)
 
         if not success then
             warn("[Employee]", isDone)
         elseif isDone then
             EmployeeRules.OnJobDone(employee)
+        end
+
+        if not employee.Roles.Cashier then
+            leaveTill(worker)
         end
 
         local _, face = EmployeeRules.GetMood(employee)
@@ -334,10 +360,7 @@ local function work(model, profile, employee, index)
     end
 
     npc:Destroy()
-
-    if role == "Cashier" then
-        model:SetAttribute("HasCashier", nil)
-    end
+    leaveTill(worker)
 end
 
 local function start(model, profile, employee, index)
@@ -440,7 +463,7 @@ function EmployeeService:Hire(model, profile, playerProfile, index)
 
     playerProfile.Economy.Cash -= candidate.Fee
     table.remove(list, index)
-    candidate.Role = EmployeeRules.GetFreeRole(profile.Employees)
+    candidate.Roles = { [EmployeeRules.GetFreeRole(profile.Employees)] = true }
     table.insert(profile.Employees, candidate)
     start(model, profile, candidate, #profile.Employees)
 
@@ -458,12 +481,20 @@ function EmployeeService:Fire(profile, index)
     return true
 end
 
-function EmployeeService:SetRole(profile, index, role)
-    if type(index) ~= "number" or not profile.Employees[index] or not EmployeeRules.IsRole(role) then
+function EmployeeService:SetRole(profile, index, role, isOn)
+    local employee = type(index) == "number" and profile.Employees[index]
+
+    if not employee or not EmployeeRules.IsRole(role) then
         return false, "Nobody found"
     end
 
-    profile.Employees[index].Role = role
+    local wasOn = employee.Roles[role]
+    employee.Roles[role] = isOn or nil
+
+    if next(employee.Roles) == nil then
+        employee.Roles[role] = wasOn
+        return false, "Everybody needs at least one job"
+    end
 
     return true
 end
