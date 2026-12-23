@@ -159,6 +159,33 @@ function Npc.ShowMood(npc, face, color)
     show(npc, face, 30, 30, 18, color)
 end
 
+-- direction is a Vector3 without height.
+function Npc.Face(npc, direction)
+    local root = npc:FindFirstChild("HumanoidRootPart")
+
+    if root then
+        root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+    end
+end
+
+-- Puts the character on the seat, facing the way the seat faces. Seat:Sit() left them
+-- beside it. Anchored, so nothing can push them off.
+function Npc.SitOn(npc, seat)
+    local root = npc.HumanoidRootPart
+
+    seat.Disabled = true -- no player may sit on their lap
+    root.Anchored = true
+    root.CFrame = seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0)
+end
+
+function Npc.StandUp(npc, seat)
+    seat.Disabled = false
+
+    if npc and npc:FindFirstChild("HumanoidRootPart") then
+        npc.HumanoidRootPart.Anchored = false
+    end
+end
+
 -- One track per character and animation: Roblox allows only 256 on one character, and
 -- people in the street walk forever.
 function Npc.LoadAnimation(humanoid, id)

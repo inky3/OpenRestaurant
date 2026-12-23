@@ -816,7 +816,8 @@ local function onServeRequested(player, order)
         profile.Economy.Cash += review.Cut
         toast(player, text .. "  You earned ฿" .. review.Cut)
     else
-        toast(player, text .. "  +฿" .. order.Price
+        toast(player, text .. "  +฿" .. review.Paid
+            .. (review.IsSpoiled and "  (half price, no tip)" or "")
             .. (review.Tip > 0 and "  tip ฿" .. review.Tip or "")
             .. (review.SkillBonus > 0 and "  skill ฿" .. review.SkillBonus or "")
             .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
@@ -919,14 +920,12 @@ local function setUpStation(station)
         spot.CanCollide = false
         spot.CanQuery = false
 
-        local steam = Instance.new("ParticleEmitter")
+        local steam = Instance.new("Smoke")
         steam.Name = "Steam"
-        steam.Texture = "rbxasset://textures/particles/smoke_main.dds"
-        steam.Rate = 10
-        steam.Lifetime = NumberRange.new(0.8, 1.4)
-        steam.Speed = NumberRange.new(1.5, 2.5)
-        steam.Size = NumberSequence.new(0.4, 1.4)
-        steam.Transparency = NumberSequence.new(0.65, 1)
+        steam.Color = Color3.fromRGB(255, 255, 255)
+        steam.Opacity = 0.06
+        steam.RiseVelocity = 2
+        steam.Size = 0.2
         steam.Enabled = false
         steam.Parent = spot
 

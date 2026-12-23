@@ -1,6 +1,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -500,7 +501,8 @@ local function refresh()
     updateServePrompts()
 
     -- The layout editor has its own text in the same place.
-    local editing = player:GetAttribute("Editing") == true
+    -- In the close-up view the text and the highlight would cover the food.
+    local editing = player:GetAttribute("Editing") == true or player:GetAttribute("CloseUp") == true
     local text, target = getHint()
 
     hint.Text = text
@@ -664,18 +666,17 @@ local function updateSlider()
     end
 end
 
--- In the close-up view E is ours, so that the time of the press is known.
-local function setPrompt(station, isEnabled)
-    local prompt = station:FindFirstChild("StationPrompt")
-
-    if prompt then
-        prompt.Enabled = isEnabled
-    end
+-- In the close-up view E is ours: the time of the press has to be known, and it must not
+-- start something at the furniture next to it.
+local function setCloseUp(isCloseUp)
+    ProximityPromptService.Enabled = not isCloseUp
+    player:SetAttribute("CloseUp", isCloseUp or nil)
+    gui.DisplayOrder = isCloseUp and 3 or 0
 end
 
 local function endFocus()
     if focus then
-        setPrompt(focus, true)
+        setCloseUp(false)
         focus = nil
         useButton.Visible = false
         slider.Visible = false
@@ -691,7 +692,7 @@ local function startFocus(station)
     endFocus()
     focus = station
     focusAt = os.clock()
-    setPrompt(station, false)
+    setCloseUp(true)
     useButton.Visible = true
 
     local camera = Workspace.CurrentCamera

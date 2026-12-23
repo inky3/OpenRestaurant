@@ -1078,7 +1078,7 @@ end)
 task.spawn(function()
     while true do
         local model = getModel()
-        local isEditing = player:GetAttribute("Editing") == true
+        local isEditing = player:GetAttribute("Editing") == true or player:GetAttribute("CloseUp") == true
 
         openButton.Visible = not isEditing
         mouseHint.Visible = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter

@@ -204,7 +204,7 @@ local function reverse(path)
     return result
 end
 
--- The path to the customers' side of a cashier.
+-- The path to the customers' side of a cashier, and the direction from there to the cashier.
 local function findCashierPath(building)
     for _, entry in ipairs(building.Furniture) do
         if entry.Id == "Cashier" then
@@ -215,7 +215,7 @@ local function findCashierPath(building)
             )
 
             if path then
-                return path
+                return path, Vector3.new(math.sin(angle), 0, math.cos(angle))
             end
         end
     end
@@ -252,12 +252,13 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
         Npc.Walk(npc, humanoid, {
             model:GetAttribute("Center") + OUTSIDE - Vector3.new(place * QUEUE_GAP, 0, 0),
         })
+        Npc.Face(npc, Vector3.new(1, 0, 0))
         task.wait(0.5)
     end
 
     leaveQueue(state, npc)
 
-    local path = findCashierPath(building)
+    local path, toCashier = findCashierPath(building)
 
     if not path or state.AtCashier then
         npc:Destroy()
@@ -269,6 +270,7 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     local order
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
+        Npc.Face(npc, toCashier)
         Npc.Say(npc, recipe and recipe.Name .. ", please!" or "💸 Too expensive!")
         task.wait(2)
 
@@ -431,7 +433,7 @@ local function visit(model, profile, visitor, party, wantedDish)
         return
     end
 
-    seat:Sit(humanoid)
+    Npc.SitOn(npc, seat)
 
     local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
     sitTrack:Play()
@@ -468,7 +470,7 @@ local function visit(model, profile, visitor, party, wantedDish)
     end
 
     sitTrack:Stop()
-    humanoid.Sit = false
+    Npc.StandUp(npc, seat)
     task.wait(0.2)
 
     local wayOut = reverse(wayIn)
@@ -488,6 +490,7 @@ local function spawnCustomer(model, profile, party, wantedDish)
         leaveQueue(state, visitor.Npc)
 
         if visitor.Seat then
+            Npc.StandUp(visitor.Npc, visitor.Seat)
             state.TakenSeats[visitor.Seat] = nil
 
             if state.AtCashier == visitor.Seat then
@@ -654,7 +657,7 @@ function CustomerService:Serve(order, quality, share, problem, skill)
         order.Recipe, order.Price, quality, os.clock() - order.CreatedAt,
         countDecor(profile.Building), #profile.Menu.Items, problem and 0 or skill or 0
     )
-    local amount = order.Price + review.Tip + review.SkillBonus
+    local amount = review.Paid + review.Tip + review.SkillBonus
 
     review.Comment = problem or review.Comment
     review.Cut = math.floor(amount * share)

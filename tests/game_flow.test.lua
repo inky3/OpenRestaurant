@@ -135,7 +135,7 @@ function methods:Destroy()
 end
 function methods:Clone()
     local c = new(self.ClassName, self.Name)
-    c.Offset = self._p.Offset
+    c.Offset, c.Size = self._p.Offset, self._p.Size
     for _, child in ipairs(self._c) do child:Clone().Parent = c end
     return c
 end
@@ -270,7 +270,7 @@ local cafeTable = new("Model", "restaurant table & chairs for cafe")
 cafeTable.Parent = templates
 for _, offset in ipairs({ { 0, 3 }, { 0, -3 }, { 3, 0 }, { -3, 0 } }) do
     local seat = new("Seat")
-    seat.Offset = vec(offset[1], 1.6, offset[2])
+    seat.Offset, seat.Size = vec(offset[1], 1.6, offset[2]), vec(1, 0.1, 1)
     seat.Parent = cafeTable
 end
 game.ServerScriptService = nil
@@ -885,7 +885,20 @@ for _, item in ipairs(perfect) do item.Hits = 3 end
 local best, _, skill = Kitchen.Judge(recipe, perfect)
 assert(best == 1 and skill == 1)
 local paid = require(folder.CookingRules).Review(recipe2, 100, 1, 10, 5, 5, 1)
-assert(paid.SkillBonus == 40, "customers pay for skill")
+assert(paid.SkillBonus == 40 and paid.Paid == 100, "customers pay for skill")
+do -- one burnt ingredient spoils the dish
+    local burnt = plate(3, true, "Fry")
+    for _, item in ipairs(burnt) do item.Hits = 3 end
+    local q3, why3, skill3 = Kitchen.Judge(recipe, burnt)
+    local CookRules = require(folder.CookingRules)
+    local bad = CookRules.Review(recipe2, 100, q3, 10, 50, 5, skill3)
+    assert(why3:find("burnt") and bad.Paid == 50 and bad.Tip == 0 and bad.SkillBonus == 0, "half price and no tip")
+    for _, stars in ipairs({ 0.2, 1, 4 }) do
+        local r = { Stars = stars, ReviewCount = 1, Taste = 3, Service = 3, Price = 3, Decoration = 3, Variety = 3, Creativity = 3 }
+        CookRules.AddReview(r, bad)
+        assert(r.Stars < stars, "burnt food costs stars")
+    end
+end
 local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
 q, why2 = judge(3, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
 q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))

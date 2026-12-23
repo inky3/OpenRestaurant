@@ -19,6 +19,7 @@ local KitchenRules = {
 local RAW = 0.6
 local READY, BURNING, BURNT = KitchenRules.READY, KitchenRules.BURNING, KitchenRules.BURNT
 local EXTRA_PENALTY = 0.2
+local SPOILED_QUALITY = 0.3 -- at most, when something is raw or burnt
 local SKILL_SHARE = 0.15 -- part of the quality that needs skill checks
 
 function KitchenRules.GetDoneness(heat)
@@ -56,6 +57,7 @@ end
 -- checks that were hit.
 function KitchenRules.Judge(recipe, plate)
     local total, hits = 0, 0
+    local isSpoiled = false
     local problem
 
     for _, wanted in ipairs(recipe.Ingredients) do
@@ -73,6 +75,7 @@ function KitchenRules.Judge(recipe, plate)
                     * (1 - SKILL_SHARE + SKILL_SHARE * math.min((item.Hits or 0) / SkillCheck.GetRounds(recipe), 1))
 
                 if score < 0.5 then
+                    isSpoiled = true
                     problem = problem or "The " .. name .. (item.Heat < READY and " is raw!" or " is burnt!")
                 elseif item.Method ~= recipe.Method then
                     score = score * 0.5
@@ -90,6 +93,10 @@ function KitchenRules.Judge(recipe, plate)
     end
 
     local quality = total / #recipe.Ingredients
+
+    if isSpoiled then
+        quality = math.min(quality, SPOILED_QUALITY)
+    end
 
     for _, item in ipairs(plate) do
         local wanted = false

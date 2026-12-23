@@ -25,6 +25,7 @@ local CHEF_PIECES = {
 
 local people = {} -- HumanoidDescriptions
 local isLoading = true
+local lastPerson = 0
 
 local function loadPerson(bundleId)
     local bundle = AssetService:GetBundleDetailsAsync(bundleId)
@@ -57,7 +58,10 @@ local function getDescription()
     end
 
     if #people > 0 then
-        return people[math.random(#people)]:Clone()
+        -- In turn, so that twins do not sit next to each other.
+        lastPerson = lastPerson % #people + 1
+
+        return people[lastPerson]:Clone()
     end
 
     -- Without the free characters: a plain one in a random shirt.

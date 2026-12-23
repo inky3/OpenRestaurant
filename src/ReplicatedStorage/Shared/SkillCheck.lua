@@ -1,7 +1,7 @@
 
 -- The marker that slides back and forth while food cooks. Client and server work out
 -- its place from the same clock, so lag does not turn a hit into a miss.
-local SWEEP_SECONDS = 1.1 -- from one end to the other
+local SWEEP_SECONDS = 1.5 -- from one end to the other
 
 local HARD_DISH = 4 -- ingredients
 
