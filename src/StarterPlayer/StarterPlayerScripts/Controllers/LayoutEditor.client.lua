@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BuildCatalog = require(Shared:WaitForChild("BuildCatalog"))
 local FurnitureCatalog = require(Shared:WaitForChild("FurnitureCatalog"))
+local Photo = require(Shared:WaitForChild("Photo"))
 local LayoutRules = require(Shared:WaitForChild("LayoutRules"))
 
 local player = Players.LocalPlayer
@@ -91,8 +92,8 @@ create("UISizeConstraint", { MaxSize = Vector2.new(560, 48) }, status)
 create("UICorner", { CornerRadius = UDim.new(0, 8) }, status)
 
 local panel = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 172),
-    Position = UDim2.new(0, 0, 1, -172),
+    Size = UDim2.new(1, 0, 0, 224),
+    Position = UDim2.new(0, 0, 1, -224),
     BackgroundColor3 = BACKGROUND,
     BorderSizePixel = 0,
     Active = true, -- clicks on the panel do not reach the grid
@@ -124,7 +125,7 @@ local cancelButton = makeButton("CANCEL", TOOL_SIZE, UDim2.new(), PANEL, tools)
 local sellButton = makeButton("SELL", TOOL_SIZE, UDim2.new(), RED, tools)
 
 local shop = create("ScrollingFrame", {
-    Size = UDim2.new(1, -20, 0, 70),
+    Size = UDim2.new(1, -20, 0, 122),
     Position = UDim2.fromOffset(10, 96),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
@@ -642,8 +643,16 @@ local function clearShop()
     end
 end
 
-local function addShopButton(text, color, callback)
-    makeButton(text, UDim2.fromOffset(112, 58), UDim2.new(), color, shop).Activated:Connect(callback)
+-- model is for the picture, or nil.
+local function addShopButton(text, color, callback, itemModel)
+    local button = makeButton(text, UDim2.fromOffset(124, 112), UDim2.new(), color, shop)
+    button.Activated:Connect(callback)
+
+    if itemModel then
+        button.TextYAlignment = Enum.TextYAlignment.Bottom
+        button.TextSize = 13
+        Photo(button, itemModel:Clone(), UDim2.new(1, -8, 1, -38), UDim2.fromOffset(4, 2))
+    end
 end
 
 local function toColor(rgb)
@@ -658,13 +667,15 @@ showTab = function(name)
     select(nil)
 
     if name == "Furniture" then
+        local pictures = ReplicatedStorage:WaitForChild("FurnitureModels")
+
         for _, item in ipairs(FurnitureCatalog.All) do
             if (item.Level or 1) <= restaurant.Building.Level then
                 addShopButton(item.Name .. "\n฿" .. item.Price, PANEL, function()
                     local minZ, maxZ = getZRange()
                     select({ Id = item.Id, X = 1, Z = minZ, R = 0 })
                     moveGhost(LayoutRules.COLUMNS / 2, (minZ + maxZ) / 2)
-                end)
+                end, pictures:FindFirstChild(item.Id))
             end
         end
     elseif name == "Floors" then

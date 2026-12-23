@@ -4,7 +4,7 @@ local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
-local DishModel = require(script.Parent.DishModel)
+local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureService = require(script.Parent.FurnitureService)
 local KitchenRules = require(script.Parent.KitchenRules)

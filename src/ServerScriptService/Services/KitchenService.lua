@@ -7,9 +7,9 @@ local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
-local DishModel = require(script.Parent.DishModel)
+local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
-local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
@@ -24,13 +24,14 @@ local SCALE = LayoutRules.SCALE
 local MAX_STATION_DISTANCE = 18
 local MAX_ITEMS = 10
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
-local CUT_COOLDOWN = 0.12
+local CUT_GAP = 0.35 -- between two cuts
+local CUT_PATIENCE = 3600 -- the food on the board waits
+local LATE_SECONDS = 0.4 -- a press at the last moment still has to reach the server
 local MAX_PAPERS = 3
 local MAX_LAG_SECONDS = 1
 local DRAWER_SECONDS = 1.5
 local CUT_ANIMATION = "rbxassetid://522635514"
 
-local BOARD_OFFSET = CFrame.new(-0.5 * SCALE, 0.16 * SCALE, 0)
 
 local ACTIONS = {
     Cashier = "Open the cashier",
@@ -60,8 +61,8 @@ local SPECIAL_ACTIONS = {
     DisplayCase = "Take cake",
 }
 
--- [station] = { Method, Entries = { { Item, From, Heat } }, StartedAt, Rounds, Round }
--- Rounds is how many skill checks there are, Round the current one.
+-- [station] = { Method, Entries = { { Item, From, Heat, Seconds } } }
+-- Seconds is how long it takes to be ready.
 local pans = {}
 
 local function getCook(player)
@@ -167,17 +168,8 @@ local function getPanOffset(station)
     return CFrame.new(station:GetAttribute("Pan") * SCALE)
 end
 
--- { [id] = true } for the special stations of a restaurant
 local function getSpecials(model)
-    local specials = {}
-
-    for _, entry in ipairs(getProfile(model).Building.Furniture) do
-        if FurnitureCatalog.Get(entry.Id).Special then
-            specials[entry.Id] = true
-        end
-    end
-
-    return specials
+    return KitchenRules.GetSpecials(getProfile(model).Building.Furniture)
 end
 
 -- See KitchenRules.GetGuide. The player has to have a bill.
@@ -457,55 +449,91 @@ local function playCutAnimation(player)
     cook.CutTrack:Play()
 end
 
-local function showKnife(station)
-    local knife = station.Parent:FindFirstChild("Knife")
-
-    if knife then
-        local rest = knife:GetAttribute("Rest") or knife:GetPivot()
-        knife:SetAttribute("Rest", rest)
-        knife:PivotTo(station.CFrame * BOARD_OFFSET * CFrame.new(0, 0.7, 0) * CFrame.Angles(0, math.rad(90), 0))
-
-        task.delay(0.07, function()
-            knife:PivotTo(station.CFrame * BOARD_OFFSET * CFrame.new(0, 0.15, 0) * CFrame.Angles(0, math.rad(90), 0))
-        end)
-        task.delay(0.4, function()
-            if not boards[station] then
-                knife:PivotTo(rest)
-            end
-        end)
-    end
+-- The slider of the skill check is shared through attributes, so a friend at the same
+-- station sees it too. CheckFrom is nil when there is nothing to hit at the moment.
+local function openCheck(station, from, seconds, text)
+    station:SetAttribute("CheckCenter", 0.2 + math.random() * 0.6)
+    station:SetAttribute("CheckText", text)
+    station:SetAttribute("CheckUntil", from + seconds)
+    station:SetAttribute("CheckFrom", from)
 end
 
-local function chop(player, station)
+-- Counts one check for all food that is part of it.
+local function score(station, items, zone)
+    station:SetAttribute("CheckFrom", nil)
+
+    for _, item in ipairs(items) do
+        item.Checks = (item.Checks or 0) + 1
+        item.Hits = (item.Hits or 0) + zone.Points
+    end
+
+    Sounds.Play(station, zone.Points > 0 and "Hit" or "Miss")
+end
+
+-- pressedAt is when the player pressed, on the clock both sides share. Returns the zone
+-- they hit, or nil if this was not an answer to a check.
+-- shortcut: a cheater can send a perfect time, compare with arrival time if that matters.
+local function readPress(station, pressedAt)
+    local from = station:GetAttribute("CheckFrom")
+    local now = Workspace:GetServerTimeNow()
+
+    if type(pressedAt) ~= "number" or not from or not (pressedAt >= from)
+        or pressedAt > station:GetAttribute("CheckUntil")
+        or math.abs(now - pressedAt) > MAX_LAG_SECONDS then
+        return nil
+    end
+
+    return SkillCheck.GetZone(
+        from, station:GetAttribute("CheckCenter"), station:GetAttribute("SkillZone"), pressedAt
+    )
+end
+
+local function askForCut(station)
+    openCheck(station, Workspace:GetServerTimeNow() + CUT_GAP, CUT_PATIENCE,
+        "Cut " .. boards[station].Cuts + 1 .. " of " .. KitchenRules.CUTS)
+end
+
+-- Puts the next uncut food on the board. If there is only food for another station, it
+-- returns the name of that one.
+local function fillBoard(player, station)
     local cook = getCook(player)
-    local board = boards[station]
+    local specials = getSpecials(getModel(station))
+    local other
 
-    if not board then
-        local specials = getSpecials(getModel(station))
-        local other
+    for index, item in ipairs(cook.Items) do
+        local ingredient = IngredientCatalog.Get(item.Id)
+        local special = specials[ingredient.Special or ""] and ingredient.Special or nil
 
-        for index, item in ipairs(cook.Items) do
-            local ingredient = IngredientCatalog.Get(item.Id)
-            local special = specials[ingredient.Special or ""] and ingredient.Special or nil
-
-            if ingredient.Chop and not item.Chopped and special ~= station:GetAttribute("Special") then
-                other = special and FurnitureCatalog.Get(special).Name:lower() or "prep counter"
-            elseif ingredient.Chop and not item.Chopped then
-                table.remove(cook.Items, index)
-                board = { Item = item, Cuts = 0, CutAt = 0 }
-                boards[station] = board
-                updateHands(player)
-                break
-            end
-        end
-
-        if not board then
-            toast(player, other and "Use the " .. other .. " for that" or "You have nothing to cut")
+        if ingredient.Chop and not item.Chopped and special ~= station:GetAttribute("Special") then
+            other = FurnitureCatalog.Get(special or "PrepCounter").Name:lower()
+        elseif ingredient.Chop and not item.Chopped then
+            table.remove(cook.Items, index)
+            boards[station] = { Item = item, Cuts = 0 }
+            station:SetAttribute("IsCutting", true)
+            DishModel.ShowOn(station, { item }, getPanOffset(station), 1)
+            askForCut(station)
             return
         end
     end
 
-    if os.clock() - board.CutAt < CUT_COOLDOWN then
+    return other
+end
+
+-- Every cut is a skill check. pressedAt is nil for the first press at the station.
+local function chop(player, station, pressedAt)
+    local cook = getCook(player)
+    local board = boards[station]
+
+    if not board then
+        local other = fillBoard(player, station)
+
+        if boards[station] then
+            Sounds.Play(station, "PickUp")
+            updateHands(player)
+        else
+            toast(player, other and "Use the " .. other .. " for that" or "You have nothing to cut")
+        end
+
         return
     end
 
@@ -514,61 +542,71 @@ local function chop(player, station)
         return
     end
 
-    board.CutAt = os.clock()
+    local zone = readPress(station, pressedAt)
+
+    if not zone then
+        return
+    end
+
     board.Cuts += 1
-    showKnife(station)
+    score(station, { board.Item }, zone)
+    station:SetAttribute("CutCount", (station:GetAttribute("CutCount") or 0) + 1) -- moves the knife
     playCutAnimation(player)
     Sounds.Play(station, "Chop")
 
     if board.Cuts < KitchenRules.CUTS then
-        DishModel.ShowOn(station, { board.Item }, BOARD_OFFSET, board.Cuts + 1)
+        DishModel.ShowOn(station, { board.Item }, getPanOffset(station), board.Cuts + 1)
+        askForCut(station)
         return
     end
 
     board.Item.Chopped = true
     boards[station] = nil
-    DishModel.ShowOn(station, {}, BOARD_OFFSET)
+    station:SetAttribute("IsCutting", nil)
+    DishModel.ShowOn(station, {}, getPanOffset(station))
     table.insert(cook.Items, board.Item)
+    fillBoard(player, station)
     updateHands(player)
 end
 
-local function getHeat(pan, entry)
-    return entry.Heat + (os.clock() - entry.From) / KitchenRules.COOK_SECONDS[pan.Method]
+local function getHeat(entry)
+    return entry.Heat + (os.clock() - entry.From) / entry.Seconds
 end
 
--- The slider is shared through attributes, so a friend at the same stove sees it too.
--- CheckFrom is nil when there is nothing to hit at the moment.
-local function startRound(station, round)
-    local pan = pans[station]
-    pan.Round = round
+local function getItems(pan)
+    local items = {}
 
-    if round > pan.Rounds then
-        station:SetAttribute("CheckFrom", nil)
-        return
+    for _, entry in ipairs(pan.Entries) do
+        table.insert(items, entry.Item)
     end
 
-    local seconds = KitchenRules.COOK_SECONDS[pan.Method] / pan.Rounds
-    local from = pan.StartedAt + (round - 1) * seconds
-
-    station:SetAttribute("CheckRounds", pan.Rounds)
-    station:SetAttribute("CheckRound", round)
-    station:SetAttribute("CheckCenter", 0.2 + math.random() * 0.6)
-    station:SetAttribute("CheckUntil", from + seconds - SkillCheck.CLOSE_SECONDS)
-    station:SetAttribute("CheckFrom", from + SkillCheck.LEAD_SECONDS)
+    return items
 end
 
--- Every round has its own time. Not pressing is a miss.
-local function updateRound(station)
+-- A new slider comes every few seconds, as long as it can still end before the food is
+-- ready. Not pressing is a miss.
+local function updateChecks(station)
     local pan = pans[station]
-    local seconds = KitchenRules.COOK_SECONDS[pan.Method] / pan.Rounds
-    local round = math.floor((Workspace:GetServerTimeNow() - pan.StartedAt) / seconds) + 1
+    local now = Workspace:GetServerTimeNow()
 
-    if round > pan.Round and pan.Round <= pan.Rounds then
-        if station:GetAttribute("CheckFrom") then
-            Sounds.Play(station, "Miss")
+    if station:GetAttribute("CheckFrom") then
+        if now <= station:GetAttribute("CheckUntil") + LATE_SECONDS then
+            return
         end
 
-        startRound(station, math.min(round, pan.Rounds + 1))
+        score(station, getItems(pan), SkillCheck.FAILED)
+    end
+
+    local secondsLeft = 0
+
+    for _, entry in ipairs(pan.Entries) do
+        secondsLeft = math.max(secondsLeft, (KitchenRules.READY - getHeat(entry)) * entry.Seconds)
+    end
+
+    local gap = SkillCheck.MIN_GAP + math.random() * (SkillCheck.MAX_GAP - SkillCheck.MIN_GAP)
+
+    if gap + SkillCheck.OPEN_SECONDS <= secondsLeft then
+        openCheck(station, now + gap, SkillCheck.OPEN_SECONDS, "Skill check!")
     end
 end
 
@@ -581,7 +619,7 @@ local function updatePan(station)
     local looks = {}
 
     for _, entry in ipairs(pan and pan.Entries or {}) do
-        entry.Item.Heat = getHeat(pan, entry)
+        entry.Item.Heat = getHeat(entry)
         entry.Item.Method = pan.Method
         hottest = math.max(hottest, entry.Item.Heat)
         coldest = math.min(coldest, entry.Item.Heat)
@@ -594,6 +632,11 @@ local function updatePan(station)
     sign.Enabled = pan ~= nil
     spot.Steam.Enabled = pan ~= nil
     spot.PointLight.Enabled = pan ~= nil
+
+    if station:FindFirstChild("Pour") then
+        station.Pour.Transparency = pan and 0.1 or 1
+    end
+
     spot.Smoke.Enabled = hottest >= KitchenRules.BURNING
     spot.Fire.Enabled = hottest >= KitchenRules.BURNT
 
@@ -609,7 +652,7 @@ local function updatePan(station)
         sign.Label.Text = doneness
 
         station:SetAttribute("IsReady", coldest >= KitchenRules.READY)
-        updateRound(station)
+        updateChecks(station)
     else
         sign.Label.Text = ""
         station:SetAttribute("CheckFrom", nil)
@@ -653,7 +696,7 @@ local function stir(station)
     local total = 0
 
     for _, entry in ipairs(pan.Entries) do
-        total += getHeat(pan, entry)
+        total += getHeat(entry)
         table.insert(items, entry.Item)
     end
 
@@ -671,35 +714,6 @@ local function stir(station)
             updatePan(station)
         end
     end)
-end
-
--- pressedAt is when the player pressed, on the clock both sides share.
--- shortcut: a cheater can send a perfect time, compare with arrival time if that matters.
-local function tryCheck(station, pressedAt)
-    local from = station:GetAttribute("CheckFrom")
-    local now = Workspace:GetServerTimeNow()
-
-    if type(pressedAt) ~= "number" or not from or not (pressedAt >= from)
-        or pressedAt > station:GetAttribute("CheckUntil")
-        or math.abs(now - pressedAt) > MAX_LAG_SECONDS then
-        return
-    end
-
-    local zone = SkillCheck.GetZone(
-        from, station:GetAttribute("CheckCenter"), station:GetAttribute("SkillZone"), pressedAt
-    )
-
-    station:SetAttribute("CheckFrom", nil) -- until the next round
-
-    if zone.Points > 0 then
-        stir(station)
-
-        for _, entry in ipairs(pans[station].Entries) do
-            entry.Item.Hits = (entry.Item.Hits or 0) + zone.Points
-        end
-    end
-
-    Sounds.Play(station, zone.Points > 0 and "Hit" or "Miss")
 end
 
 -- One key does the next sensible thing: add the food, a skill check, or take it off.
@@ -730,17 +744,15 @@ local function useStove(player, station, pressedAt)
         end
 
         if not pan then
-            pan = {
-                Method = method, Entries = {}, Rounds = SkillCheck.GetRounds(recipe),
-                StartedAt = Workspace:GetServerTimeNow(),
-            }
+            pan = { Method = method, Entries = {} }
             pans[station] = pan
-            startRound(station, 1)
         end
 
         for _, item in ipairs(toCook) do
             table.remove(cook.Items, table.find(cook.Items, item))
-            table.insert(pan.Entries, { Item = item, Heat = item.Heat, From = os.clock() })
+            table.insert(pan.Entries, {
+                Item = item, Heat = item.Heat, From = os.clock(), Seconds = KitchenRules.GetCookSeconds(recipe),
+            })
         end
 
         Sounds.Play(station, "IntoPan")
@@ -750,12 +762,20 @@ local function useStove(player, station, pressedAt)
         local coldest, hottest = math.huge, 0
 
         for _, entry in ipairs(pan.Entries) do
-            coldest = math.min(coldest, getHeat(pan, entry))
-            hottest = math.max(hottest, getHeat(pan, entry))
+            coldest = math.min(coldest, getHeat(entry))
+            hottest = math.max(hottest, getHeat(entry))
         end
 
         if pressedAt and station:GetAttribute("CheckFrom") then
-            tryCheck(station, pressedAt)
+            local zone = readPress(station, pressedAt)
+
+            if zone then
+                score(station, getItems(pan), zone)
+            end
+
+            if zone and zone.Points > 0 then
+                stir(station)
+            end
         elseif coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
             takeOffPan(player, station)
         end
@@ -813,7 +833,7 @@ local function getTill(player, station)
     end
 end
 
--- pressedAt is only for the stove, see tryCheck.
+-- pressedAt is only for skill checks, see readPress.
 local function onStation(player, station, pressedAt)
     local model = getModel(station)
 
@@ -877,7 +897,7 @@ local function onStation(player, station, pressedAt)
         Sounds.Play(station, "OpenFridge")
         event:FireClient(player, "OpenFridge")
     elseif step == "Prep" then
-        chop(player, station)
+        chop(player, station, pressedAt)
     elseif step == "Stove" then
         useStove(player, station, pressedAt)
     elseif step == "Plate" then
@@ -934,6 +954,11 @@ local function onServeRequested(player, order)
     end
 
     local text = string.format("%.1f ★  %s", review.Overall, review.Comment)
+
+    if skill and not problem then
+        text = KitchenRules.GetGrade(skill) .. "   " .. text
+    end
+
     local profile = PlayerProfileService:GetProfile(player)
 
     if isHelper and profile then
@@ -1081,6 +1106,21 @@ local function setUpStation(station)
         light.Enabled = false
         light.Parent = spot
         spot.Parent = station
+    end
+
+    if station:GetAttribute("Special") == "CoffeeMachine" then
+        -- Coffee that runs into the cup while it brews
+        local pour = Instance.new("Part")
+        pour.Name = "Pour"
+        pour.Size = Vector3.new(0.12, 0.7, 0.12)
+        pour.CFrame = station.CFrame * getPanOffset(station) * CFrame.new(0, 0.45, 0)
+        pour.Color = Color3.fromRGB(92, 56, 34)
+        pour.Material = Enum.Material.SmoothPlastic
+        pour.Transparency = 1
+        pour.Anchored = true
+        pour.CanCollide = false
+        pour.CanQuery = false
+        pour.Parent = station
     end
 
     station.Destroying:Connect(function()

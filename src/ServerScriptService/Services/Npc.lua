@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
 
 local WALK_ANIMATION = "rbxassetid://507777826"
+local SIT_ANIMATION = "rbxassetid://2506281703"
 local IDLE_ANIMATION = "rbxassetid://507766388"
 
 local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
@@ -243,9 +244,16 @@ end
 -- beside it.
 function Npc.SitOn(npc, seat)
     local root = npc.HumanoidRootPart
+    local leg = npc:FindFirstChild("LeftUpperLeg")
+    local track = Npc.LoadAnimation(npc:FindFirstChildOfClass("Humanoid"), SIT_ANIMATION)
 
+    track.Priority = Enum.AnimationPriority.Action -- over standing and walking
+    track:Play(SIT_SECONDS)
     seat.Disabled = true -- no player may sit on their lap
-    move(npc, root, seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0), SIT_SECONDS)
+    move(npc, root, seat.CFrame * CFrame.new(
+        -- The hips are at the bottom of the root, and the legs lie on the seat.
+        0, (seat.Size.Y + root.Size.Y + (leg and leg.Size.Z or 0)) / 2, 0
+    ), SIT_SECONDS)
 end
 
 -- position is where to stand, or nil if the character is going to be removed.
@@ -255,6 +263,8 @@ function Npc.StandUp(npc, seat, position)
     local root = position and npc:FindFirstChild("HumanoidRootPart")
 
     if root then
+        Npc.LoadAnimation(npc:FindFirstChildOfClass("Humanoid"), SIT_ANIMATION):Stop(SIT_SECONDS)
+
         local goal = getStandingPosition(root, npc:FindFirstChildOfClass("Humanoid"), position)
 
         move(npc, root, CFrame.new(goal), SIT_SECONDS)

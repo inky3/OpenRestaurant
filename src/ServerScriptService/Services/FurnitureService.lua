@@ -58,6 +58,20 @@ local function buildItem(item)
     return built
 end
 
+-- Copies of everything in the shop, for the pictures in the build menu.
+function FurnitureService:Init()
+    local folder = Instance.new("Folder")
+    folder.Name = "FurnitureModels"
+
+    for _, item in ipairs(FurnitureCatalog.All) do
+        local built = buildItem(item)
+        built.Name = item.Id
+        built.Parent = folder
+    end
+
+    folder.Parent = ReplicatedStorage
+end
+
 local function addToRestaurant(model, entry)
     local item = FurnitureCatalog.Get(entry.Id)
     local built = buildItem(item)

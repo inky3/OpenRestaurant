@@ -18,9 +18,7 @@ local RestaurantService = require(
     Services:WaitForChild("RestaurantService")
 )
 
-local IngredientCatalog = require(
-    Services:WaitForChild("IngredientCatalog")
-)
+local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 
 local CustomerService = require(
     Services:WaitForChild("CustomerService")
@@ -52,6 +50,14 @@ local FurnitureService = require(
 
 local LayoutRules = require(
     ReplicatedStorage.Shared.LayoutRules
+)
+
+local KitchenRules = require(
+    Services:WaitForChild("KitchenRules")
+)
+
+local RecipeShop = require(
+    Services:WaitForChild("RecipeShop")
 )
 
 local StandardMenu = require(
@@ -87,7 +93,6 @@ local BUILD_ACTIONS = {
     BuyStorey = true,
     StartOver = true,
 }
-local UNLIMITED_INGREDIENT_STOCK = 999999
 
 local function describeChefs(chefs)
     local result = {}
@@ -111,6 +116,70 @@ local function describeChefs(chefs)
     return result
 end
 
+-- Everything the recipe book shows about a dish
+local function describeRecipe(profile, recipe)
+    return {
+        RecipeId = recipe.RecipeId,
+        Name = recipe.Name,
+        Method = recipe.Method,
+        Ingredients = recipe.Ingredients,
+        Price = recipe.Price,
+        FairPrice = math.floor(CookingRules.GetFairPrice(recipe)),
+        Taste = CookingRules.GetTaste(recipe),
+        Difficulty = KitchenRules.GetDifficulty(recipe),
+        IsPopular = CookingRules.IsPopular(recipe, RestaurantKinds.Get(profile.Kind).Popular),
+        IsNew = StandardMenu.IsLesson(profile, recipe),
+        Steps = KitchenRules.Describe(recipe, KitchenRules.GetSpecials(profile.Building.Furniture)),
+    }
+end
+
+local function describeMenu(profile)
+    local menu = {}
+
+    for _, recipe in ipairs(profile.Menu.Items) do
+        table.insert(menu, describeRecipe(profile, recipe))
+    end
+
+    return menu
+end
+
+-- A recipe from the shop, the way it is on a menu
+local function fromIdea(idea)
+    local recipe = { Name = idea.Name, Method = idea.Method, Ingredients = {}, ShopId = idea.Id }
+
+    for _, id in ipairs(idea.Ingredients) do
+        table.insert(recipe.Ingredients, { IngredientId = id, Name = IngredientCatalog.Get(id).Name, Quantity = 1 })
+    end
+
+    return recipe
+end
+
+local function isOnMenu(profile, shopId)
+    for _, recipe in ipairs(profile.Menu.Items) do
+        if recipe.ShopId == shopId then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function describeShop(profile)
+    local result = {}
+
+    for _, idea in ipairs(RecipeShop.All) do
+        local entry = describeRecipe(profile, fromIdea(idea))
+        entry.ShopId = idea.Id
+        entry.Idea = idea.Idea
+        entry.Cost = idea.Price
+        entry.IsBought = profile.BoughtRecipes ~= nil and profile.BoughtRecipes[idea.Id] == true
+        entry.IsOnMenu = isOnMenu(profile, idea.Id)
+        table.insert(result, entry)
+    end
+
+    return result
+end
+
 local function getRestaurantData(player)
     local profiles = RestaurantProfileService:GetOwnedRestaurants(player)
     local result = {}
@@ -118,12 +187,6 @@ local function getRestaurantData(player)
     local playerCash = playerProfile and playerProfile.Economy.Cash or 0
 
     for _, profile in ipairs(profiles) do
-        local displayedInventory = {}
-
-        for _, ingredient in ipairs(IngredientCatalog.All) do
-            displayedInventory[ingredient.Id] = UNLIMITED_INGREDIENT_STOCK
-        end
-
         table.insert(result, {
             RestaurantId = profile.Identity.RestaurantId,
             Name = profile.Identity.Name,
@@ -137,10 +200,10 @@ local function getRestaurantData(player)
             IsOpen = profile.Business.IsOpen,
             PlayerCash = playerCash,
 
-            Menu = profile.Menu.Items,
+            Menu = describeMenu(profile),
+            RecipeShop = describeShop(profile),
             HasLessons = not StandardMenu.IsFinished(profile),
             Building = profile.Building,
-            Inventory = displayedInventory,
             SalesHistory = profile.SalesHistory,
             Transactions = profile.Transactions or {},
 
@@ -149,25 +212,6 @@ local function getRestaurantData(player)
             Stars = profile.Ratings.Stars,
             Employees = describeChefs(profile.Employees),
             Candidates = describeChefs(EmployeeService:GetCandidates(profile)),
-        })
-    end
-
-    return result
-end
-
-local function getPublicCatalog()
-    local result = {}
-
-    for _, ingredient in ipairs(IngredientCatalog.All) do
-        table.insert(result, {
-            Id = ingredient.Id,
-            Name = ingredient.Name,
-            Category = ingredient.Category,
-            Description = ingredient.Description,
-            Price = ingredient.Price,
-            Unit = ingredient.Unit,
-            PortionSize = ingredient.PortionSize,
-            Icon = ingredient.Icon,
         })
     end
 
@@ -186,7 +230,7 @@ end
 -- What stops the restaurant from opening, or nil
 local function getOpenProblem(profile)
     if #profile.Menu.Items == 0 then
-        return "Create a dish in the Menu tab first"
+        return "Add a dish to your recipe book first"
     end
 
     return LayoutRules.GetProblem(profile.Building)
@@ -226,6 +270,88 @@ local function findRecipe(profile, recipeId)
     end
 end
 
+-- Checks what a player typed. Yields. Returns name, method, price and ingredients, or
+-- false and the problem.
+local function readRecipe(player, data)
+    local submittedIngredients = data.Ingredients
+
+    if not table.find(GameConfig.COOKING_METHODS, data.Method) then
+        return false, "Choose a cooking method"
+    end
+
+    if not isValidPrice(data.Price) then
+        return false, "Price must be a whole number between 1 and 100000"
+    end
+
+    if type(submittedIngredients) ~= "table"
+        or #submittedIngredients < 1
+        or #submittedIngredients > MAX_RECIPE_INGREDIENTS then
+        return false, "Choose between 1 and 10 ingredients"
+    end
+
+    local recipeIngredients = {}
+    local usedIds = {}
+
+    for _, submitted in ipairs(submittedIngredients) do
+        if type(submitted) ~= "table"
+            or type(submitted.IngredientId) ~= "string" then
+            return false, "Invalid recipe ingredient"
+        end
+
+        local ingredient = IngredientCatalog.Get(submitted.IngredientId)
+        local quantity = submitted.Quantity
+
+        if not ingredient or usedIds[submitted.IngredientId] then
+            return false, "Invalid or duplicated ingredient"
+        end
+
+        if type(quantity) ~= "number"
+            or quantity ~= math.floor(quantity)
+            or quantity < 1
+            or quantity > GameConfig.MAX_PORTIONS then
+            return false, "Use 1 to " .. GameConfig.MAX_PORTIONS .. " portions of each ingredient"
+        end
+
+        -- Prototype rule: ingredients are unlimited and are not consumed.
+
+        usedIds[ingredient.Id] = true
+
+        table.insert(recipeIngredients, {
+            IngredientId = ingredient.Id,
+            Name = ingredient.Name,
+            Quantity = quantity,
+        })
+    end
+
+    local name, problem = NameFilter(player, data.Name, 2, 40)
+
+    if not name then
+        return false, problem
+    end
+
+    return name, CookingRules.GetMethod(data.Method, recipeIngredients), data.Price, recipeIngredients
+end
+
+local function isSameDish(recipe, name, method, ingredients)
+    if recipe.Name ~= name or recipe.Method ~= method or #recipe.Ingredients ~= #ingredients then
+        return false
+    end
+
+    local quantities = {}
+
+    for _, item in ipairs(recipe.Ingredients) do
+        quantities[item.IngredientId] = item.Quantity
+    end
+
+    for _, item in ipairs(ingredients) do
+        if quantities[item.IngredientId] ~= item.Quantity then
+            return false
+        end
+    end
+
+    return true
+end
+
 function RestaurantManagementService:Init()
     remoteFunction = ReplicatedStorage:FindFirstChild(
         "RestaurantManagementFunction"
@@ -244,10 +370,6 @@ function RestaurantManagementService:Init()
 
         if action == "GetData" then
             return true, getRestaurantData(player)
-        end
-
-        if action == "GetCatalog" then
-            return true, getPublicCatalog()
         end
 
         if type(data) ~= "table" then
@@ -453,65 +575,13 @@ function RestaurantManagementService:Init()
         end
 
         if action == "CreateRecipe" then
-            local method = data.Method
-            local price = data.Price
-            local submittedIngredients = data.Ingredients
-
-            if not table.find(GameConfig.COOKING_METHODS, method) then
-                return false, "Choose a cooking method"
-            end
-
-            if not isValidPrice(price) then
-                return false, "Price must be a whole number between 1 and 100000"
-            end
-
-            if type(submittedIngredients) ~= "table"
-                or #submittedIngredients < 1
-                or #submittedIngredients > MAX_RECIPE_INGREDIENTS then
-                return false, "Choose between 1 and 10 ingredients"
-            end
-
-            local recipeIngredients = {}
-            local usedIds = {}
-
-            for _, submitted in ipairs(submittedIngredients) do
-                if type(submitted) ~= "table"
-                    or type(submitted.IngredientId) ~= "string" then
-                    return false, "Invalid recipe ingredient"
-                end
-
-                local ingredient = IngredientCatalog.Get(submitted.IngredientId)
-                local quantity = submitted.Quantity
-
-                if not ingredient or usedIds[submitted.IngredientId] then
-                    return false, "Invalid or duplicated ingredient"
-                end
-
-                if type(quantity) ~= "number"
-                    or quantity ~= math.floor(quantity)
-                    or quantity < 1
-                    or quantity > GameConfig.MAX_PORTIONS then
-                    return false, "Use 1 to " .. GameConfig.MAX_PORTIONS .. " portions of each ingredient"
-                end
-
-                -- Prototype rule: ingredients are unlimited and are not consumed.
-
-                usedIds[ingredient.Id] = true
-
-                table.insert(recipeIngredients, {
-                    IngredientId = ingredient.Id,
-                    Name = ingredient.Name,
-                    Quantity = quantity,
-                })
-            end
-
-            -- NameFilter yields, so the menu limit is checked after it.
-            local name, problem = NameFilter(player, data.Name, 2, 40)
+            local name, method, price, ingredients = readRecipe(player, data)
 
             if not name then
-                return false, problem
+                return false, method
             end
 
+            -- Checked after readRecipe, because that yields.
             if #profile.Menu.Items >= GameConfig.MAX_MENU_ITEMS then
                 return false, "Your menu is full. Delete a dish first"
             end
@@ -521,11 +591,10 @@ function RestaurantManagementService:Init()
                 Name = name,
                 Method = method,
                 Price = price,
-                Ingredients = recipeIngredients,
+                Ingredients = ingredients,
                 CreatedAt = os.time(),
             }
 
-            recipe.FairPrice = math.floor(CookingRules.GetFairPrice(recipe))
             table.insert(profile.Menu.Items, recipe)
             updateMenuSize(player, profile)
 
@@ -539,6 +608,84 @@ function RestaurantManagementService:Init()
                 "Restaurant:",
                 profile.Identity.Name
             )
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "UpdateRecipe" then
+            if not findRecipe(profile, data.RecipeId) then
+                return false, "Recipe not found"
+            end
+
+            local name, method, price, ingredients = readRecipe(player, data)
+
+            if not name then
+                return false, method
+            end
+
+            local recipe, index = findRecipe(profile, data.RecipeId) -- readRecipe yields
+
+            if not recipe then
+                return false, "Recipe not found"
+            end
+
+            if isSameDish(recipe, name, method, ingredients) then
+                recipe.Price = price
+                return true, getRestaurantData(player)
+            end
+
+            -- A new table: customers who already ordered still get the old dish.
+            local changed = {
+                RecipeId = recipe.RecipeId,
+                ShopId = recipe.ShopId,
+                Name = name,
+                Method = method,
+                Price = price,
+                Ingredients = ingredients,
+                CreatedAt = recipe.CreatedAt,
+            }
+
+            profile.Menu.Items[index] = changed
+            StandardMenu.OnEdited(profile, recipe)
+            updateMenuSize(player, profile)
+
+            return true, getRestaurantData(player)
+        end
+
+        if action == "BuyRecipe" then
+            local idea = type(data.ShopId) == "string" and RecipeShop.Get(data.ShopId)
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not idea or not playerProfile then
+                return false, "Recipe not found"
+            end
+
+            if isOnMenu(profile, idea.Id) then
+                return false, "You already have this dish"
+            end
+
+            if #profile.Menu.Items >= GameConfig.MAX_MENU_ITEMS then
+                return false, "Your menu is full. Delete a dish first"
+            end
+
+            profile.BoughtRecipes = profile.BoughtRecipes or {}
+
+            -- Once bought, a deleted dish can come back for free.
+            if not profile.BoughtRecipes[idea.Id] then
+                if playerProfile.Economy.Cash < idea.Price then
+                    return false, "You need ฿" .. idea.Price .. " in your wallet"
+                end
+
+                playerProfile.Economy.Cash -= idea.Price
+                profile.BoughtRecipes[idea.Id] = true
+            end
+
+            local recipe = fromIdea(idea)
+            recipe.RecipeId = HttpService:GenerateGUID(false)
+            recipe.Price = math.floor(CookingRules.GetFairPrice(recipe))
+            recipe.CreatedAt = os.time()
+            table.insert(profile.Menu.Items, recipe)
+            updateMenuSize(player, profile)
 
             return true, getRestaurantData(player)
         end
@@ -559,21 +706,6 @@ function RestaurantManagementService:Init()
         if action == "SkipLessons" then
             StandardMenu.Skip(profile)
             updateMenuSize(player, profile)
-            return true, getRestaurantData(player)
-        end
-
-        if action == "SetRecipePrice" then
-            local recipe = findRecipe(profile, data.RecipeId)
-
-            if not recipe then
-                return false, "Recipe not found"
-            end
-
-            if not isValidPrice(data.Price) then
-                return false, "Price must be a whole number between 1 and 100000"
-            end
-
-            recipe.Price = data.Price
             return true, getRestaurantData(player)
         end
 

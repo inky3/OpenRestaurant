@@ -1,9 +1,8 @@
 
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
+-- What food looks like in the hands, on a station and in the recipe book.
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
-local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
-local PartModels = require(ReplicatedStorage.Shared.PartModels)
+local LayoutRules = require(script.Parent.LayoutRules)
+local PartModels = require(script.Parent.PartModels)
 
 local DishModel = {}
 

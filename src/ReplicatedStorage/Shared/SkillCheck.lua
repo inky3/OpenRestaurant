@@ -1,16 +1,14 @@
 
--- The marker that slides back and forth while food cooks. Client and server work out
--- its place from the same clock, so lag does not turn a hit into a miss.
---
--- The checks are spread evenly over the cooking time: every round has the same share of
--- it, and its slider is there from CheckFrom until CheckUntil.
+-- The marker that slides back and forth while food is cut or cooks. Client and server
+-- work out its place from the same clock, so lag does not turn a hit into a miss.
+-- A slider is there from CheckFrom until CheckUntil (attributes of the station).
 local SWEEP_SECONDS = 1.5 -- from one end to the other
 
-local HARD_DISH = 4 -- ingredients
-
 local SkillCheck = {
-    LEAD_SECONDS = 0.6, -- between two sliders
-    CLOSE_SECONDS = 0.35, -- a press at the last moment still has to reach the server
+    -- While food cooks, a slider comes every few seconds until the food is ready.
+    OPEN_SECONDS = 1.8,
+    MIN_GAP = 0.8, -- between two sliders
+    MAX_GAP = 3,
 
     -- From the middle outwards. Width is times the green zone; next to them is black.
     ZONES = {
@@ -20,11 +18,6 @@ local SkillCheck = {
     },
     FAILED = { Name = "FAILED", Points = 0, Color = Color3.fromRGB(18, 16, 22) },
 }
-
--- How often the cook has to press for this recipe
-function SkillCheck.GetRounds(recipe)
-    return #recipe.Ingredients >= HARD_DISH and 4 or 3
-end
 
 -- 0 (left) to 1 (right). from is when the marker started.
 function SkillCheck.GetPosition(from, time)

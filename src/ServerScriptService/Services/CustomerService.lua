@@ -25,12 +25,11 @@ local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
 local DRINK_CHANCE = 0.45 -- to go with the food
 local SECOND_DISH_CHANCE = 0.3
-local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
-local RARE_LESSON_CHANCE = 0.35 -- the same for a dish that is not popular here
+local LESSON_CHANCE = 0.45 -- how often a customer picks the dish the player is learning
+local RARE_LESSON_CHANCE = 0.25 -- the same for a dish that is not popular here
 local POPULAR_CHANCE = 0.85 -- how often a customer picks what the restaurant is known for
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
-local SIT_ANIMATION = "rbxassetid://2506281703"
 
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
@@ -46,10 +45,11 @@ local MOODS = {
 }
 
 -- Queue is the customers in line for the cashier, the first one first.
--- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
+-- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, Dishes, OrderedAt }
 -- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
--- Visitors and WaitingForSeat are counts.
+-- Visitors, WaitingForSeat and Dishes (ordered so far) are counts. OrderedAt is
+-- [recipe id] = the count when it was ordered last.
 -- AtCashier is the seat of the customer who is ordering there.
 local states = {}
 
@@ -63,7 +63,7 @@ local function getState(model)
     if not state then
         state = {
             Orders = {}, Queue = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0,
-            Visitors = 0, WaitingForSeat = 0,
+            Visitors = 0, WaitingForSeat = 0, Dishes = 0, OrderedAt = {},
         }
         states[model] = state
     end
@@ -71,10 +71,10 @@ local function getState(model)
     return state
 end
 
--- Removes and returns a random dish: mostly a popular one, and if possible one that
--- nobody is waiting for.
-local function takeDish(dishes, isOrdered, popular)
-    local wanted, notOrdered = {}, {}
+-- Removes and returns a random dish: mostly a popular one, and one of those that were
+-- not ordered for the longest time.
+local function takeDish(dishes, state, popular)
+    local wanted = {}
     local wantsPopular = math.random() < POPULAR_CHANCE
 
     for _, recipe in ipairs(dishes) do
@@ -84,16 +84,14 @@ local function takeDish(dishes, isOrdered, popular)
     end
 
     if #wanted == 0 then
-        wanted = dishes
+        wanted = table.clone(dishes)
     end
 
-    for _, recipe in ipairs(wanted) do
-        if not isOrdered[recipe] then
-            table.insert(notOrdered, recipe)
-        end
-    end
+    table.sort(wanted, function(a, b)
+        return (state.OrderedAt[a.RecipeId] or 0) < (state.OrderedAt[b.RecipeId] or 0)
+    end)
 
-    local recipe = pick(#notOrdered > 0 and notOrdered or wanted)
+    local recipe = wanted[math.random(math.ceil(#wanted / 2))]
     table.remove(dishes, table.find(dishes, recipe))
 
     return recipe
@@ -101,13 +99,13 @@ end
 
 -- What one customer orders: food (or just a drink where those are popular), and later in
 -- the game also a drink, which comes first, or more food. wantedDish is on it for sure. Returns an empty list if everything is too expensive.
-local function chooseDishes(profile, orders, wantedDish)
+local function chooseDishes(profile, state, wantedDish)
     local food, drinks = {}, {}
     local isOrdered = {}
     local lesson
     local popular = RestaurantKinds.Get(profile.Kind).Popular
 
-    for _, order in ipairs(orders) do
+    for _, order in ipairs(state.Orders) do
         for _, recipe in ipairs(order.Recipes) do
             isOrdered[recipe] = true
         end
@@ -120,6 +118,7 @@ local function chooseDishes(profile, orders, wantedDish)
             table.insert(CookingRules.IsDrink(recipe) and drinks or food, recipe)
 
             if StandardMenu.IsLesson(profile, recipe) and not isOrdered[recipe]
+                and state.OrderedAt[recipe.RecipeId] ~= state.Dishes -- not twice in a row
                 and math.random() < (CookingRules.IsPopular(recipe, popular) and LESSON_CHANCE or RARE_LESSON_CHANCE) then
                 lesson = recipe
             end
@@ -142,15 +141,20 @@ local function chooseDishes(profile, orders, wantedDish)
         or popular.Drinks and #drinks > 0 and math.random() < 0.5 -- only a drink
 
     if #food > 0 and not isEnough and #chosen < maximum then
-        table.insert(chosen, takeDish(food, isOrdered, popular))
+        table.insert(chosen, takeDish(food, state, popular))
     end
 
     if #drinks > 0 and (#chosen == 0 or #chosen < maximum and math.random() < DRINK_CHANCE) then
-        table.insert(chosen, 1, takeDish(drinks, isOrdered, popular))
+        table.insert(chosen, 1, takeDish(drinks, state, popular))
     end
 
     if #food > 0 and #chosen < maximum and math.random() < SECOND_DISH_CHANCE then
-        table.insert(chosen, takeDish(food, isOrdered, popular))
+        table.insert(chosen, takeDish(food, state, popular))
+    end
+
+    for _, recipe in ipairs(chosen) do
+        state.Dishes += 1
+        state.OrderedAt[recipe.RecipeId] = state.Dishes
     end
 
     return chosen
@@ -483,7 +487,7 @@ local function visit(model, profile, visitor, party, wantedDish)
 
     local seatOffset = seat.Position - center
 
-    local recipes = chooseDishes(profile, getState(model).Orders, wantedDish)
+    local recipes = chooseDishes(profile, getState(model), wantedDish)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
     local order
 
@@ -514,10 +518,6 @@ local function visit(model, profile, visitor, party, wantedDish)
     if not npc:IsDescendantOf(Workspace) then
         return
     end
-
-    local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
-    sitTrack.Priority = Enum.AnimationPriority.Action -- over the walking legs
-    sitTrack:Play()
 
     Npc.Say(npc, "")
 
@@ -552,7 +552,6 @@ local function visit(model, profile, visitor, party, wantedDish)
 
     local wayOut = reverse(wayIn)
     Npc.Say(npc, "")
-    sitTrack:Stop(0)
     Npc.StandUp(npc, seat, toPoints(model, wayOut)[1])
     leave(model, npc, humanoid, wayOut)
 end

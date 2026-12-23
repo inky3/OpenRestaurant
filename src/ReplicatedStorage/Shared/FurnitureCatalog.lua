@@ -6,6 +6,7 @@
 -- Special stations do one thing: recipes that want one use it if the restaurant has it,
 -- and otherwise the ordinary station for that step. See KitchenRules.
 -- Pan is where the food lies, from the middle of the counter top.
+-- SkillZone is the part of the skill check slider that is green.
 local FurnitureCatalog = {
     { Id = "Stairs", Name = "Stairs", Category = "Decor", Price = 500, Size = { 2, 6 }, Level = 2 },
     { Id = "Cashier", Name = "Cashier", Category = "Dining", Price = 250, Size = { 2, 1 },
@@ -15,10 +16,10 @@ local FurnitureCatalog = {
     { Id = "Fridge", Name = "Fridge", Category = "Kitchen", Price = 600, Size = { 2, 2 },
         Station = "Storage", Template = "Fridge", Yaw = 90 },
     { Id = "PrepCounter", Name = "Prep counter", Category = "Kitchen", Price = 300, Size = { 2, 1 },
-        Station = "Prep" },
+        Station = "Prep", SkillZone = 0.14, Pan = { -0.5, 0.16, 0 } },
     { Id = "Stove", Name = "Stove", Category = "Kitchen", Price = 800, Size = { 2, 2 },
         Station = "Stove", Template = "stove", Scale = 0.8,
-        SkillZone = 0.12, -- part of the slider that is green; a better stove gets more
+        SkillZone = 0.12, -- a better stove could get more
         Pan = { -0.7, 0.25, -0.7 },
         Extra = { Template = "Frying Pan", Scale = 0.45, Position = { -0.7, 3, -0.7 } } },
     { Id = "NoodlePot", Name = "Noodle pot", Category = "Kitchen", Price = 500, Size = { 2, 1 },
@@ -30,7 +31,7 @@ local FurnitureCatalog = {
     { Id = "CoffeeMachine", Name = "Espresso machine", Category = "Kitchen", Price = 600, Size = { 2, 1 },
         Station = "Stove", Special = true, SkillZone = 0.12, Pan = { 0, 0.2, -0.55 } },
     { Id = "Grinder", Name = "Coffee grinder", Category = "Kitchen", Price = 250, Size = { 2, 1 },
-        Station = "Prep", Special = true },
+        Station = "Prep", Special = true, SkillZone = 0.14, Pan = { -0.5, 0.16, 0 } },
     { Id = "DisplayCase", Name = "Cake display", Category = "Kitchen", Price = 320, Size = { 2, 1 },
         Station = "Storage", Special = true },
     { Id = "PlateCounter", Name = "Plate counter", Category = "Kitchen", Price = 200, Size = { 2, 1 },

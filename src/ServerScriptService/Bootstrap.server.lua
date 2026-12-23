@@ -28,6 +28,10 @@ local KitchenService = require(
     Services:WaitForChild("KitchenService")
 )
 
+local FurnitureService = require(
+    Services:WaitForChild("FurnitureService")
+)
+
 local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
 )
@@ -41,6 +45,7 @@ WorldService:Init()
 PlayerProfileService:Init()
 RestaurantService:Init()
 PlotService:Init()
+FurnitureService:Init()
 CustomerService:Init()
 KitchenService:Init()
 EmployeeService:Init()

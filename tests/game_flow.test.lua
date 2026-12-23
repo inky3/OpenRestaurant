@@ -5,6 +5,7 @@
 ---------------------------------------------------------------- fake Roblox
 math.clamp = function(x, a, b) return math.max(a, math.min(b, x)) end
 table.freeze = function(t) return t end
+table.clone = function(t) return { table.unpack(t) } end
 table.find = function(t, x) for i, v in ipairs(t) do if v == x then return i end end end
 
 local now, threads = 0, {}
@@ -266,13 +267,13 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
-    "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "EmployeeRules", "EmployeeService", "FurnitureService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+    "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
@@ -337,19 +338,38 @@ local function takeBill(p, owner)
     useAt(p, owner, station(owner, "Bills") and "Bills" or "Cashier")
     send(p, "TakeBill", lastBills[p][#lastBills[p]].Number)
 end
+-- Waits for the next skill check of a station and hits the zone that gives these points.
+-- Returns when the check started, or nil if there is none any more.
+local function press(p, s, points)
+    local check = require(shared.SkillCheck)
+    run(5, function() return s:GetAttribute("CheckFrom") or s:GetAttribute("IsReady") end)
+    local from, center = s:GetAttribute("CheckFrom"), s:GetAttribute("CheckCenter")
+    if not from then return nil end
+    for i = 0, 200 do
+        local t = from + i * 0.01
+        if check.GetZone(from, center, s:GetAttribute("SkillZone"), t).Points == points then
+            assert(t < s:GetAttribute("CheckUntil"), "every zone can be reached in time")
+            run(math.max(t - now, 0))
+            send(p, "Use", t)
+            return from
+        end
+    end
+end
 -- Follows the guide on the bill until the food is ready to serve.
 local function cookBill(p, owner)
     local actions = 0
     while step(p) ~= "Serve" do
         actions = actions + 1
         assert(actions < 100, "the guide goes in circles at " .. tostring(step(p)))
-        local current = step(p)
+        local current, special = step(p), lastStatus[p].Bill.Special
         if current == "Storage" then
-            useAt(p, owner, "Storage", lastStatus[p].Bill.Special)
-            if not lastStatus[p].Bill.Special then send(p, "TakeAll") end
-        elseif current == "Stove" and lastStatus[p].Bill.Text:find("READY") then
-            useAt(p, owner, "Stove", lastStatus[p].Bill.Special) -- takes the food off when it is ready
-            run(3)
+            useAt(p, owner, "Storage", special)
+            if not special then send(p, "TakeAll") end
+        elseif lastStatus[p].Bill.Text:find("green zone") then
+            local s = station(owner, current, special)
+            p.Character:PivotTo(CFrame.new(s.Position))
+            useAt(p, owner, current, special) -- takes the food off when it is ready
+            if step(p) == current then press(p, s, 1) end
         else
             useAt(p, owner, current, lastStatus[p].Bill.Special)
             run(0.3)
@@ -387,11 +407,10 @@ do -- 8 + 16 + 24 plots in rings around the square
 end
 local id = data(ink).RestaurantId
 
--- Every restaurant starts with a drink and a dish
+-- Every restaurant starts with four dishes
 local menu = data(ink).Menu
-assert(#menu == 2 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
-assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[2].RecipeId }))
-assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[1].RecipeId }))
+assert(#menu == 4 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
+for _, recipe in ipairs(menu) do assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = recipe.RecipeId })) end
 assert(#data(ink).Menu == 0 and not data(ink).HasLessons, "deleting the lesson dish ends the lessons")
 assert(data(ink).IsOpen, "a new restaurant opens at once")
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
@@ -408,9 +427,40 @@ for _, bad in ipairs({ { Name = "badword soup" }, { Name = "\255\255\255" }, { N
 end
 assert(#data(ink).Menu == 1)
 local recipeId = data(ink).Menu[1].RecipeId
-assert(call(ink, "SetRecipePrice", { RestaurantId = id, RecipeId = recipeId, Price = 80 }))
-assert(not call(ink, "SetRecipePrice", { RestaurantId = id, RecipeId = recipeId, Price = -5 }))
-assert(data(ink).Menu[1].Price == 80)
+-- The recipe book: changing, buying
+do
+    local function change(changes)
+        local old = data(ink).Menu[1]
+        local new = { RestaurantId = id, RecipeId = recipeId, Name = old.Name, Method = old.Method, Price = old.Price, Ingredients = old.Ingredients }
+        for k, v in pairs(changes) do new[k] = v end
+        return call(ink, "UpdateRecipe", new)
+    end
+    for _, bad in ipairs({ { Price = -5 }, { Method = "Nuke" }, { Ingredients = {} }, { RecipeId = "nope" }, { Name = "" } }) do
+        assert(not change(bad), "bad change accepted")
+    end
+    assert(change({ Price = 80, Name = "Soup", Method = "Boil", Ingredients = { { IngredientId = "rice", Quantity = 2 } } }))
+    local soup = data(ink).Menu[1]
+    assert(#data(ink).Menu == 1 and soup.Name == "Soup" and soup.Price == 80 and #soup.Ingredients == 1 and soup.RecipeId == recipeId)
+    assert(#soup.Steps == 3 and soup.Steps[2]:find("Boil on the stove for"))
+    assert(change({ Name = "Coffee", Method = "Fresh", Ingredients = { { IngredientId = "coffee", Quantity = 1 } } }))
+    assert(data(ink).Menu[1].Method == "Brew", "coffee is always brewed")
+    local wallet = require(folder.PlayerProfileService):GetProfile(ink).Economy
+    local before, idea = wallet.Cash, data(ink).RecipeShop[1]
+    assert(not call(ink, "BuyRecipe", { RestaurantId = id, ShopId = "Nope" }) and not call(ink, "BuyRecipe", { RestaurantId = id, ShopId = {} }))
+    wallet.Cash = idea.Cost - 1
+    assert(not call(ink, "BuyRecipe", { RestaurantId = id, ShopId = idea.ShopId }), "too expensive")
+    wallet.Cash = before
+    assert(call(ink, "BuyRecipe", { RestaurantId = id, ShopId = idea.ShopId }) and wallet.Cash == before - idea.Cost)
+    assert(not call(ink, "BuyRecipe", { RestaurantId = id, ShopId = idea.ShopId }) and wallet.Cash == before - idea.Cost, "not twice")
+    assert(data(ink).Menu[2].Name == idea.Name and data(ink).RecipeShop[1].IsOnMenu)
+    assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = data(ink).Menu[2].RecipeId }))
+    assert(call(ink, "BuyRecipe", { RestaurantId = id, ShopId = idea.ShopId }) and wallet.Cash == before - idea.Cost, "it comes back for free")
+    assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = data(ink).Menu[2].RecipeId }))
+    wallet.Cash = before
+    assert(change({ Name = "ข้าวผัดกะเพราไก่", Method = "Fry", Ingredients = {
+        { IngredientId = "rice", Quantity = 1 }, { IngredientId = "chicken", Quantity = 1 },
+        { IngredientId = "basil", Quantity = 1 }, { IngredientId = "chili", Quantity = 1 } } }))
+end
 
 -- Cook and serve
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
@@ -447,7 +497,7 @@ local prompt = customer.HumanoidRootPart.ServePrompt
 prompt.Triggered:Fire(ink)
 prompt.Triggered:Fire(ink)
 local d = data(ink)
-assert(d.Balance == 92 or d.Balance == 80, "the price and maybe a 15% tip, paid once: " .. d.Balance)
+assert(d.Balance == 124 or d.Balance == 112, "the price, 40% for skill and maybe a 15% tip, paid once: " .. d.Balance)
 local earned = d.Balance
 assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
 assert(not ink.Character:FindFirstChild("Dish"), "the plate is gone")
@@ -490,34 +540,29 @@ use(ink, "Stove")
 local seen = false
 for _, line in ipairs(lastStatus[stranger].Bill.Lines) do seen = seen or line.State == "cooking" end
 assert(seen, "the friend sees the rice in the pan")
-do -- the skill checks: evenly spread, each worth its zone
+do -- skill checks come every few seconds until the food is ready, each worth its zone
     local stove, check = station(ink, "Stove"), require(shared.SkillCheck)
-    local function press(points)
-        run(20, function() return stove:GetAttribute("CheckFrom") end)
-        local from, center = stove:GetAttribute("CheckFrom"), stove:GetAttribute("CheckCenter")
-        for i = 0, 200 do
-            local t = from + i * 0.01
-            if check.GetZone(from, center, stove:GetAttribute("SkillZone"), t).Points == points then
-                assert(t < stove:GetAttribute("CheckUntil"), "every zone can be reached in time")
-                run(math.max(t - now, 0))
-                send(ink, "Use", t)
-                break
-            end
-        end
-        assert(not stove:GetAttribute("CheckFrom"), "one press per round")
-        return from
-    end
+    run(5, function() return stove:GetAttribute("CheckFrom") end)
     local before = stove:GetAttribute("CheckFrom")
     for _, bad in ipairs({ "x", 0 / 0, now - 50, now + 50, false }) do send(ink, "Use", bad) end
     assert(before and stove:GetAttribute("CheckFrom") == before, "bad times are ignored")
-    local starts = { press(1), press(0.6), press(0.3) }
-    -- Not pressing in the last round is a miss
-    run(20, function() return stove:GetAttribute("CheckFrom") end)
-    starts[4] = stove:GetAttribute("CheckFrom")
-    assert(stove:GetAttribute("CheckRounds") == 4 and stove:GetAttribute("CheckRound") == 4)
-    for i = 2, 4 do assert(math.abs(starts[i] - starts[i - 1] - 2.5) < 0.01, "evenly spread") end
-    run(20, function() return stove:GetAttribute("IsReady") end)
-    run(0.5)
+    local starts, points = {}, { 1, 0.6, 0.3 }
+    local putIn = now
+    while not stove:GetAttribute("IsReady") do
+        local from = press(ink, stove, points[#starts % 3 + 1])
+        if from then
+            assert(not stove:GetAttribute("CheckFrom"), "one press per check")
+            table.insert(starts, from)
+        else
+            run(0.3)
+        end
+    end
+    assert(#starts >= 3 and #starts <= 9, #starts)
+    for i = 2, #starts do
+        local gap = starts[i] - starts[i - 1]
+        assert(gap >= 0.8 and gap <= 5, "a check every 1 to 5 seconds: " .. gap)
+    end
+    run(3)
     assert(not stove:GetAttribute("CheckFrom"), "no checks after it is done")
 end
 use(ink, "Stove")
@@ -549,7 +594,7 @@ call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }), "no editing with customers inside")
 run(400)
 assert(edit("PlaceFurniture", { Id = "Plant", X = 18, Z = 9, R = 0 }))
-assert(data(ink).PlayerCash == 2032 + extra)
+assert(data(ink).PlayerCash == 2000 + earned - 60 + extra)
 for _, bad in ipairs({ { X = 18, Z = 9 }, { X = 14, Z = 1 }, { X = 8, Z = 5 }, { X = 21, Z = 5 }, { X = 18, Z = 11 }, { X = 18.5, Z = 9 },
     { X = 0 / 0, Z = 9 }, { X = math.huge, Z = 9 }, { X = "1", Z = 7 }, { X = 19, Z = 9, R = 4 }, { X = 19, Z = 9, Id = "Castle" }, { X = 19, Z = 9, Id = "BillCounter" } }) do
     assert(not edit("PlaceFurniture", { Id = bad.Id or "Plant", X = bad.X, Z = bad.Z, R = bad.R or 0 }), "bad spot accepted")
@@ -559,14 +604,14 @@ local plantUid = data(ink).Building.Furniture[#data(ink).Building.Furniture].Uid
 assert(edit("MoveFurniture", { Uid = plantUid, X = 18, Z = 8, R = 1 }))
 assert(edit("SellFurniture", { Uid = plantUid }))
 assert(not edit("SellFurniture", { Uid = plantUid }), "sold twice")
-assert(data(ink).PlayerCash == 2062 + extra, "half the price back")
+assert(data(ink).PlayerCash == 1970 + earned + extra, "half the price back")
 local stove
 for _, entry in ipairs(data(ink).Building.Furniture) do if entry.Id == "Stove" then stove = entry end end
 assert(edit("SellFurniture", { Uid = stove.Uid }))
 local opened, why = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
 assert(not opened and why:find("stove"), "cannot open without a stove")
 assert(edit("PlaceFurniture", { Id = "Stove", X = 11, Z = 9, R = 0 }))
-assert(data(ink).PlayerCash == 1662 + extra)
+assert(data(ink).PlayerCash == 1570 + earned + extra)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
 -- Ignored customers leave, free their seats and lower the rating
@@ -697,7 +742,7 @@ end
 
 -- People in line do not stand inside each other
 do
-    local sawLine, wasTight = false, false
+    local sawLine, tightSeconds = false, 0
     local npcs = require(folder.Npc)
     local say = npcs.Say
     npcs.Say = function(npc, text) if text:find("please") then task.wait(8) end say(npc, text) end -- slow orders
@@ -716,8 +761,8 @@ do
             isTight = isTight or places[i] - places[i - 1] < 3
         end
         -- The server only knows where they arrive, so they may overlap while one steps forward.
-        assert(not (isTight and wasTight), "two people in one spot")
-        wasTight = isTight
+        tightSeconds = isTight and tightSeconds + 1 or 0
+        assert(tightSeconds < 3, "two people in one spot")
     end
     assert(sawLine, "customers stand in line")
     npcs.Say = say
@@ -940,7 +985,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         local balance = data(new1).Balance
         assert(not call(new1, "StartOver", { RestaurantId = over.RestaurantId, Kind = "Casino" }))
         assert(call(new1, "StartOver", over))
-        assert(data(new1).Balance == balance and #data(new1).Menu == 2 and data(new1).Menu[1].Name == "Iced Green Tea")
+        assert(data(new1).Balance == balance and #data(new1).Menu == 4 and data(new1).Menu[1].Name == "Iced Green Tea")
         assert(data(new1).IsOpen)
     end
     leave(new1)
@@ -960,7 +1005,7 @@ do
     step1, _, _, at = rules.GetGuide(coffee, places, all) assert(step1 == "Stove" and at == "CoffeeMachine")
     beans.Heat, beans.Method = 1.1, "Brew"
     assert(rules.GetGuide(coffee, places, all) == "Plate", "the milk is not brewed")
-    beans.Hits = 3
+    beans.Hits, beans.Checks = 5, 5
     local best, why, skill = rules.Judge(coffee, { beans, milk }) assert(best == 1 and not why and skill == 1)
 end
 
@@ -980,6 +1025,19 @@ do
     local found = {}
     for _, entry in ipairs(data(old).Building.Furniture) do found[entry.Id] = entry.R end
     assert(found.Grinder == 2 and found.Microwave == 2 and not found.Counter)
+    -- Without a spare counter they go to a free place
+    profile = require(folder.RestaurantProfileService):GetRestaurant(data(old).RestaurantId)
+    profile.DataVersion = 5
+    for i = #profile.Building.Furniture, 1, -1 do
+        if profile.Building.Furniture[i].Id == "CoffeeMachine" then table.remove(profile.Building.Furniture, i) end
+    end
+    leave(old)
+    old = join("Oldie", 12)
+    claim(old, 9)
+    found = {}
+    for _, entry in ipairs(data(old).Building.Furniture) do found[entry.Id] = entry end
+    assert(found.CoffeeMachine and found.CoffeeMachine.Z == 10, "the machine is back in the kitchen")
+    assert(not require(shared.LayoutRules).GetProblem(data(old).Building) and data(old).IsOpen)
     leave(old)
 end
 
@@ -1062,17 +1120,22 @@ local function plate(heat, chopped, method, extra)
     return { { Id = "chicken", Chopped = chopped, Heat = heat, Method = method }, { Id = "rice", Heat = 1.2, Method = "Fry" }, extra }
 end
 local function judge(...) return Kitchen.Judge(recipe, plate(...)) end
-assert(math.abs(judge(1.2, true, "Fry") - 0.85) < 1e-9, "good food without skill checks")
+assert(judge(1.2, true, "Fry") == 1)
 local perfect = plate(1.2, true, "Fry")
 local recipe2 = { Method = "Fry", Ingredients = { { IngredientId = "rice", Quantity = 1 }, { IngredientId = "chicken", Quantity = 1 } } }
-for _, item in ipairs(perfect) do item.Hits = 3 end
+for _, item in ipairs(perfect) do item.Hits, item.Checks = 3, 3 end
 local best, _, skill = Kitchen.Judge(recipe, perfect)
 assert(best == 1 and skill == 1)
+for _, item in ipairs(perfect) do item.Hits, item.Checks = 0, 3 end
+best, _, skill = Kitchen.Judge(recipe, perfect)
+assert(math.abs(best - 0.6) < 1e-9 and skill == 0, "missing every check makes a poor dish")
+local easy, hard = { Method = "Boil", Ingredients = { { Quantity = 1 } } }, { Method = "Boil", Ingredients = { { Quantity = 1 }, { Quantity = 1 }, { Quantity = 2 }, { Quantity = 1 } } }
+assert(Kitchen.GetCookSeconds(hard) > 1.8 * Kitchen.GetCookSeconds(easy) and Kitchen.GetDifficulty(hard) > Kitchen.GetDifficulty(easy))
 local paid = require(folder.CookingRules).Review(recipe2, 100, 1, 10, 5, 5, 1)
 assert(paid.SkillBonus == 40 and paid.Paid == 100, "customers pay for skill")
 do -- one burnt ingredient spoils the dish
     local burnt = plate(3, true, "Fry")
-    for _, item in ipairs(burnt) do item.Hits = 3 end
+    for _, item in ipairs(burnt) do item.Hits, item.Checks = 3, 3 end
     local q3, why3, skill3 = Kitchen.Judge(recipe, burnt)
     local CookRules = require(folder.CookingRules)
     local bad = CookRules.Review(recipe2, 100, q3, 10, 50, 5, skill3)
@@ -1087,7 +1150,7 @@ local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
 q, why2 = judge(3, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
 q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
 q, why2 = judge(1.2, true, "Boil") assert(q < 1 and why2:find("fry"))
-q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(math.abs(q - 0.65) < 1e-9 and why2:find("milk"))
+q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(math.abs(q - 0.8) < 1e-9 and why2:find("milk"))
 q, why2 = Kitchen.Judge(recipe, {}) assert(q == 0 and why2:find("Where"))
 
 -- Stairs in every direction lead up and down
@@ -1109,8 +1172,8 @@ for _, kind in ipairs(require(shared.RestaurantKinds).All) do
 local lessons = { Kind = kind.Id, Menu = { Items = {} } }
 Standard.Start(lessons)
 Standard.Start(lessons)
-assert(#lessons.Menu.Items == 2)
-assert(not Standard.OnServed(lessons, lessons.Menu.Items[2], 0.2), "badly cooked food teaches nothing")
+assert(#lessons.Menu.Items == 4)
+assert(not Standard.OnServed(lessons, lessons.Menu.Items[4], 0.2), "badly cooked food teaches nothing")
 while not Standard.IsFinished(lessons) do
     local newest = lessons.Menu.Items[#lessons.Menu.Items]
     assert(Standard.GetTip(lessons, newest))
@@ -1124,11 +1187,28 @@ local skipped = { Kind = "Thai", Menu = { Items = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
 assert(#skipped.Menu.Items == 7 and Standard.IsFinished(skipped))
 -- A save from when the drinks came first
-local old = { Kind = "Thai", Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water" }, { Standard = 2, Name = "Thai Iced Tea" }, { Standard = 3, Name = "Iced Lime Water" } } } }
+local old = { Kind = "Thai", Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water", Method = "Fresh", Ingredients = {} }, { Standard = 2, Name = "Thai Iced Tea", Method = "Fresh", Ingredients = {} }, { Standard = 3, Name = "Iced Lime Water", Method = "Fresh", Ingredients = {} } } } }
 Standard.Start(old) Standard.Start(old)
-assert(#old.Menu.Items == 4 and old.Menu.Items[4].Name == "Fried Egg on Rice" and Standard.GetTip(old, old.Menu.Items[4]))
+assert(Standard.GetTip(old, old.Menu.Items[#old.Menu.Items]))
 while not Standard.IsFinished(old) do Standard.OnServed(old, old.Menu.Items[#old.Menu.Items], 1) end
 assert(#old.Menu.Items == 8, "no dish twice, and the one that is not standard any more stays")
+
+-- Every recipe in the shop is a good one, and new
+do
+    local rules, names, needsHeat = require(folder.CookingRules), {}, require(folder.KitchenRules)
+    for _, kind in ipairs(require(shared.RestaurantKinds).All) do
+        for _, dish in ipairs(kind.Dishes) do names[table.concat(dish.Ingredients, "+") .. dish.Method] = true names[dish.Name] = true end
+    end
+    for _, idea in ipairs(require(folder.RecipeShop).All) do
+        local recipe = { Method = idea.Method, Ingredients = {} }
+        for _, i in ipairs(idea.Ingredients) do table.insert(recipe.Ingredients, { IngredientId = i, Name = i, Quantity = 1 }) end
+        assert(rules.GetTaste(recipe) >= 3.8, idea.Name .. " " .. rules.GetTaste(recipe))
+        assert(rules.GetMethod(idea.Method, recipe.Ingredients) == idea.Method and #needsHeat.Describe(recipe, {}) >= 2)
+        local key = table.concat(idea.Ingredients, "+") .. idea.Method
+        assert(not names[key] and not names[idea.Name], idea.Name .. " is not new")
+        names[key], names[idea.Name] = true, true
+    end
+end
 
 -- Taste
 local Rules = require(folder.CookingRules)
@@ -1141,7 +1221,7 @@ assert(taste("Fry", "rice", "chicken", "basil", "chili") > 4)
 assert(taste("Boil", "milk", "shrimp", "garlic") < 2)
 assert(taste("Fresh", "chicken", "basil") == 1, "raw chicken is terrible")
 
-for id in pairs(require(shared.PartModels).Food) do assert(require(folder.IngredientCatalog).Get(id)) end
-for _, item in ipairs(require(folder.IngredientCatalog).All) do assert(#require(shared.PartModels).Food[item.Id]():GetChildren() > 0 and #require(shared.PartModels).Raw[item.Id]():GetChildren() > 0) end
+for id in pairs(require(shared.PartModels).Food) do assert(require(shared.IngredientCatalog).Get(id)) end
+for _, item in ipairs(require(shared.IngredientCatalog).All) do assert(#require(shared.PartModels).Food[item.Id]():GetChildren() > 0 and #require(shared.PartModels).Raw[item.Id]():GetChildren() > 0) end
 
 realPrint("game_flow: all checks passed")

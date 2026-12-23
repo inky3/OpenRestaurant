@@ -9,11 +9,11 @@ local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
-local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
 local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
+local IngredientCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("IngredientCatalog"))
 local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
 
 local TOAST_SECONDS = 4
@@ -261,21 +261,7 @@ local function clearGrid(title, cellSize)
     gui.DisplayOrder = 3 -- over the money and the buttons
 end
 
-local catalog
-
 local function showFridge()
-    if not catalog then
-        local called, success, result = pcall(function()
-            return remote:InvokeServer("GetCatalog")
-        end)
-
-        if not called or not success then
-            return
-        end
-
-        catalog = result
-    end
-
     openWindow = "Fridge"
     tillButton.Visible = false
     clearGrid("FRIDGE", UDim2.fromOffset(98, 112))
@@ -290,7 +276,7 @@ local function showFridge()
 
     takeAllButton.Visible = next(needed) ~= nil
 
-    for _, ingredient in ipairs(catalog) do
+    for _, ingredient in ipairs(IngredientCatalog.All) do
         local button = (ingredient.Special ~= "DisplayCase" or needed[ingredient.Id]) and makeButton(
             ingredient.Name,
             UDim2.new(), needed[ingredient.Id] and GREEN or PANEL, grid,
@@ -477,7 +463,7 @@ local function getHint()
     local owner = model:GetAttribute("OwnerUserId")
 
     if owner == player.UserId and model:GetAttribute("MenuSize") == 0 then
-        return "Create your first dish: MANAGE > Menu"
+        return "Add your first dish to the recipe book [R]"
     elseif model:GetAttribute("KitchenBills") > 0 then
         return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
@@ -641,7 +627,7 @@ local resultLabel = makeLabel({
     Text = "",
 }, gui)
 
-local roundLabel = makeLabel({
+local checkLabel = makeLabel({
     Size = UDim2.new(1, 0, 0, 22),
     Position = UDim2.fromOffset(0, -28),
     BackgroundTransparency = 1,
@@ -691,7 +677,7 @@ local function updateSlider()
     slider.Visible = isOpen
 
     if focus:GetAttribute("Step") == "Prep" then
-        useButton.Text = focus:GetAttribute("Special") and "GRIND  (click or E)" or "CHOP  (click or E)"
+        useButton.Text = isOpen and "CUT!  (click or E)" or "..."
     else
         useButton.Text = isOpen and "NOW!  (click or E)"
             or focus:GetAttribute("IsReady") and "TAKE OFF  (click or E)" or "COOKING..."
@@ -700,7 +686,7 @@ local function updateSlider()
     if isOpen then
         if from ~= shownCheck then
             shownCheck = from
-            roundLabel.Text = "Skill check " .. focus:GetAttribute("CheckRound") .. " of " .. focus:GetAttribute("CheckRounds")
+            checkLabel.Text = focus:GetAttribute("CheckText")
 
             -- They end at the edge of the slider.
             for index, zone in ipairs(SkillCheck.ZONES) do

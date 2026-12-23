@@ -2,6 +2,7 @@
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local RestaurantProfileTemplate = require(
@@ -32,8 +33,9 @@ local function deepCopy(original)
     return copy
 end
 
--- Reopens the player's saved restaurant, or creates their first one.
-local function replaceCounter(building, id)
+-- Gives an older restaurant a special station: a spare counter becomes one, or it goes to
+-- a free place.
+local function addSpecial(building, id)
     for _, entry in ipairs(building.Furniture) do
         if entry.Id == id then
             return
@@ -52,8 +54,31 @@ local function replaceCounter(building, id)
             return
         end
     end
+
+    local uid = 1
+
+    for _, entry in ipairs(building.Furniture) do
+        uid = math.max(uid, entry.Uid + 1)
+    end
+
+    -- The kitchen is at the back.
+    for z = LayoutRules.ROWS, 1, -1 do
+        for x = 1, LayoutRules.COLUMNS do
+            if LayoutRules.CanPlace(building, id, x, z, 0) then
+                local entry = { Uid = uid, Id = id, X = x, Z = z, R = 0 }
+                table.insert(building.Furniture, entry)
+
+                if LayoutRules.FindPath(building, entry) and not LayoutRules.GetProblem(building) then
+                    return
+                end
+
+                table.remove(building.Furniture)
+            end
+        end
+    end
 end
 
+-- Reopens the player's saved restaurant, or creates their first one.
 function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     local profile = playerProfile.Restaurants[1]
 
@@ -78,13 +103,13 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
         profile.DataVersion = 4
     end
 
-    -- Version 5 has special kitchen stations. Spare counters become those of this kind.
-    if profile.DataVersion < 5 then
+    -- Since version 6 every restaurant has the special stations of its kind.
+    if profile.DataVersion < 6 then
         for _, id in ipairs(RestaurantKinds.Get(profile.Kind).Specials) do
-            replaceCounter(profile.Building, id)
+            addSpecial(profile.Building, id)
         end
 
-        profile.DataVersion = 5
+        profile.DataVersion = 6
     end
 
     profile.Building.Storeys = profile.Building.Storeys or 1

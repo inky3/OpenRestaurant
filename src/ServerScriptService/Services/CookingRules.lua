@@ -1,6 +1,8 @@
 
 -- Pure rules: no Roblox objects here, so tests can run it directly.
-local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 
 local CookingRules = {}
 
@@ -60,6 +62,17 @@ end
 local function isPair(pairsById, a, b)
     return (pairsById[a] and table.find(pairsById[a], b))
         or (pairsById[b] and table.find(pairsById[b], a))
+end
+
+-- Coffee has to be brewed, whatever the player chose.
+function CookingRules.GetMethod(method, ingredients)
+    for _, item in ipairs(ingredients) do
+        if item.IngredientId == "coffee" and method == "Fresh" then
+            return "Brew"
+        end
+    end
+
+    return method
 end
 
 -- How many dishes one customer orders at most, for a cook who has served this many.

@@ -1,21 +1,23 @@
 
 -- Pure rules for hands-on cooking, so tests can run it directly.
--- A food item is { Id, Quantity, Chopped, Heat, Method, Hits }.
--- Heat 1 is just cooked; Method is how it was heated last, and
--- Hits is how many skill checks went well in the pan; a check that was not perfect
+-- A food item is { Id, Quantity, Chopped, Heat, Method, Hits, Checks }.
+-- Heat 1 is just cooked; Method is how it was heated last. Checks is how many skill checks
+-- it went through, and Hits how many of those went well; a check that was not perfect
 -- counts for less than one.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local IngredientCatalog = require(script.Parent.IngredientCatalog)
-local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
+local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
+local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 
 local KitchenRules = {
     CUTS = 3,
     READY = 1,
     BURNING = 2,
     BURNT = 3,
-    COOK_SECONDS = { Fry = 10, Boil = 12, Grill = 11, Bake = 14, Brew = 10, Heat = 9 },
 }
+
+local COOK_SECONDS = { Fry = 10, Boil = 12, Grill = 11, Bake = 14, Brew = 10, Heat = 9 } -- with 2 ingredients
+local MAX_DIFFICULTY = 5
 
 -- The special station (see FurnitureCatalog) that suits a method best
 local COOKERS = { Bake = "Oven", Brew = "CoffeeMachine", Heat = "Microwave" }
@@ -24,7 +26,43 @@ local RAW = 0.6
 local READY, BURNING, BURNT = KitchenRules.READY, KitchenRules.BURNING, KitchenRules.BURNT
 local EXTRA_PENALTY = 0.2
 local SPOILED_QUALITY = 0.3 -- at most, when something is raw or burnt
-local SKILL_SHARE = 0.15 -- part of the quality that needs skill checks
+local SKILL_SHARE = 0.4 -- part of the quality that needs skill checks
+
+-- How long this dish is on the heat: every ingredient and every extra portion adds some.
+function KitchenRules.GetCookSeconds(recipe)
+    local portions = 0
+
+    for _, item in ipairs(recipe.Ingredients) do
+        portions = portions + item.Quantity
+    end
+
+    local count = #recipe.Ingredients
+
+    return COOK_SECONDS[recipe.Method] * (0.5 + 0.25 * count + 0.05 * (portions - count))
+end
+
+-- 1 (easy) to 5
+function KitchenRules.GetDifficulty(recipe)
+    return math.clamp(#recipe.Ingredients - (recipe.Method == "Fresh" and 2 or 1), 1, MAX_DIFFICULTY)
+end
+
+-- What the skill checks of a dish add up to, for the player to read
+function KitchenRules.GetGrade(skill)
+    return skill >= 0.9 and "PERFECT" or skill >= 0.65 and "GOOD" or skill >= 0.35 and "OKAY" or "SLOPPY"
+end
+
+-- { [id] = true } for the special stations among the furniture of a restaurant
+function KitchenRules.GetSpecials(furniture)
+    local specials = {}
+
+    for _, entry in ipairs(furniture) do
+        if FurnitureCatalog.Get(entry.Id).Special then
+            specials[entry.Id] = true
+        end
+    end
+
+    return specials
+end
 
 -- Does this ingredient go into the pan? The machine only makes the coffee; milk and ice
 -- are added on the plate.
@@ -95,16 +133,15 @@ end
 
 -- Compares a plate with the recipe. Returns the quality from 0 to 1 and what the
 -- customer would complain about first, or nil, and the part (0 to 1) of the skill
--- checks that were hit.
+-- checks that were hit, or nil if this dish had none.
 function KitchenRules.Judge(recipe, plate)
-    local total, hits, heated = 0, 0, 0
+    local total, hits, checks = 0, 0, 0
     local isSpoiled = false
     local problem
 
     for _, wanted in ipairs(recipe.Ingredients) do
         local item = find(plate, wanted.IngredientId)
         local needsHeat = KitchenRules.NeedsHeat(recipe, wanted.IngredientId)
-        heated = heated + (needsHeat and 1 or 0)
         local name = wanted.Name:lower()
 
         if not item then
@@ -112,10 +149,10 @@ function KitchenRules.Judge(recipe, plate)
         else
             local score = 1
             hits = hits + (item.Hits or 0)
+            checks = checks + (item.Checks or 0)
 
             if needsHeat then
                 score = getHeatScore(item.Heat)
-                    * (1 - SKILL_SHARE + SKILL_SHARE * math.min((item.Hits or 0) / SkillCheck.GetRounds(recipe), 1))
 
                 if score < 0.5 then
                     isSpoiled = true
@@ -129,6 +166,10 @@ function KitchenRules.Judge(recipe, plate)
             if IngredientCatalog.Get(item.Id).Chop and not item.Chopped then
                 score = score * 0.6
                 problem = problem or "Nobody " .. getCutVerb(item.Id, "ground", "cut") .. " the " .. name .. "."
+            end
+
+            if item.Checks then
+                score = score * (1 - SKILL_SHARE + SKILL_SHARE * item.Hits / item.Checks)
             end
 
             total = total + score
@@ -154,9 +195,7 @@ function KitchenRules.Judge(recipe, plate)
         end
     end
 
-    local skill = heated > 0 and math.min(hits / heated / SkillCheck.GetRounds(recipe), 1) or 0
-
-    return math.clamp(quality, 0, 1), problem, skill
+    return math.clamp(quality, 0, 1), problem, checks > 0 and hits / checks or nil
 end
 
 -- Is this item done, so that it can go on the plate?
@@ -230,14 +269,14 @@ function KitchenRules.GetGuide(recipe, places, has)
         local names, special = getJobs(todo.Take)
         return "Storage", "Take: " .. names, lines, special
     elseif onBoard then
-        return "Prep", "Keep going: " .. onBoard.Name, lines, onBoard.Special
+        return "Prep", "Hit the green zone: " .. onBoard.Name, lines, onBoard.Special
     elseif #todo.Chop > 0 then
         local names, special = getJobs(todo.Chop)
         return "Prep", getCutVerb(todo.Chop[1].Id, "Grind: ", "Chop: ") .. names, lines, special
     elseif #todo.Heat > 0 then
         return "Stove", recipe.Method .. ": " .. (getJobs(todo.Heat)), lines, cooker
     elseif inPan then
-        return "Stove", "Hit the green zone each time. Take it off when it is READY", lines, cooker
+        return "Stove", "Hit every green zone. Take it off when it is READY", lines, cooker
     elseif #todo.Plate > 0 then
         return "Plate", "Put on a plate: " .. (getJobs(todo.Plate)), lines
     elseif withFriend then
@@ -245,6 +284,53 @@ function KitchenRules.GetGuide(recipe, places, has)
     end
 
     return "Serve", "Serve the highlighted customer", lines
+end
+
+-- How to make a dish, for the recipe book: a list of sentences. See GetGuide for has.
+function KitchenRules.Describe(recipe, has)
+    local take, cut, heat = {}, {}, {}
+    local steps = {}
+
+    local function add(list, key, item)
+        list[key] = list[key] or {}
+        table.insert(list[key], item.Name)
+    end
+
+    for _, item in ipairs(recipe.Ingredients) do
+        local ingredient = IngredientCatalog.Get(item.IngredientId)
+        local special = has[ingredient.Special or ""] and ingredient.Special or nil
+
+        add(take, not ingredient.Chop and special or "Fridge", item)
+
+        if ingredient.Chop then
+            add(cut, special or "PrepCounter", item)
+        end
+
+        if KitchenRules.NeedsHeat(recipe, item.IngredientId) then
+            table.insert(heat, item.Name)
+        end
+    end
+
+    for _, step in ipairs({
+        { "Take from the ", take.Fridge, "Fridge" }, { "Take from the ", take.DisplayCase, "DisplayCase" },
+        { "Cut at the ", cut.PrepCounter, "PrepCounter" }, { "Grind in the ", cut.Grinder, "Grinder" },
+    }) do
+        if step[2] then
+            table.insert(steps, step[1] .. FurnitureCatalog.Get(step[3]).Name:lower() .. ": " .. table.concat(step[2], ", "))
+        end
+    end
+
+    if #heat > 0 then
+        local cooker = KitchenRules.GetSpecial(recipe, "Stove")
+        cooker = FurnitureCatalog.Get(has[cooker or ""] and cooker or "Stove").Name:lower()
+
+        table.insert(steps, string.format("%s on the %s for %d seconds: %s", recipe.Method, cooker,
+            math.floor(KitchenRules.GetCookSeconds(recipe) + 0.5), table.concat(heat, ", ")))
+    end
+
+    table.insert(steps, "Put everything on a plate and serve it")
+
+    return steps
 end
 
 return KitchenRules

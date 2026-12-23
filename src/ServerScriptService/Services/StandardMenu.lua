@@ -5,10 +5,11 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CookingRules = require(script.Parent.CookingRules)
-local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local PASS_QUALITY = 0.5
+local START_DISHES = 4
 
 local function getDishes(profile)
     return RestaurantKinds.Get(profile.Kind).Dishes
@@ -35,8 +36,7 @@ local function add(profile, index)
         })
     end
 
-    recipe.FairPrice = math.floor(CookingRules.GetFairPrice(recipe))
-    recipe.Price = recipe.FairPrice
+    recipe.Price = math.floor(CookingRules.GetFairPrice(recipe))
     table.insert(profile.Menu.Items, recipe)
 
     return recipe
@@ -66,22 +66,13 @@ local function unlockFrom(profile, index)
 end
 
 -- For new restaurants, and for those from before the standard menu or with its old order.
--- They start with a drink and the first real dish, because nobody comes only to drink.
+-- They start with a few dishes, so that customers do not all order the same.
 function StandardMenu.Start(profile)
-    if not profile.Lesson then
-        profile.Lesson = 1
-        add(profile, 1)
-    end
-
-    if profile.Lesson == 1 then
-        unlockFrom(profile, 2)
-        return
-    end
-
     local hasOldOrder = false
 
     for _, recipe in ipairs(profile.Menu.Items) do
         local dish = recipe.Standard and getDishes(profile)[recipe.Standard]
+        recipe.Method = CookingRules.GetMethod(recipe.Method, recipe.Ingredients)
 
         if recipe.Standard and (not dish or dish.Name ~= recipe.Name) then
             hasOldOrder = true
@@ -90,14 +81,23 @@ function StandardMenu.Start(profile)
             for index, standard in ipairs(getDishes(profile)) do
                 if standard.Name == recipe.Name then
                     recipe.Standard = index
-                    recipe.Method = standard.Method
                     break
                 end
             end
         end
     end
 
-    if hasOldOrder and not StandardMenu.IsFinished(profile) then
+    profile.Lesson = profile.Lesson or 1
+
+    if profile.Lesson < START_DISHES then
+        for index = hasOldOrder and 1 or profile.Lesson, START_DISHES - 1 do
+            if not has(profile, index) then
+                add(profile, index)
+            end
+        end
+
+        unlockFrom(profile, START_DISHES)
+    elseif hasOldOrder and not StandardMenu.IsFinished(profile) then
         unlockFrom(profile, 1)
     end
 end
@@ -110,9 +110,10 @@ function StandardMenu.IsLesson(profile, recipe)
     return recipe.Standard ~= nil and recipe.Standard == profile.Lesson
 end
 
--- What a new dish teaches, or nil for any other dish. The first two are new together.
+-- What a new dish teaches, or nil for any other dish. The first ones are new together.
 function StandardMenu.GetTip(profile, recipe)
-    if StandardMenu.IsLesson(profile, recipe) or recipe.Standard == 1 and profile.Lesson == 2 then
+    if StandardMenu.IsLesson(profile, recipe) or recipe.Standard and recipe.Standard < START_DISHES
+        and profile.Lesson == START_DISHES then
         return getDishes(profile)[recipe.Standard].Tip
     end
 end
@@ -135,6 +136,13 @@ function StandardMenu.Skip(profile)
     end
 
     profile.Lesson = #getDishes(profile) + 1
+end
+
+-- A dish that the player changed is their own from now on. The next lesson starts.
+function StandardMenu.OnEdited(profile, recipe)
+    if recipe.Standard == profile.Lesson then
+        unlockFrom(profile, profile.Lesson + 1)
+    end
 end
 
 -- Deleting the newest dish ends the lessons.
