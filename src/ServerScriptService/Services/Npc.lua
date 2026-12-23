@@ -1,11 +1,16 @@
 
 -- Characters that customers and chefs share: creating, walking, talking.
+--
+-- They are anchored, so no physics can hold them up. The server says where they go with
+-- attributes, every client moves them there smoothly (Npcs.client.lua), and the server
+-- puts them on the goal when the time is over.
+local CollectionService = game:GetService("CollectionService")
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local WALK_ANIMATION = "rbxassetid://507777826"
+local IDLE_ANIMATION = "rbxassetid://507766388"
 
 local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
 
@@ -13,9 +18,9 @@ local NPC_GROUP = "Npc"
 local BUILDING_GROUP = "Building"
 local PLAYER_GROUP = "Player"
 
-local ARRIVED = 1.6 -- studs; Roblox stops a character a little before its goal
-local STUCK_SECONDS = 2.5
 local SIT_SECONDS = 0.35
+local TURN_SECONDS = 0.25
+local MIN_STEP = 0.1 -- studs
 
 PhysicsService:RegisterCollisionGroup(NPC_GROUP)
 PhysicsService:RegisterCollisionGroup(BUILDING_GROUP)
@@ -58,8 +63,7 @@ for _, player in ipairs(Players:GetPlayers()) do
     onPlayer(player)
 end
 
--- Paths already go around furniture and walls. Not touching them means a character
--- never gets stuck on a corner. Players still bump into them.
+-- What characters do not stand on. Paths already go around furniture and walls.
 function Npc.LetThrough(instance)
     setGroup(instance, BUILDING_GROUP)
 end
@@ -114,6 +118,35 @@ local function addPiece(npc, piece)
     part.Parent = npc
 end
 
+-- Where the root has to be for the feet to touch the ground below the point
+local function getStandingPosition(root, humanoid, point)
+    local params = RaycastParams.new()
+    params.CollisionGroup = NPC_GROUP
+    params.RespectCanCollide = true
+
+    local ground = Workspace:Raycast(point + Vector3.new(0, 1, 0), Vector3.new(0, -9, 0), params)
+
+    return ground and Vector3.new(point.X, ground.Position.Y + humanoid.HipHeight + root.Size.Y / 2, point.Z)
+        or point
+end
+
+-- Returns false if the character was removed on the way.
+local function move(npc, root, goal, seconds)
+    local finish = os.clock() + seconds
+
+    root:SetAttribute("MoveTo", goal)
+    root:SetAttribute("MoveSeconds", seconds)
+    root:SetAttribute("MoveAt", Workspace:GetServerTimeNow()) -- last: clients wait for this one
+
+    while os.clock() < finish and npc:IsDescendantOf(Workspace) do
+        task.wait(math.min(finish - os.clock(), 0.1))
+    end
+
+    root.CFrame = goal
+
+    return npc:IsDescendantOf(Workspace)
+end
+
 -- Yields. The restaurant may be gone by the time it returns. See Looks for the look.
 function Npc.Create(parent, name, position, walkSpeed, look)
     local npc = Players:CreateHumanoidModelFromDescriptionAsync(
@@ -154,11 +187,19 @@ function Npc.Create(parent, name, position, walkSpeed, look)
     end
 
     setGroup(npc, NPC_GROUP)
+
+    local root = npc:FindFirstChild("HumanoidRootPart")
+    root.Anchored = true
     npc:PivotTo(CFrame.new(position))
     npc.Parent = parent
 
     if npc:IsDescendantOf(Workspace) then
-        npc.HumanoidRootPart:SetNetworkOwner(nil)
+        root.CFrame = CFrame.new(getStandingPosition(root, humanoid, position))
+        CollectionService:AddTag(root, "Npc")
+
+        local idle = Npc.LoadAnimation(humanoid, IDLE_ANIMATION)
+        idle.Priority = Enum.AnimationPriority.Idle
+        idle:Play()
     end
 
     return npc, humanoid
@@ -194,23 +235,17 @@ function Npc.Face(npc, direction)
     local root = npc:FindFirstChild("HumanoidRootPart")
 
     if root then
-        root.CFrame = CFrame.lookAt(root.Position, root.Position + direction)
+        move(npc, root, CFrame.lookAt(root.Position, root.Position + direction), TURN_SECONDS)
     end
 end
 
-local function glide(root, goal)
-    TweenService:Create(root, TweenInfo.new(SIT_SECONDS), { CFrame = goal }):Play()
-    task.wait(SIT_SECONDS)
-end
-
 -- Puts the character on the seat, facing the way the seat faces. Seat:Sit() left them
--- beside it. Anchored, so nothing can push them off.
+-- beside it.
 function Npc.SitOn(npc, seat)
     local root = npc.HumanoidRootPart
 
     seat.Disabled = true -- no player may sit on their lap
-    root.Anchored = true
-    glide(root, seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0))
+    move(npc, root, seat.CFrame * CFrame.new(0, (seat.Size.Y + root.Size.Y) / 2, 0), SIT_SECONDS)
 end
 
 -- position is where to stand, or nil if the character is going to be removed.
@@ -220,12 +255,9 @@ function Npc.StandUp(npc, seat, position)
     local root = position and npc:FindFirstChild("HumanoidRootPart")
 
     if root then
-        glide(root, CFrame.new(position))
-        root.Anchored = false
+        local goal = getStandingPosition(root, npc:FindFirstChildOfClass("Humanoid"), position)
 
-        if npc:IsDescendantOf(Workspace) then
-            root:SetNetworkOwner(nil)
-        end
+        move(npc, root, CFrame.new(goal), SIT_SECONDS)
     end
 end
 
@@ -246,53 +278,38 @@ function Npc.LoadAnimation(humanoid, id)
     return tracks[humanoid][id]
 end
 
-local function getFlatDistance(npc, point)
-    local offset = npc:GetPivot().Position - point
-
-    return Vector3.new(offset.X, 0, offset.Z).Magnitude
-end
-
 -- Returns false if the character was removed on the way.
 function Npc.Walk(npc, humanoid, points)
-    if not npc:IsDescendantOf(Workspace) then
+    local root = npc:FindFirstChild("HumanoidRootPart")
+
+    if not root or not npc:IsDescendantOf(Workspace) then
         return false
     end
 
     local track = Npc.LoadAnimation(humanoid, WALK_ANIMATION)
+    track.Priority = Enum.AnimationPriority.Movement
 
     for _, point in ipairs(points) do
-        local distance = getFlatDistance(npc, point)
-        local nearest = distance
-        local nearestAt = os.clock()
-        local moveAgainAt = 0
+        local position = getStandingPosition(root, humanoid, point)
+        local offset = position - root.Position
+        local direction = Vector3.new(offset.X, 0, offset.Z)
 
-        while distance > ARRIVED and npc:IsDescendantOf(Workspace) do
+        if direction.Magnitude > MIN_STEP then
             if not track.IsPlaying then
                 track:Play()
             end
 
-            -- Roblox gives up on MoveTo after 8 seconds.
-            if os.clock() >= moveAgainAt then
-                moveAgainAt = os.clock() + 2
-                humanoid:MoveTo(point)
-            end
+            local goal = CFrame.lookAt(position, position + direction)
 
-            task.wait(0.1)
-            distance = getFlatDistance(npc, point)
-
-            if distance < nearest - 0.3 then
-                nearest, nearestAt = distance, os.clock()
-            elseif os.clock() - nearestAt > STUCK_SECONDS then
-                -- Something is in the way; this should not happen.
-                npc:PivotTo(CFrame.new(point))
-                break
+            if not move(npc, root, goal, offset.Magnitude / humanoid.WalkSpeed) then
+                return false
             end
         end
     end
 
     track:Stop()
 
-    return npc:IsDescendantOf(Workspace)
+    return true
 end
 
 return Npc

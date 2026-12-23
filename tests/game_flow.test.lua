@@ -104,6 +104,10 @@ instanceMeta.__newindex = function(o, k, v)
         end
     else
         o._p[k] = v
+        if k == "CFrame" and v and v.Position and type(v.Position.X) == "number" then
+            o._p.Position = v.Position
+            if o._p.Name == "HumanoidRootPart" and o._p.Parent then o._p.Parent._p.Pivot = v end
+        end
     end
 end
 function methods:FindFirstChild(name, recursive)
@@ -160,6 +164,8 @@ function methods:Create() return self end
 function methods:AddItem() end
 function methods:LoadAnimation() return { Play = function() end, Stop = function() end } end
 Instance = { new = new }
+RaycastParams = { new = function() return {} end }
+function methods:Raycast(from) return { Position = vec(from.X, from.Y - 4, from.Z) } end -- points are 3 studs above the floor
 
 local function character(name)
     local model = new("Model", name)
@@ -169,6 +175,7 @@ local function character(name)
         part.Parent = model
     end
     local humanoid = new("Humanoid")
+    humanoid.HipHeight = 2
     humanoid.Parent = model
     new("Animator").Parent = humanoid
     return model
@@ -183,12 +190,16 @@ function methods:GetService(name)
     end
     return services[name]
 end
-local tagged, tagAdded = {}, nil
-function methods:AddTag(part) table.insert(tagged, part) tagAdded:Fire(part) end
-function methods:GetInstanceAddedSignal() tagAdded = tagAdded or signal() return tagAdded end
-function methods:GetTagged()
+local tagged, tagAdded = {}, {}
+function methods:AddTag(part, tag)
+    tagged[tag] = tagged[tag] or {}
+    table.insert(tagged[tag], part)
+    self:GetInstanceAddedSignal(tag):Fire(part)
+end
+function methods:GetInstanceAddedSignal(tag) tagAdded[tag] = tagAdded[tag] or signal() return tagAdded[tag] end
+function methods:GetTagged(tag)
     local r = {}
-    for _, p in ipairs(tagged) do if p:IsDescendantOf(workspace) then table.insert(r, p) end end
+    for _, p in ipairs(tagged[tag or "KitchenStation"] or {}) do if p:IsDescendantOf(workspace) then table.insert(r, p) end end
     return r
 end
 function methods:BindToClose() end
@@ -627,9 +638,56 @@ do
     assert(pairsSeen, "friends sit together")
 end
 
+-- Characters walk at their speed, on the ground, and clients see them on the way
+do
+    local npcs, tags = require(folder.Npc), game:GetService("CollectionService")
+    local npc, humanoid = npcs.Create(workspace, "Test", vec(0, 3, 0), 10, { Pieces = {}, Description = new("HumanoidDescription") })
+    local root = npc.HumanoidRootPart
+    humanoid.HipHeight = 2
+    assert(root.Anchored and tags:GetTagged("Npc")[#tags:GetTagged("Npc")] == root)
+    local arrived
+    task.spawn(function() arrived = npcs.Walk(npc, humanoid, { vec(20, 9, 0), vec(20, 9, 10) }) end)
+    assert(root:GetAttribute("MoveTo").Position.X == 20 and math.abs(root:GetAttribute("MoveTo").Position.Y - 8.6) < 1e-9)
+    assert(math.abs(root:GetAttribute("MoveSeconds") - 2) < 0.1)
+    run(2.5)
+    assert(root.Position.X == 20 and not arrived and root:GetAttribute("MoveTo").Position.Z == 10)
+    run(1)
+    assert(arrived and npc:GetPivot().Position.Z == 10)
+
+    -- What a client does, also one that joins halfway
+    vmeta.__index = (function(old) return function(v, k)
+        if k == "Lerp" then return function(a, b, t) return a + (b - a) * t end end
+        return old(v, k)
+    end end)(vmeta.__index)
+    task.spawn(function() npcs.Walk(npc, humanoid, { vec(20, 9, 30) }) end)
+    run(1)
+    local frame
+    local connect = { Connect = function(_, f) frame = f end }
+    local seen = { Position = root.Position, Rotation = any }
+    local fake = setmetatable({ GetAttribute = function(_, k) return root:GetAttribute(k) end,
+        GetAttributeChangedSignal = function() return signal() end, IsDescendantOf = function() return true end, CFrame = seen }, {})
+    local oldGet, oldGoal, oldNew = methods.GetService, root:GetAttribute("MoveTo"), CFrame.new
+    root:SetAttribute("MoveTo", { Position = oldGoal.Position, Rotation = any })
+    CFrame.new = function(p) return setmetatable({ Position = p }, { __mul = function(a) return a end }) end
+    function methods:GetService(name)
+        if name == "RunService" then return { RenderStepped = connect } end
+        if name == "CollectionService" then return { GetInstanceAddedSignal = function() return signal() end, GetTagged = function() return { fake } end } end
+        return oldGet(self, name)
+    end
+    load_file("src/StarterPlayer/StarterPlayerScripts/Controllers/Npcs.client.lua")()
+    methods.GetService = oldGet
+    frame(0.5)
+    assert(math.abs(fake.CFrame.Position.Z - 25) < 1, "halfway, smoothly")
+    frame(5)
+    assert(fake.CFrame.Position.Z == 30, "never further than the goal")
+    CFrame.new = oldNew
+    run(2)
+    npc:Destroy()
+end
+
 -- People in line do not stand inside each other
 do
-    local sawLine = false
+    local sawLine, wasTight = false, false
     local npcs = require(folder.Npc)
     local say = npcs.Say
     npcs.Say = function(npc, text) if text:find("please") then task.wait(8) end say(npc, text) end -- slow orders
@@ -642,10 +700,14 @@ do
         local places = {}
         for _, npc in ipairs(require(folder.CustomerService):GetQueue(model(ink))) do table.insert(places, npc:GetPivot().Position.X) end
         table.sort(places)
+        local isTight = false
         for i = 2, #places do
             sawLine = true
-            assert(places[i] - places[i - 1] >= 3, "two people in one spot")
+            isTight = isTight or places[i] - places[i - 1] < 3
         end
+        -- The server only knows where they arrive, so they may overlap while one steps forward.
+        assert(not (isTight and wasTight), "two people in one spot")
+        wasTight = isTight
     end
     assert(sawLine, "customers stand in line")
     npcs.Say = say

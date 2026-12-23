@@ -1023,6 +1023,20 @@ local walletPill = makePill("Wallet", 160, HUD.Yellow, 1)
 local tillPill = makePill("Till", 200, HUD.White, 2)
 local starPill = makePill("Stars", 94, HUD.White, 3)
 
+create("TextLabel", {
+    Name = "Version",
+    Size = UDim2.fromOffset(200, 16),
+    Position = UDim2.new(1, -8, 1, -4),
+    AnchorPoint = Vector2.new(1, 1),
+    BackgroundTransparency = 1,
+    Text = "Version " .. GameConfig.VERSION,
+    TextXAlignment = Enum.TextXAlignment.Right,
+    TextColor3 = HUD.White,
+    TextStrokeTransparency = 0.5,
+    TextSize = 13,
+    Font = Enum.Font.GothamBold,
+}, gui)
+
 -- Signs and prompts of free plots are only for players without a restaurant.
 local function hideFreePlots()
     for _, plot in ipairs(workspace.RestaurantPlots:GetChildren()) do
