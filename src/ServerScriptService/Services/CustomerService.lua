@@ -25,7 +25,6 @@ local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is l
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
 local SIT_ANIMATION = "rbxassetid://2506281703"
-local IDLE_ANIMATION = "rbxassetid://507766388"
 
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
@@ -44,7 +43,7 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, HasClerk }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
 -- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
 -- Visitors and WaitingForSeat are counts.
@@ -208,7 +207,7 @@ local function reverse(path)
     return result
 end
 
--- The path to the customers' side of a cashier, and that cashier.
+-- The path to the customers' side of a cashier.
 local function findCashierPath(building)
     for _, entry in ipairs(building.Furniture) do
         if entry.Id == "Cashier" then
@@ -219,7 +218,7 @@ local function findCashierPath(building)
             )
 
             if path then
-                return path, entry
+                return path
             end
         end
     end
@@ -230,52 +229,6 @@ local function leave(model, npc, humanoid, wayOut)
     table.insert(points, model:GetAttribute("Center") + OUTSIDE)
     Npc.Walk(npc, humanoid, points)
     npc:Destroy()
-end
-
--- Every restaurant has someone behind the counter who takes the orders.
-local function updateClerk(model, building)
-    local state = getState(model)
-    local clerk = model:FindFirstChild("Clerk")
-    local path, entry = findCashierPath(building)
-
-    if not path then
-        if clerk then
-            clerk:Destroy()
-            state.HasClerk = nil
-        end
-
-        return
-    end
-
-    local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
-    local angle = math.rad(entry.R * 90)
-    local behind = FurnitureCatalog.Get(entry.Id).Size[2] / 2 * LayoutRules.CELL + 1
-    local position = model:GetAttribute("Center") + Vector3.new(
-        x + math.sin(angle) * behind, STANDING_HEIGHT + path[#path].Y, z + math.cos(angle) * behind
-    )
-
-    if clerk then
-        clerk:PivotTo(CFrame.new(position) * CFrame.Angles(0, angle, 0))
-    elseif not state.HasClerk then
-        state.HasClerk = true
-
-        task.spawn(function()
-            local npc, humanoid = Npc.Create(
-                model, "Clerk", position, 0, Color3.fromRGB(62, 84, 78), Color3.fromRGB(38, 38, 40)
-            )
-            Npc.MakeClerk(npc)
-            npc:PivotTo(CFrame.new(position) * CFrame.Angles(0, angle, 0))
-            Npc.LoadAnimation(humanoid, IDLE_ANIMATION):Play()
-        end)
-    end
-end
-
-local function clerkSays(model, text)
-    local clerk = model:FindFirstChild("Clerk")
-
-    if clerk then
-        Npc.Say(clerk, text)
-    end
 end
 
 -- Returns the order, or nil after the customer has left.
@@ -301,12 +254,8 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     local order
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
-        Npc.Say(npc, "")
-        clerkSays(model, "Hi! What would you like?")
-        task.wait(1.2)
         Npc.Say(npc, recipe and recipe.Name .. ", please!" or "💸 Too expensive!")
-        task.wait(1.5)
-        clerkSays(model, recipe and "Coming right up!" or "Sorry! See you next time")
+        task.wait(2)
 
         if recipe and npc:IsDescendantOf(Workspace) then
             order = createOrder(model, npc, seat, recipe, true)
@@ -314,12 +263,6 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     end
 
     state.AtCashier = nil
-
-    task.delay(1.5, function()
-        if not state.AtCashier then
-            clerkSays(model, "")
-        end
-    end)
 
     if not order then
         leave(model, npc, humanoid, reverse(path))
@@ -737,7 +680,6 @@ function CustomerService:Init()
                     model:SetAttribute("Stars", profile.Ratings.Stars)
                     model:SetAttribute("Balance", profile.Business.Balance)
                     model:SetAttribute("Visitors", getState(model).Visitors)
-                    updateClerk(model, profile.Building)
 
                     if model:GetAttribute("IsOpen") then
                         trySpawn(model, profile)

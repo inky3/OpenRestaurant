@@ -1,8 +1,12 @@
 
 -- Pure rules for hands-on cooking, so tests can run it directly.
--- A food item is { Id, Quantity, Chopped, Heat, Method }.
--- Heat 1 is just cooked; Method is how it was heated last.
+-- A food item is { Id, Quantity, Chopped, Heat, Method, Hits }.
+-- Heat 1 is just cooked; Method is how it was heated last, and
+-- Hits is how many skill checks went well in the pan.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 
 local KitchenRules = {
     CUTS = 3,
@@ -15,6 +19,7 @@ local KitchenRules = {
 local RAW = 0.6
 local READY, BURNING, BURNT = KitchenRules.READY, KitchenRules.BURNING, KitchenRules.BURNT
 local EXTRA_PENALTY = 0.2
+local SKILL_SHARE = 0.15 -- part of the quality that needs skill checks
 
 function KitchenRules.GetDoneness(heat)
     if heat < READY then
@@ -63,6 +68,7 @@ function KitchenRules.Judge(recipe, plate)
 
             if recipe.Method ~= "Fresh" then
                 score = getHeatScore(item.Heat)
+                    * (1 - SKILL_SHARE + SKILL_SHARE * math.min((item.Hits or 0) / SkillCheck.HITS, 1))
 
                 if score < 0.5 then
                     problem = problem or "The " .. name .. (item.Heat < READY and " is raw!" or " is burnt!")
@@ -154,7 +160,7 @@ function KitchenRules.GetGuide(recipe, places)
     elseif #todo.Heat > 0 then
         return "Stove", recipe.Method .. ": " .. table.concat(todo.Heat, ", "), lines
     elseif inPan then
-        return "Stove", "Stir while it cooks. Take it off when it is READY", lines
+        return "Stove", "Press E in the green zone. Take it off when it is READY", lines
     elseif #todo.Plate > 0 then
         return "Plate", "Put on a plate: " .. table.concat(todo.Plate, ", "), lines
     elseif withFriend then

@@ -15,6 +15,7 @@ local FurnitureCatalog = {
         Station = "Prep" },
     { Id = "Stove", Name = "Stove", Category = "Kitchen", Price = 800, Size = { 2, 2 },
         Station = "Stove", Template = "stove", Scale = 0.8,
+        SkillZone = 0.24, -- part of the slider that is green; a better stove gets more
         Extra = { Template = "Frying Pan", Scale = 0.45, Position = { -0.7, 3, -0.7 } } },
     { Id = "PlateCounter", Name = "Plate counter", Category = "Kitchen", Price = 200, Size = { 2, 1 },
         Station = "Plate" },

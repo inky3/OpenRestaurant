@@ -15,13 +15,9 @@ local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
 
 local NPC_GROUP = "Npc"
 local BUILDING_GROUP = "Building"
-local CLERK_GROUP = "Clerk"
 
 PhysicsService:RegisterCollisionGroup(NPC_GROUP)
 PhysicsService:RegisterCollisionGroup(BUILDING_GROUP)
-PhysicsService:RegisterCollisionGroup(CLERK_GROUP)
-PhysicsService:CollisionGroupSetCollidable(CLERK_GROUP, "Default", false)
-PhysicsService:CollisionGroupSetCollidable(CLERK_GROUP, NPC_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, BUILDING_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, NPC_GROUP, false)
 
@@ -93,12 +89,6 @@ function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
     end
 
     return npc, humanoid
-end
-
--- Stands still, and players can walk through, so the kitchen is never blocked.
-function Npc.MakeClerk(npc)
-    setGroup(npc, CLERK_GROUP)
-    npc.HumanoidRootPart.Anchored = true
 end
 
 local function show(npc, text, width, height, textSize, color)

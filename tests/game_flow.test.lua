@@ -207,6 +207,7 @@ local function clone(v)
     for k, x in pairs(v) do r[k] = clone(x) end
     return r
 end
+function methods:GetServerTimeNow() return now end
 function methods:GetDataStore() return self end
 function methods:GetAsync(k) if databaseDown then error("down") end return clone(database[k]) end
 function methods:SetAsync(k, v) database[k] = clone(v) end
@@ -238,7 +239,7 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "LayoutRules", "PartModels" }) do
+for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
@@ -442,6 +443,29 @@ use(ink, "Stove")
 local seen = false
 for _, line in ipairs(lastStatus[stranger].Bill.Lines) do seen = seen or line.State == "cooking" end
 assert(seen, "the friend sees the rice in the pan")
+do -- the skill check
+    local stove, check = station(ink, "Stove"), require(shared.SkillCheck)
+    local function findTime(hit)
+        local from, time = stove:GetAttribute("CheckFrom"), nil
+        for i = 0, 200 do
+            local t = from + i * 0.01
+            if check.IsHit(from, stove:GetAttribute("CheckCenter"), stove:GetAttribute("SkillZone"), t) == hit then time = t break end
+        end
+        run(math.max(time - now, 0))
+        return time
+    end
+    local before = stove:GetAttribute("CheckFrom")
+    for _, bad in ipairs({ "x", 0 / 0, now - 50, now + 50, false }) do send(ink, "Use", bad) end
+    assert(stove:GetAttribute("CheckFrom") == before, "bad times are ignored")
+    send(ink, "Use", findTime(false))
+    assert(stove:GetAttribute("CheckFrom") > before, "a miss starts the next check")
+    before = stove:GetAttribute("CheckFrom")
+    local sounds = 0
+    for _, s in ipairs(stove:GetChildren()) do if s.Name == "Hit" then sounds = sounds + 1 end end
+    assert(sounds == 0)
+    send(ink, "Use", findTime(true))
+    assert(stove:FindFirstChild("Hit") and stove:GetAttribute("CheckFrom") > before)
+end
 use(ink, "Stove")
 send(ink, "ThrowAway")
 run(9)
@@ -537,17 +561,15 @@ assert(data(ink).IsOpen, "it opens at once")
 local ratings = require(folder.RestaurantProfileService):GetRestaurant(id).Ratings
 local sawNoSeat = false
 local function countVisitors(stars)
-    local names, seen, total = {}, {}, 0
+    local seen, total = {}, 0
     for _ = 1, 300 do
         ratings.Stars = stars
         run(1)
         sawNoSeat = sawNoSeat or (lastToast[ink] or ""):find("no free table") ~= nil
         for _, c in ipairs(model(ink):GetChildren()) do
-            if c.Name == "Clerk" then names.Clerk = true end
             if c.Name == "Customer" and not seen[c] then seen[c] = true total = total + 1 end
         end
     end
-    assert(names.Clerk, "someone is behind the counter")
     return total
 end
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
@@ -730,12 +752,15 @@ local function plate(heat, chopped, method, extra)
     return { { Id = "chicken", Chopped = chopped, Heat = heat, Method = method }, { Id = "rice", Heat = 1.2, Method = "Fry" }, extra }
 end
 local function judge(...) return Kitchen.Judge(recipe, plate(...)) end
-assert(judge(1.2, true, "Fry") == 1)
+assert(math.abs(judge(1.2, true, "Fry") - 0.85) < 1e-9, "good food without skill checks")
+local perfect = plate(1.2, true, "Fry")
+for _, item in ipairs(perfect) do item.Hits = 3 end
+assert(Kitchen.Judge(recipe, perfect) == 1)
 local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
 q, why2 = judge(3, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
 q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
 q, why2 = judge(1.2, true, "Boil") assert(q < 1 and why2:find("fry"))
-q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(q == 0.8 and why2:find("milk"))
+q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(math.abs(q - 0.65) < 1e-9 and why2:find("milk"))
 q, why2 = Kitchen.Judge(recipe, {}) assert(q == 0 and why2:find("Where"))
 
 -- Stairs in every direction lead up and down

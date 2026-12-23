@@ -11,6 +11,7 @@ local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
 
@@ -22,6 +23,9 @@ local MAX_ITEMS = 10
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_COOLDOWN = 0.12
 local MAX_PAPERS = 6
+local HIT_HEAT = 0.15 -- a good hit also cooks faster
+local NEXT_CHECK_SECONDS = 0.5
+local MAX_LAG_SECONDS = 1
 local CUT_ANIMATION = "rbxassetid://522635514"
 
 local BOARD_OFFSET = CFrame.new(-0.5 * SCALE, 0.16 * SCALE, 0)
@@ -452,6 +456,14 @@ local function getHeat(pan, entry)
     return entry.Heat + (os.clock() - entry.From) / KitchenRules.COOK_SECONDS[pan.Method]
 end
 
+-- The slider is shared through attributes, so a friend at the same stove sees it too.
+local function startCheck(station)
+    local half = station:GetAttribute("SkillZone") / 2
+
+    station:SetAttribute("CheckCenter", half + math.random() * (1 - 2 * half))
+    station:SetAttribute("CheckFrom", Workspace:GetServerTimeNow() + NEXT_CHECK_SECONDS)
+end
+
 -- Updates how the food in the pan looks. Returns true if something changed.
 local function updatePan(station)
     local pan = pans[station]
@@ -487,9 +499,14 @@ local function updatePan(station)
         end
 
         sign.Label.Text = doneness
+
+        if coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
+            station:SetAttribute("CheckFrom", nil)
+        end
         sign.Bar.Marker.Position = UDim2.fromScale(math.min(shown / KitchenRules.BURNT, 1), 0.5)
     else
         sign.Label.Text = ""
+        station:SetAttribute("CheckFrom", nil)
     end
 
     local look = table.concat(looks, ",")
@@ -550,8 +567,36 @@ local function stir(station)
     end)
 end
 
--- One key does the next sensible thing: add the food, stir it, or take it off.
-local function useStove(player, station)
+-- pressedAt is when the player pressed, on the clock both sides share.
+-- shortcut: a cheater can send a perfect time, compare with arrival time if that matters.
+local function tryCheck(station, pressedAt)
+    local from = station:GetAttribute("CheckFrom")
+    local now = Workspace:GetServerTimeNow()
+
+    if type(pressedAt) ~= "number" or not from or not (pressedAt >= from)
+        or math.abs(now - pressedAt) > MAX_LAG_SECONDS then
+        return
+    end
+
+    local isHit = SkillCheck.IsHit(
+        from, station:GetAttribute("CheckCenter"), station:GetAttribute("SkillZone"), pressedAt
+    )
+
+    if isHit then
+        stir(station)
+
+        for _, entry in ipairs(pans[station].Entries) do
+            entry.Heat += HIT_HEAT
+            entry.Item.Hits = (entry.Item.Hits or 0) + 1
+        end
+    end
+
+    Sounds.Play(station, isHit and "Hit" or "Miss")
+    startCheck(station)
+end
+
+-- One key does the next sensible thing: add the food, a skill check, or take it off.
+local function useStove(player, station, pressedAt)
     local cook = getCook(player)
     local method = cook.Order and cook.Order.Recipe.Method
     local pan = pans[station]
@@ -579,6 +624,7 @@ local function useStove(player, station)
         end
 
         Sounds.Play(station, "IntoPan")
+        startCheck(station)
         updatePan(station)
         updateHands(player)
     elseif pan then
@@ -592,7 +638,7 @@ local function useStove(player, station)
         if coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
             takeOffPan(player, station)
         else
-            stir(station)
+            tryCheck(station, pressedAt)
         end
     elseif not method then
         toast(player, "Take a bill first")
@@ -639,7 +685,8 @@ local function putOnPlate(player, station)
     updateHands(player)
 end
 
-local function onStation(player, station)
+-- pressedAt is only for the stove, see tryCheck.
+local function onStation(player, station, pressedAt)
     local model = getModel(station)
 
     if not model or not canCook(player, model) then
@@ -681,7 +728,7 @@ local function onStation(player, station)
     elseif step == "Prep" then
         chop(player, station)
     elseif step == "Stove" then
-        useStove(player, station)
+        useStove(player, station, pressedAt)
     elseif step == "Plate" then
         putOnPlate(player, station)
     end
@@ -925,12 +972,12 @@ function KitchenService:Init()
         elseif action == "TakeAll" then
             takeAll(player)
         elseif action == "Use" then
-            -- A click in the close-up view does the same as the station's prompt.
+            -- Pressing in the close-up view. value is when, for the skill check.
             local station = getCook(player).Station
             local step = station and station:GetAttribute("Step")
 
             if (step == "Prep" or step == "Stove") and isNear(player, station) then
-                onStation(player, station)
+                onStation(player, station, value)
             end
         elseif action == "ThrowAway" then
             local cook = getCook(player)

@@ -12,7 +12,10 @@ local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
+local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
+
 local TOAST_SECONDS = 4
+local RESULT_SECONDS = 0.5
 
 local BACKGROUND = Color3.fromRGB(28, 27, 25)
 local PANEL = Color3.fromRGB(62, 58, 52)
@@ -496,18 +499,111 @@ end
 local focus -- the station the camera is looking at
 local focusAt = 0
 
-local useButton = makeButton("", UDim2.fromOffset(260, 60), ACCENT, gui, function()
-    event:FireServer("Use")
-end)
+-- The skill check: press when the marker is in the green zone.
+local slider = create("Frame", {
+    Size = UDim2.new(0.8, 0, 0, 34),
+    Position = UDim2.new(0.5, 0, 1, -140),
+    AnchorPoint = Vector2.new(0.5, 0),
+    BackgroundColor3 = BACKGROUND,
+    Visible = false,
+}, gui)
+create("UISizeConstraint", { MaxSize = Vector2.new(420, 34) }, slider)
+round(slider, 8)
+
+local zone = create("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0),
+    BackgroundColor3 = GREEN,
+    BorderSizePixel = 0,
+}, slider)
+round(zone, 6)
+
+local marker = create("Frame", {
+    Size = UDim2.new(0, 6, 1, 12),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BorderSizePixel = 0,
+    ZIndex = 2,
+}, slider)
+
+local resultLabel = makeLabel({
+    Size = UDim2.new(1, 0, 0, 34),
+    Position = UDim2.fromOffset(0, -42),
+    BackgroundTransparency = 1,
+    TextStrokeTransparency = 0.3,
+    TextSize = 26,
+    Text = "",
+}, slider)
+
+local resultAt = 0
+local pressedFor -- the check that was already answered
+
+local function useFocus()
+    local now = Workspace:GetServerTimeNow()
+    local from = focus:GetAttribute("CheckFrom")
+
+    if from then
+        if now < from or from == pressedFor then
+            return
+        end
+
+        local isHit = SkillCheck.IsHit(
+            from, focus:GetAttribute("CheckCenter"), focus:GetAttribute("SkillZone"), now
+        )
+        pressedFor = from
+        resultAt = os.clock()
+        resultLabel.Text = isHit and "PERFECT!" or "MISS"
+        resultLabel.TextColor3 = isHit and GREEN or RED
+    end
+
+    event:FireServer("Use", now)
+end
+
+local useButton = makeButton("", UDim2.fromOffset(260, 60), ACCENT, gui, useFocus)
 useButton.AnchorPoint = Vector2.new(0.5, 0)
 useButton.Position = UDim2.new(0.5, 0, 1, -90)
 useButton.TextSize = 20
 useButton.Visible = false
 
+local function updateSlider()
+    local from = focus:GetAttribute("CheckFrom")
+    slider.Visible = from ~= nil
+
+    if focus:GetAttribute("Step") == "Prep" then
+        useButton.Text = "CHOP  (click or E)"
+    else
+        useButton.Text = from and "NOW!  (click or E)" or "TAKE OFF  (click or E)"
+    end
+
+    if from then
+        -- The marker stops where it was pressed until the next check starts.
+        if from ~= pressedFor then
+            marker.Position = UDim2.fromScale(SkillCheck.GetPosition(from, Workspace:GetServerTimeNow()), 0.5)
+        end
+
+        zone.Size = UDim2.fromScale(focus:GetAttribute("SkillZone"), 1)
+        zone.Position = UDim2.fromScale(focus:GetAttribute("CheckCenter"), 0)
+    end
+
+    if os.clock() - resultAt > RESULT_SECONDS then
+        resultLabel.Text = ""
+    end
+end
+
+-- In the close-up view E is ours, so that the time of the press is known.
+local function setPrompt(station, isEnabled)
+    local prompt = station:FindFirstChild("StationPrompt")
+
+    if prompt then
+        prompt.Enabled = isEnabled
+    end
+end
+
 local function endFocus()
     if focus then
+        setPrompt(focus, true)
         focus = nil
         useButton.Visible = false
+        slider.Visible = false
         Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
     end
 end
@@ -517,9 +613,10 @@ local function startFocus(station)
         return
     end
 
+    endFocus()
     focus = station
     focusAt = os.clock()
-    useButton.Text = station:GetAttribute("Step") == "Prep" and "CHOP  (click or E)" or "STIR / TAKE OFF  (click or E)"
+    setPrompt(station, false)
     useButton.Visible = true
 
     local camera = Workspace.CurrentCamera
@@ -528,13 +625,21 @@ local function startFocus(station)
     TweenService:Create(camera, TweenInfo.new(0.35), {
         CFrame = CFrame.lookAt((station.CFrame * CFrame.new(0, 5.2, -3.4)).Position, target),
     }):Play()
+
+    task.spawn(function()
+        while focus == station do
+            updateSlider()
+            task.wait()
+        end
+    end)
 end
 
--- Clicking anywhere works the food, like the button.
+-- E or a click anywhere works the food, like the button.
 UserInputService.InputBegan:Connect(function(input, handled)
     if focus and not handled and (input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch) then
-        event:FireServer("Use")
+        or input.UserInputType == Enum.UserInputType.Touch
+        or input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX) then
+        useFocus()
     end
 end)
 

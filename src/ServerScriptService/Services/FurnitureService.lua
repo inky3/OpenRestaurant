@@ -82,6 +82,7 @@ local function addToRestaurant(model, entry)
         station.Anchored = true
         station:SetAttribute("Step", item.Station)
         station:SetAttribute("Uid", entry.Uid)
+        station:SetAttribute("SkillZone", item.SkillZone)
         -- Without table orders, the bills are at the cashier instead of a printer.
         station:SetAttribute("HasBills", item.Station == "Bills"
             or item.Station == "Cashier" and not LayoutRules.TakesTableOrders(model:GetAttribute("Level")))
