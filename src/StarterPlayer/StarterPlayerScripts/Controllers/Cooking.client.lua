@@ -2,11 +2,15 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
 local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
+
+local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
 local TOAST_SECONDS = 4
 
@@ -184,7 +188,7 @@ local window = create("Frame", {
     BackgroundColor3 = BACKGROUND,
     Visible = false,
 }, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(460, 380) }, window)
+create("UISizeConstraint", { MaxSize = Vector2.new(560, 440) }, window)
 round(window, 12)
 
 local windowTitle = makeLabel({
@@ -213,6 +217,11 @@ local gridLayout = create("UIGridLayout", {
     CellPadding = UDim2.fromOffset(8, 8),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, grid)
+
+local takeAllButton = makeButton("TAKE ALL ON THE BILL", UDim2.fromOffset(190, 36), GREEN, window, function()
+    event:FireServer("TakeAll")
+end)
+takeAllButton.Position = UDim2.new(1, -244, 0, 8)
 
 local openWindow -- "Fridge" or "Bills"
 
@@ -244,30 +253,35 @@ local function showFridge()
     end
 
     openWindow = "Fridge"
-    clearGrid("FRIDGE  •  Green is on your bill", UDim2.fromOffset(98, 64))
+    clearGrid("FRIDGE", UDim2.fromOffset(98, 112))
 
     local needed = {}
 
     for _, line in ipairs(status.Bill and status.Bill.Lines or {}) do
-        if line.State == "take it from the fridge" then
+        if line.IsMissing then
             needed[line.Id] = true
         end
     end
 
+    takeAllButton.Visible = next(needed) ~= nil
+
     for _, ingredient in ipairs(catalog) do
         local button = makeButton(
-            ingredient.Icon .. "\n" .. ingredient.Name,
+            ingredient.Name,
             UDim2.new(), needed[ingredient.Id] and GREEN or PANEL, grid,
             function()
                 event:FireServer("TakeIngredient", ingredient.Id)
             end
         )
         button.LayoutOrder = needed[ingredient.Id] and 0 or 1
+        button.TextYAlignment = Enum.TextYAlignment.Bottom
+        FoodPicture(button, ingredient.Id, UDim2.new(1, -8, 1, -26), UDim2.fromOffset(4, 2))
     end
 end
 
 local function showBills(bills)
     openWindow = "Bills"
+    takeAllButton.Visible = false
     clearGrid("CHOOSE A BILL", UDim2.new(0.5, -6, 0, 92))
 
     for _, data in ipairs(bills) do
@@ -451,6 +465,70 @@ local function showToast(text)
     end)
 end
 
+---------------------------------------------------------------- close-up view
+
+local focus -- the station the camera is looking at
+local focusAt = 0
+
+local useButton = makeButton("", UDim2.fromOffset(260, 60), ACCENT, gui, function()
+    event:FireServer("Use")
+end)
+useButton.AnchorPoint = Vector2.new(0.5, 0)
+useButton.Position = UDim2.new(0.5, 0, 1, -90)
+useButton.TextSize = 20
+useButton.Visible = false
+
+local function endFocus()
+    if focus then
+        focus = nil
+        useButton.Visible = false
+        Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+    end
+end
+
+local function startFocus(station)
+    if focus == station or player:GetAttribute("Editing") then
+        return
+    end
+
+    focus = station
+    focusAt = os.clock()
+    useButton.Text = station:GetAttribute("Step") == "Prep" and "CHOP  (click or E)" or "STIR / TAKE OFF  (click or E)"
+    useButton.Visible = true
+
+    local camera = Workspace.CurrentCamera
+    local target = station.Position
+    camera.CameraType = Enum.CameraType.Scriptable
+    TweenService:Create(camera, TweenInfo.new(0.35), {
+        CFrame = CFrame.lookAt((station.CFrame * CFrame.new(0, 5.2, -3.4)).Position, target),
+    }):Play()
+end
+
+-- Clicking anywhere works the food, like the button.
+UserInputService.InputBegan:Connect(function(input, handled)
+    if focus and not handled and (input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch) then
+        event:FireServer("Use")
+    end
+end)
+
+-- Walking away, or being done here, gives the normal camera back.
+task.spawn(function()
+    while true do
+        task.wait(0.05)
+
+        if focus and os.clock() - focusAt > 0.5 then
+            local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            local isDone = status.Bill and status.Bill.Step ~= focus:GetAttribute("Step")
+
+            if isDone or not humanoid or humanoid.Health <= 0 or not focus:IsDescendantOf(Workspace)
+                or humanoid.MoveDirection.Magnitude > 0 then
+                endFocus()
+            end
+        end
+    end
+end)
+
 event.OnClientEvent:Connect(function(kind, data)
     if kind == "Toast" then
         showToast(data)
@@ -473,6 +551,8 @@ event.OnClientEvent:Connect(function(kind, data)
         showFridge()
     elseif kind == "OpenBills" then
         showBills(data)
+    elseif kind == "Focus" then
+        startFocus(data)
     end
 end)
 

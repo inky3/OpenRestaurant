@@ -1,5 +1,8 @@
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 
 local RestaurantProfileService = require(
     script.Parent:WaitForChild("RestaurantProfileService")
@@ -50,7 +53,11 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     model:SetAttribute("RestaurantId", restaurantId)
     model:SetAttribute("RestaurantName", restaurantName)
     model:SetAttribute("Center", plot.Position)
-    model:SetAttribute("IsOpen", false)
+
+    -- Open at once if possible, so the first customer is already on the way.
+    restaurantProfile.Business.IsOpen = #restaurantProfile.Menu.Items > 0
+        and LayoutRules.GetProblem(restaurantProfile.Building) == nil
+    model:SetAttribute("IsOpen", restaurantProfile.Business.IsOpen)
     model:SetAttribute("Level", restaurantProfile.Building.Level)
     model:SetAttribute("MenuSize", #restaurantProfile.Menu.Items)
     model:SetAttribute("WaitingOrders", 0)

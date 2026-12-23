@@ -6,7 +6,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
-local PartModels = require(script.Parent.PartModels)
+local PartModels = require(ReplicatedStorage.Shared.PartModels)
 
 local FurnitureService = {}
 

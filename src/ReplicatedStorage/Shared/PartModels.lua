@@ -1,9 +1,10 @@
 
 -- Furniture and food built from plain parts, so nothing has to be uploaded.
 -- Furniture stands on y = 0 around the origin, with its front facing -Z.
-local PartModels = { Furniture = {}, Food = {} }
+-- Raw is how an ingredient looks in the fridge, Food how it looks prepared.
+local PartModels = { Furniture = {}, Food = {}, Raw = {} }
 
-local Furniture, Food = PartModels.Furniture, PartModels.Food
+local Furniture, Food, Raw = PartModels.Furniture, PartModels.Food, PartModels.Raw
 
 local Material = Enum.Material
 
@@ -448,6 +449,159 @@ end)
 food("lime", function(m)
     disc(m, 0.5, 0.09, { 0, 0.05, 0 }, Color3.fromRGB(92, 158, 62))
     disc(m, 0.4, 0.11, { 0, 0.05, 0 }, Color3.fromRGB(206, 226, 140))
+end)
+
+---------------------------------------------------------------- raw ingredients
+-- About 0.9 studs, resting on y = 0, seen from -Z.
+
+local function raw(id, build)
+    Raw[id] = function()
+        local model = Instance.new("Model")
+        build(model)
+        return model
+    end
+end
+
+local function bottle(m, liquid, cap)
+    disc(m, 0.42, 0.62, { 0, 0.31, 0 }, liquid)
+    disc(m, 0.3, 0.12, { 0, 0.67, 0 }, liquid)
+    disc(m, 0.17, 0.18, { 0, 0.8, 0 }, liquid)
+    disc(m, 0.2, 0.09, { 0, 0.91, 0 }, cap)
+    disc(m, 0.435, 0.22, { 0, 0.32, 0 }, WHITE)
+end
+
+local function sack(m, color, label)
+    add(m, { 0.66, 0.72, 0.42 }, { 0, 0.36, 0 }, color, Material.Fabric)
+    add(m, { 0.54, 0.14, 0.3 }, { 0, 0.78, 0 }, color, Material.Fabric)
+    add(m, { 0.4, 0.3, 0.02 }, { 0, 0.38, -0.215 }, label)
+end
+
+raw("flour", function(m)
+    sack(m, Color3.fromRGB(226, 206, 168), Color3.fromRGB(180, 120, 60))
+end)
+
+raw("rice", function(m)
+    sack(m, Color3.fromRGB(244, 242, 232), Color3.fromRGB(70, 130, 80))
+end)
+
+raw("egg", function(m)
+    for index, spot in ipairs({ { -0.2, -0.1 }, { 0.2, -0.12 }, { 0, 0.18 } }) do
+        local shell = index == 2 and Color3.fromRGB(240, 214, 182) or Color3.fromRGB(226, 184, 144)
+        ball(m, 0.38, { spot[1], 0.19, spot[2] }, shell)
+        ball(m, 0.31, { spot[1], 0.29, spot[2] }, shell)
+    end
+end)
+
+raw("milk", function(m)
+    add(m, { 0.46, 0.64, 0.46 }, { 0, 0.32, 0 }, WHITE)
+    add(m, { 0.47, 0.2, 0.47 }, { 0, 0.28, 0 }, Color3.fromRGB(70, 130, 200))
+    add(m, { 0.44, 0.33, 0.33 }, { 0, 0.64, 0 }, WHITE, nil, { 45, 0, 0 })
+    add(m, { 0.46, 0.12, 0.05 }, { 0, 0.93, 0 }, WHITE)
+end)
+
+raw("beef", function(m)
+    add(m, { 0.86, 0.22, 0.56 }, { 0, 0.12, 0 }, Color3.fromRGB(176, 46, 48))
+    add(m, { 0.9, 0.18, 0.12 }, { 0, 0.12, 0.28 }, Color3.fromRGB(246, 226, 208))
+    for _, x in ipairs({ -0.24, 0.02, 0.27 }) do
+        add(m, { 0.05, 0.02, 0.36 }, { x, 0.235, -0.05 }, Color3.fromRGB(240, 196, 186), nil, { 0, 28, 0 })
+    end
+end)
+
+raw("chicken", function(m)
+    local skin = Color3.fromRGB(244, 196, 172)
+    ball(m, 0.56, { -0.16, 0.28, 0 }, skin)
+    ball(m, 0.42, { 0.08, 0.26, 0 }, skin)
+    add(m, { 0.46, 0.13, 0.13 }, { 0.36, 0.25, 0 }, WHITE, nil, nil, Enum.PartType.Cylinder)
+    ball(m, 0.17, { 0.58, 0.29, 0 }, WHITE)
+    ball(m, 0.17, { 0.58, 0.19, 0 }, WHITE)
+end)
+
+raw("shrimp", function(m)
+    for index = 0, 5 do
+        local angle = math.rad(-40 + index * 44)
+        ball(m, 0.36 - index * 0.035, { math.cos(angle) * 0.29, 0.18, math.sin(angle) * 0.29 },
+            index % 2 == 0 and Color3.fromRGB(232, 140, 112) or Color3.fromRGB(246, 178, 150))
+    end
+    add(m, { 0.2, 0.05, 0.24 }, { -0.29, 0.14, -0.06 }, Color3.fromRGB(214, 92, 66), nil, { 0, 40, 0 })
+end)
+
+raw("tomato", function(m)
+    ball(m, 0.72, { 0, 0.36, 0 }, Color3.fromRGB(216, 48, 40))
+    for index = 0, 2 do
+        add(m, { 0.36, 0.03, 0.09 }, { 0, 0.72, 0 }, LEAF, nil, { 0, index * 60, 0 })
+    end
+    disc(m, 0.07, 0.14, { 0, 0.77, 0 }, LEAF)
+end)
+
+raw("cheese", function(m)
+    local yellow = Color3.fromRGB(250, 196, 70)
+    add(m, { 0.8, 0.42, 0.5 }, { 0, 0.21, 0 }, yellow)
+    for _, hole in ipairs({ { -0.22, 0.28, 0.13 }, { 0.05, 0.14, 0.1 }, { 0.24, 0.29, 0.15 } }) do
+        add(m, { 0.02, hole[3], hole[3] }, { hole[1], hole[2], -0.25 }, Color3.fromRGB(222, 156, 40),
+            nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    end
+end)
+
+raw("noodle", function(m)
+    for index = 0, 10 do
+        add(m, { 0.84, 0.09, 0.09 }, { 0, 0.09 + index % 3 * 0.08, (index % 4 - 1.5) * 0.1 },
+            Color3.fromRGB(240, 214, 140), nil, { 0, index % 3 * 3 - 3, 0 }, Enum.PartType.Cylinder)
+    end
+    add(m, { 0.14, 0.36, 0.5 }, { 0, 0.18, 0 }, Color3.fromRGB(200, 60, 50))
+end)
+
+raw("garlic", function(m)
+    for index = 0, 4 do
+        ball(m, 0.36, { math.cos(index * 1.257) * 0.14, 0.19, math.sin(index * 1.257) * 0.14 },
+            Color3.fromRGB(244, 236, 222))
+    end
+    disc(m, 0.1, 0.34, { 0, 0.48, 0 }, Color3.fromRGB(226, 212, 186))
+end)
+
+raw("onion", function(m)
+    ball(m, 0.68, { 0, 0.34, 0 }, Color3.fromRGB(150, 70, 126))
+    ball(m, 0.36, { 0, 0.58, 0 }, Color3.fromRGB(166, 92, 142))
+    disc(m, 0.08, 0.16, { 0, 0.8, 0 }, Color3.fromRGB(196, 160, 110))
+end)
+
+raw("chili", function(m)
+    for index, spot in ipairs({ { -0.16, 12 }, { 0.04, -8 }, { 0.24, 20 } }) do
+        local red = index == 2 and Color3.fromRGB(226, 48, 34) or Color3.fromRGB(196, 26, 26)
+        add(m, { 0.56, 0.16, 0.16 }, { 0, 0.09, spot[1] }, red, nil, { 0, spot[2], 0 }, Enum.PartType.Cylinder)
+        ball(m, 0.16, { -0.28, 0.09, spot[1] + math.rad(spot[2]) * 0.28 }, red)
+        ball(m, 0.12, { 0.3, 0.09, spot[1] - math.rad(spot[2]) * 0.3 }, LEAF)
+    end
+end)
+
+raw("basil", function(m)
+    disc(m, 0.07, 0.5, { 0, 0.25, 0 }, Color3.fromRGB(96, 142, 70))
+    for index = 0, 7 do
+        local height = 0.32 + index * 0.06
+        add(m, { 0.42, 0.05, 0.3 },
+            { math.cos(index * 2.4) * 0.2, height, math.sin(index * 2.4) * 0.2 },
+            LEAF:Lerp(WHITE, index % 3 * 0.07), nil, { 0, -math.deg(index * 2.4), 22 })
+    end
+end)
+
+raw("water", function(m)
+    bottle(m, Color3.fromRGB(150, 205, 236), Color3.fromRGB(50, 110, 190))
+end)
+
+raw("tea", function(m)
+    bottle(m, Color3.fromRGB(206, 104, 40), Color3.fromRGB(200, 60, 50))
+end)
+
+raw("ice", function(m)
+    for index, spot in ipairs({ { -0.2, 0.17, 0 }, { 0.2, 0.17, 0.06 }, { 0, 0.17, 0.36 }, { 0.02, 0.48, 0.08 } }) do
+        add(m, { 0.34, 0.34, 0.34 }, spot, Color3.fromRGB(206, 232, 246), Material.Ice, { 0, index * 25, 0 })
+    end
+end)
+
+raw("lime", function(m)
+    ball(m, 0.6, { 0, 0.3, 0 }, Color3.fromRGB(96, 164, 60))
+    ball(m, 0.18, { 0.27, 0.3, 0 }, Color3.fromRGB(126, 186, 80))
+    disc(m, 0.44, 0.08, { 0.1, 0.04, -0.42 }, Color3.fromRGB(206, 226, 140))
+    disc(m, 0.5, 0.06, { 0.1, 0.03, -0.42 }, Color3.fromRGB(92, 158, 62))
 end)
 
 return PartModels

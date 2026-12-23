@@ -34,7 +34,8 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
+-- WantedDish is what the next customer will order, or nil.
 -- Visitors and WaitingForSeat are counts.
 -- AtCashier is the seat of the customer who is ordering there.
 local states = {}
@@ -317,7 +318,7 @@ local function waitForSeat(model, building, ratings, npc, humanoid)
     npc:Destroy()
 end
 
-local function visit(model, profile, visitor)
+local function visit(model, profile, visitor, wantedDish)
     local building = profile.Building
     local center = model:GetAttribute("Center")
     local npc, humanoid = Npc.Create(
@@ -334,6 +335,11 @@ local function visit(model, profile, visitor)
     local seatOffset = seat.Position - center
 
     local recipe = chooseDish(profile)
+
+    if recipe and wantedDish and table.find(profile.Menu.Items, wantedDish) then
+        recipe = wantedDish
+    end
+
     local atTable = LayoutRules.TakesTableOrders(building.Level)
     local order
 
@@ -414,9 +420,12 @@ local function trySpawn(model)
         + CookingRules.GetCustomerInterval(profile.Ratings.Stars) * (0.8 + math.random() * 0.4)
     state.Visitors += 1
 
+    local wantedDish = state.WantedDish
+    state.WantedDish = nil
+
     task.spawn(function()
         local visitor = {}
-        local success, problem = pcall(visit, model, profile, visitor)
+        local success, problem = pcall(visit, model, profile, visitor, wantedDish)
 
         state.Visitors -= 1
 
@@ -432,6 +441,13 @@ local function trySpawn(model)
             warn("[Customer]", problem)
         end
     end)
+end
+
+-- Sends a customer right away, for the dish if there is one, so the owner can try it.
+function CustomerService:InviteNow(model, dish)
+    local state = getState(model)
+    state.NextCustomerAt = 0
+    state.WantedDish = dish
 end
 
 function CustomerService:HasCustomers(model)

@@ -1,5 +1,6 @@
 
 local CollectionService = game:GetService("CollectionService")
+local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -21,6 +22,7 @@ local MAX_ITEMS = 10
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_COOLDOWN = 0.12
 local MAX_PAPERS = 6
+local CUT_ANIMATION = "rbxassetid://522635514"
 
 local BOARD_OFFSET = CFrame.new(-0.5 * SCALE, 0.16 * SCALE, 0)
 local PAN_OFFSET = CFrame.new(-0.7 * SCALE, 0.25 * SCALE, -0.7 * SCALE)
@@ -30,7 +32,7 @@ local ACTIONS = {
     Bills = "Take a bill",
     Storage = "Open the fridge",
     Prep = "Chop",
-    Stove = "Put in the pan",
+    Stove = "Cook",
     Plate = "Put on a plate",
 }
 
@@ -291,18 +293,16 @@ end
 
 ---------------------------------------------------------------- stations
 
-local function takeIngredient(player, id)
-    local cook = getCook(player)
-    local station = cook.Station
+local function isAtFridge(player)
+    local station = getCook(player).Station
 
-    if type(id) ~= "string" or not IngredientCatalog.Get(id)
-        or not station or station:GetAttribute("Step") ~= "Storage" or not isNear(player, station) then
-        return
-    end
+    return station and station:GetAttribute("Step") == "Storage" and isNear(player, station)
+end
 
+-- Returns a problem for the player, or nil.
+local function addToHands(cook, id)
     if #cook.Items >= MAX_ITEMS then
-        toast(player, "Your hands are full")
-        return
+        return "Your hands are full"
     end
 
     local quantity = 1
@@ -315,14 +315,77 @@ local function takeIngredient(player, id)
 
     for _, item in ipairs(cook.Items) do
         if item.Id == id then
-            toast(player, "You already have that")
-            return
+            return "You already have that"
         end
     end
 
     table.insert(cook.Items, { Id = id, Quantity = quantity, Chopped = false, Heat = 0 })
+end
+
+local function takeIngredient(player, id)
+    if type(id) ~= "string" or not IngredientCatalog.Get(id) or not isAtFridge(player) then
+        return
+    end
+
+    local problem = addToHands(getCook(player), id)
+
+    if problem then
+        toast(player, problem)
+        return
+    end
+
     updateHands(player)
     sendStatus(player)
+end
+
+-- Everything on the bill that is still in the fridge.
+local function takeAll(player)
+    local cook = getCook(player)
+
+    if not cook.Order or not isAtFridge(player) then
+        return
+    end
+
+    local _, _, lines = KitchenRules.GetGuide(cook.Order.Recipe, getPlaces(player, cook))
+
+    for _, line in ipairs(lines) do
+        if line.IsMissing then
+            addToHands(cook, line.Id)
+        end
+    end
+
+    updateHands(player)
+    sendStatus(player)
+end
+
+local function playSound(station, name)
+    local sound = Instance.new("Sound")
+    sound.SoundId = "rbxasset://sounds/" .. name
+    sound.RollOffMaxDistance = 50
+    sound.Parent = station
+    sound:Play()
+    Debris:AddItem(sound, 3)
+end
+
+local function playCutAnimation(player)
+    local cook = getCook(player)
+    local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+
+    if not animator or humanoid.RigType ~= Enum.HumanoidRigType.R15 then
+        return
+    end
+
+    -- One track per character: Roblox allows only 256 on one animator.
+    if cook.Animator ~= animator then
+        local animation = Instance.new("Animation")
+        animation.AnimationId = CUT_ANIMATION
+        cook.Animator = animator
+        cook.CutTrack = animator:LoadAnimation(animation)
+        cook.CutTrack.Priority = Enum.AnimationPriority.Action
+    end
+
+    cook.CutTrack:Play()
 end
 
 local function showKnife(station)
@@ -352,15 +415,17 @@ local function chop(player, station)
         for index, item in ipairs(cook.Items) do
             if IngredientCatalog.Get(item.Id).Chop and not item.Chopped then
                 table.remove(cook.Items, index)
-                boards[station] = { Item = item, Cuts = 0, CutAt = 0 }
-                DishModel.ShowOn(station, { item }, BOARD_OFFSET)
+                board = { Item = item, Cuts = 0, CutAt = 0 }
+                boards[station] = board
                 updateHands(player)
-                return
+                break
             end
         end
 
-        toast(player, "You have nothing to chop")
-        return
+        if not board then
+            toast(player, "You have nothing to chop")
+            return
+        end
     end
 
     if os.clock() - board.CutAt < CUT_COOLDOWN then
@@ -375,6 +440,8 @@ local function chop(player, station)
     board.CutAt = os.clock()
     board.Cuts += 1
     showKnife(station)
+    playCutAnimation(player)
+    playSound(station, "snap.mp3")
 
     if board.Cuts < KitchenRules.CUTS then
         DishModel.ShowOn(station, { board.Item }, BOARD_OFFSET, board.Cuts + 1)
@@ -397,28 +464,39 @@ local function updatePan(station)
     local pan = pans[station]
     local items = {}
     local hottest = 0
+    local coldest = math.huge
     local looks = {}
 
     for _, entry in ipairs(pan and pan.Entries or {}) do
         entry.Item.Heat = getHeat(pan, entry)
         entry.Item.Method = pan.Method
         hottest = math.max(hottest, entry.Item.Heat)
+        coldest = math.min(coldest, entry.Item.Heat)
         table.insert(items, entry.Item)
         table.insert(looks, entry.Item.Id .. KitchenRules.GetDoneness(entry.Item.Heat))
     end
 
-    local label = station.PanSign.Label
-    station.PanSign.Enabled = pan ~= nil
+    local sign = station.PanSign
+    local spot = station.PanSpot
+    sign.Enabled = pan ~= nil
+    spot.Steam.Enabled = pan ~= nil
+    spot.PointLight.Enabled = pan ~= nil
+    spot.Smoke.Enabled = hottest >= KitchenRules.BURNING
+    spot.Fire.Enabled = hottest >= KitchenRules.BURNT
 
     if pan then
-        local doneness = KitchenRules.GetDoneness(hottest)
-        label.Text = pan.Method .. "  •  " .. doneness
-        label.BackgroundColor3 = doneness == "READY" and Color3.fromRGB(104, 166, 119)
-            or hottest > 1 and Color3.fromRGB(190, 70, 60)
-            or Color3.fromRGB(62, 58, 52)
-        station.Smoke.Enabled = hottest > 1.6
+        -- Warn about the food that burns first, but it is only READY when all of it is.
+        local shown = hottest >= KitchenRules.BURNING and hottest or coldest
+        local doneness = KitchenRules.GetDoneness(shown)
+
+        if doneness == "READY" and sign.Label.Text ~= "READY" then
+            playSound(station, "electronicpingshort.wav")
+        end
+
+        sign.Label.Text = doneness
+        sign.Bar.Marker.Position = UDim2.fromScale(math.min(shown / KitchenRules.BURNT, 1), 0.5)
     else
-        station.Smoke.Enabled = false
+        sign.Label.Text = ""
     end
 
     local look = table.concat(looks, ",")
@@ -433,56 +511,17 @@ local function updatePan(station)
     return true
 end
 
-local function putInPan(player, station)
-    local cook = getCook(player)
-    local method = cook.Order and cook.Order.Recipe.Method
-    local pan = pans[station]
-
-    if not method then
-        toast(player, "Take a bill first")
-        return
-    elseif method == "Fresh" then
-        toast(player, "This dish is served fresh, without cooking")
-        return
-    elseif pan and pan.Method ~= method then
-        toast(player, "Something else is cooking here")
-        return
-    end
-
-    for index, item in ipairs(cook.Items) do
-        if item.Heat < 1 then
-            table.remove(cook.Items, index)
-
-            if not pan then
-                pan = { Method = method, Entries = {} }
-                pans[station] = pan
-            end
-
-            table.insert(pan.Entries, { Item = item, Heat = item.Heat, From = os.clock() })
-            updatePan(station)
-            updateHands(player)
-            return
-        end
-    end
-
-    toast(player, pan and "Press F to take the food off" or "You have nothing to cook")
-end
-
 local function takeOffPan(player, station)
     local cook = getCook(player)
-    local pan = pans[station]
 
-    if not pan then
-        toast(player, "The pan is empty")
-        return
-    elseif #cook.Items + #pan.Entries > MAX_ITEMS then
+    updatePan(station)
+
+    if #cook.Items + #pans[station].Entries > MAX_ITEMS then
         toast(player, "Your hands are full")
         return
     end
 
-    updatePan(station)
-
-    for _, entry in ipairs(pan.Entries) do
+    for _, entry in ipairs(pans[station].Entries) do
         table.insert(cook.Items, entry.Item)
     end
 
@@ -491,21 +530,123 @@ local function takeOffPan(player, station)
     updateHands(player)
 end
 
-local function putOnPlate(player)
-    local cook = getCook(player)
-    local item = table.remove(cook.Items, 1)
+-- Tosses the food, which also makes all of it equally hot.
+local function stir(station)
+    local pan = pans[station]
+    local items = {}
+    local total = 0
 
-    if not item then
-        toast(player, cook.Plate and "Serve it at the table" or "You have no food to put on a plate")
+    for _, entry in ipairs(pan.Entries) do
+        total += getHeat(pan, entry)
+        table.insert(items, entry.Item)
+    end
+
+    for _, entry in ipairs(pan.Entries) do
+        entry.Heat = total / #pan.Entries
+        entry.From = os.clock()
+    end
+
+    playSound(station, "swordslash.wav")
+    DishModel.ShowOn(station, items, PAN_OFFSET * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 1, 0.3))
+
+    task.delay(0.15, function()
+        if pans[station] == pan then
+            station:SetAttribute("Look", nil)
+            updatePan(station)
+        end
+    end)
+end
+
+-- One key does the next sensible thing: add the food, stir it, or take it off.
+local function useStove(player, station)
+    local cook = getCook(player)
+    local method = cook.Order and cook.Order.Recipe.Method
+    local pan = pans[station]
+    local toCook, unchopped = {}, nil
+
+    for _, item in ipairs(cook.Items) do
+        if item.Heat < KitchenRules.READY then
+            if IngredientCatalog.Get(item.Id).Chop and not item.Chopped then
+                unchopped = item
+            else
+                table.insert(toCook, item)
+            end
+        end
+    end
+
+    if #toCook > 0 and method and method ~= "Fresh" and (not pan or pan.Method == method) then
+        if not pan then
+            pan = { Method = method, Entries = {} }
+            pans[station] = pan
+        end
+
+        for _, item in ipairs(toCook) do
+            table.remove(cook.Items, table.find(cook.Items, item))
+            table.insert(pan.Entries, { Item = item, Heat = item.Heat, From = os.clock() })
+        end
+
+        playSound(station, "impact_water.mp3")
+        updatePan(station)
+        updateHands(player)
+    elseif pan then
+        local coldest, hottest = math.huge, 0
+
+        for _, entry in ipairs(pan.Entries) do
+            coldest = math.min(coldest, getHeat(pan, entry))
+            hottest = math.max(hottest, getHeat(pan, entry))
+        end
+
+        if coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
+            takeOffPan(player, station)
+        else
+            stir(station)
+        end
+    elseif not method then
+        toast(player, "Take a bill first")
+    elseif method == "Fresh" then
+        toast(player, "This dish is served fresh, without cooking")
+    elseif unchopped then
+        toast(player, "Chop the " .. IngredientCatalog.Get(unchopped.Id).Name:lower() .. " first")
+    else
+        toast(player, "You have nothing to cook")
+    end
+end
+
+-- Puts everything that is done on the plate.
+local function putOnPlate(player, station)
+    local cook = getCook(player)
+    local recipe = cook.Order and cook.Order.Recipe
+    local plate = cook.Plate or {}
+    local left = {}
+
+    for _, item in ipairs(cook.Items) do
+        local isWanted = not recipe
+
+        for _, wanted in ipairs(recipe and recipe.Ingredients or {}) do
+            isWanted = isWanted or wanted.IngredientId == item.Id
+        end
+
+        table.insert(isWanted and (not recipe or KitchenRules.IsPrepared(recipe, item)) and plate or left, item)
+    end
+
+    if #left == #cook.Items then
+        local _, text = nil, "You have no food to put on a plate"
+
+        if recipe then
+            _, text = KitchenRules.GetGuide(recipe, getPlaces(player, cook))
+        end
+
+        toast(player, text)
         return
     end
 
-    cook.Plate = cook.Plate or {}
-    table.insert(cook.Plate, item)
+    cook.Items = left
+    cook.Plate = plate
+    playSound(station, "clickfast.wav")
     updateHands(player)
 end
 
-local function onStation(player, station, isSecondAction)
+local function onStation(player, station)
     local model = getModel(station)
 
     if not model or not canCook(player, model) then
@@ -545,16 +686,18 @@ local function onStation(player, station, isSecondAction)
         event:FireClient(player, "OpenFridge")
     elseif step == "Prep" then
         chop(player, station)
-    elseif step == "Stove" and isSecondAction then
-        takeOffPan(player, station)
     elseif step == "Stove" then
-        putInPan(player, station)
+        useStove(player, station)
     elseif step == "Plate" then
-        putOnPlate(player)
+        putOnPlate(player, station)
     end
 
     sendStatusToKitchen(model)
     sendStatus(player)
+
+    if boards[station] or pans[station] then
+        event:FireClient(player, "Focus", station)
+    end
 end
 
 ---------------------------------------------------------------- serving
@@ -641,32 +784,81 @@ local function setUpStation(station)
 
     addPrompt(station, "StationPrompt", ACTIONS[station:GetAttribute("HasBills") and "Bills" or step], Enum.KeyCode.E, Vector2.new(0, 0))
         .Triggered:Connect(function(player)
-            onStation(player, station, false)
+            onStation(player, station)
         end)
 
     if step == "Stove" then
-        local prompt = addPrompt(station, "TakeOffPrompt", "Take the food off", Enum.KeyCode.F, Vector2.new(0, 80))
-        prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
-        prompt.Triggered:Connect(function(player)
-            onStation(player, station, true)
-        end)
-
         local sign = Instance.new("BillboardGui")
         sign.Name = "PanSign"
-        sign.Size = UDim2.fromOffset(150, 30)
-        sign.StudsOffset = Vector3.new(0, 2.6, 0)
+        sign.Size = UDim2.fromOffset(190, 50)
+        sign.StudsOffset = Vector3.new(0, 3, 0)
         sign.AlwaysOnTop = true
         sign.MaxDistance = 60
         sign.Enabled = false
 
         local label = Instance.new("TextLabel")
         label.Name = "Label"
-        label.Size = UDim2.fromScale(1, 1)
-        label.TextColor3 = Color3.fromRGB(250, 246, 236)
-        label.TextSize = 14
+        label.Size = UDim2.fromScale(1, 0.55)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.fromRGB(255, 250, 240)
+        label.TextStrokeTransparency = 0.3
+        label.TextSize = 20
         label.Font = Enum.Font.GothamBold
         label.Parent = sign
+
+        -- Raw, ready and burning, with a marker that moves to the right.
+        local bar = Instance.new("Frame")
+        bar.Name = "Bar"
+        bar.Size = UDim2.fromScale(1, 0.32)
+        bar.Position = UDim2.fromScale(0, 0.6)
+        bar.BorderSizePixel = 0
+        bar.Parent = sign
+
+        local from = 0
+
+        for _, zone in ipairs({
+            { KitchenRules.READY, Color3.fromRGB(120, 130, 140) },
+            { KitchenRules.BURNING, Color3.fromRGB(96, 180, 110) },
+            { KitchenRules.BURNT, Color3.fromRGB(200, 74, 60) },
+        }) do
+            local part = Instance.new("Frame")
+            part.Position = UDim2.fromScale(from / KitchenRules.BURNT, 0)
+            part.Size = UDim2.fromScale((zone[1] - from) / KitchenRules.BURNT, 1)
+            part.BackgroundColor3 = zone[2]
+            part.BorderSizePixel = 0
+            part.Parent = bar
+            from = zone[1]
+        end
+
+        local marker = Instance.new("Frame")
+        marker.Name = "Marker"
+        marker.AnchorPoint = Vector2.new(0.5, 0.5)
+        marker.Size = UDim2.new(0, 6, 1, 10)
+        marker.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        marker.ZIndex = 2
+        marker.Parent = bar
         sign.Parent = station
+
+        -- Steam, smoke, fire and light come from the pan.
+        local spot = Instance.new("Part")
+        spot.Name = "PanSpot"
+        spot.Size = Vector3.new(0.6, 0.2, 0.6)
+        spot.CFrame = station.CFrame * PAN_OFFSET
+        spot.Transparency = 1
+        spot.Anchored = true
+        spot.CanCollide = false
+        spot.CanQuery = false
+
+        local steam = Instance.new("ParticleEmitter")
+        steam.Name = "Steam"
+        steam.Texture = "rbxasset://textures/particles/smoke_main.dds"
+        steam.Rate = 10
+        steam.Lifetime = NumberRange.new(0.8, 1.4)
+        steam.Speed = NumberRange.new(1.5, 2.5)
+        steam.Size = NumberSequence.new(0.4, 1.4)
+        steam.Transparency = NumberSequence.new(0.65, 1)
+        steam.Enabled = false
+        steam.Parent = spot
 
         local smoke = Instance.new("Smoke")
         smoke.Color = Color3.fromRGB(60, 58, 56)
@@ -674,7 +866,21 @@ local function setUpStation(station)
         smoke.RiseVelocity = 4
         smoke.Size = 1
         smoke.Enabled = false
-        smoke.Parent = station
+        smoke.Parent = spot
+
+        local fire = Instance.new("Fire")
+        fire.Size = 2
+        fire.Heat = 3
+        fire.Enabled = false
+        fire.Parent = spot
+
+        local light = Instance.new("PointLight")
+        light.Color = Color3.fromRGB(255, 150, 70)
+        light.Range = 9
+        light.Brightness = 2
+        light.Enabled = false
+        light.Parent = spot
+        spot.Parent = station
     end
 
     station.Destroying:Connect(function()
@@ -722,6 +928,16 @@ function KitchenService:Init()
             takeBill(player, value)
         elseif action == "TakeIngredient" then
             takeIngredient(player, value)
+        elseif action == "TakeAll" then
+            takeAll(player)
+        elseif action == "Use" then
+            -- A click in the close-up view does the same as the station's prompt.
+            local station = getCook(player).Station
+            local step = station and station:GetAttribute("Step")
+
+            if (step == "Prep" or step == "Stove") and isNear(player, station) then
+                onStation(player, station)
+            end
         elseif action == "ThrowAway" then
             local cook = getCook(player)
             cook.Items = {}

@@ -5,11 +5,15 @@
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
 
 local KitchenRules = {
-    CUTS = 4,
+    CUTS = 3,
+    READY = 1,
+    BURNING = 2,
+    BURNT = 3,
     COOK_SECONDS = { Fry = 8, Boil = 12, Grill = 9, Bake = 14 },
 }
 
-local RAW, READY, BURNING, BURNT = 0.6, 1, 1.6, 2.2
+local RAW = 0.6
+local READY, BURNING, BURNT = KitchenRules.READY, KitchenRules.BURNING, KitchenRules.BURNT
 local EXTRA_PENALTY = 0.2
 
 function KitchenRules.GetDoneness(heat)
@@ -95,6 +99,12 @@ function KitchenRules.Judge(recipe, plate)
     return math.clamp(quality, 0, 1), problem
 end
 
+-- Is this item done, so that it can go on the plate?
+function KitchenRules.IsPrepared(recipe, item)
+    return (item.Chopped or not IngredientCatalog.Get(item.Id).Chop)
+        and (recipe.Method == "Fresh" or item.Heat >= READY)
+end
+
 -- What to do next for a bill. places: { Hands, Plate, Board, Pan, Friends }, each a list
 -- of items. Returns the station, a sentence, and one { Name, State, Done } per ingredient.
 function KitchenRules.GetGuide(recipe, places)
@@ -132,7 +142,7 @@ function KitchenRules.GetGuide(recipe, places)
             table.insert(todo.Take, wanted.Name)
         end
 
-        table.insert(lines, { Id = id, Name = wanted.Name .. " x" .. wanted.Quantity, State = state, Done = done })
+        table.insert(lines, { Id = id, IsMissing = state == "take it from the fridge", Name = wanted.Name .. " x" .. wanted.Quantity, State = state, Done = done })
     end
 
     if #todo.Take > 0 then
@@ -144,7 +154,7 @@ function KitchenRules.GetGuide(recipe, places)
     elseif #todo.Heat > 0 then
         return "Stove", recipe.Method .. ": " .. table.concat(todo.Heat, ", "), lines
     elseif inPan then
-        return "Stove", "Wait for READY, then take the food off (F)", lines
+        return "Stove", "Stir while it cooks. Take it off when it is READY", lines
     elseif #todo.Plate > 0 then
         return "Plate", "Put on a plate: " .. table.concat(todo.Plate, ", "), lines
     elseif withFriend then

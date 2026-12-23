@@ -3,7 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
-local PartModels = require(script.Parent.PartModels)
+local PartModels = require(ReplicatedStorage.Shared.PartModels)
 
 local DishModel = {}
 
@@ -18,18 +18,21 @@ local function getColor(item, color)
         return color:Lerp(RAW_TINT, 0.6 * (1 - item.Heat))
     end
 
-    return color:Lerp(BURNT_TINT, math.clamp((item.Heat - 1.5) / 0.7, 0, 1) * 0.9)
+    return color:Lerp(BURNT_TINT, math.clamp((item.Heat - 2) / 1, 0, 1) * 0.9)
 end
 
 -- Calls attach(part, offset) for every part of the item. Chopped food is several
--- small pieces, whole food is one big one.
-local function addItem(attach, item, spot, pieces)
+-- small pieces, whole food is one big one. canBeRaw: untouched food looks like it does
+-- in the fridge.
+local function addItem(attach, item, spot, pieces, canBeRaw)
     pieces = pieces or (item.Chopped and 3 or 1)
 
+    local isRaw = canBeRaw and pieces == 1 and not item.Chopped and item.Heat == 0
+
     for index = 1, pieces do
-        local model = PartModels.Food[item.Id]()
+        local model = (isRaw and PartModels.Raw or PartModels.Food)[item.Id]()
         model.WorldPivot = CFrame.new()
-        model:ScaleTo(pieces > 1 and 0.65 or 1.15)
+        model:ScaleTo(isRaw and 0.8 or pieces > 1 and 0.65 or 1.15)
 
         local angle = index * 2 * math.pi / pieces
         local radius = pieces > 1 and 0.3 or 0
@@ -37,7 +40,7 @@ local function addItem(attach, item, spot, pieces)
             * CFrame.Angles(0, angle, 0)
 
         for _, part in ipairs(model:GetChildren()) do
-            part.Color = getColor(item, part.Color)
+            part.Color = isRaw and part.Color or getColor(item, part.Color)
             attach(part, place * part.CFrame)
         end
     end
@@ -106,7 +109,7 @@ function DishModel.CreateTool(name, items, container)
         local spot = container == "Glass" and CFrame.new(0, 0.05 + index * 0.33, 0)
             or getSpot(index, #items, height / 2, 0.8)
 
-        addItem(attach, item, spot, container == "Glass" and 1 or nil)
+        addItem(attach, item, spot, container == "Glass" and 1 or nil, container == "Tray")
     end
 
     return tool
@@ -136,7 +139,7 @@ function DishModel.ShowOn(station, items, offset, pieces)
     end
 
     for index, item in ipairs(items) do
-        addItem(attach, item, getSpot(index, #items, 0, 0.4), pieces)
+        addItem(attach, item, getSpot(index, #items, 0, 0.4), pieces, true)
     end
 
     folder.Parent = station
@@ -151,7 +154,7 @@ function DishModel.CreateChefDish(recipe, quality)
             Id = wanted.IngredientId,
             Quantity = wanted.Quantity,
             Chopped = true,
-            Heat = recipe.Method == "Fresh" and 0 or quality < 0.3 and 2.2 or 1,
+            Heat = recipe.Method == "Fresh" and 0 or quality < 0.3 and 3 or 1,
             Method = recipe.Method,
         })
     end

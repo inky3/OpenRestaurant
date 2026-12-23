@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
+local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild(
@@ -603,12 +604,12 @@ local function renderMenu()
 
             local ingredientName = makeText(
                 row,
-                ingredient.Icon .. "  " .. ingredient.Name,
+                ingredient.Name,
                 13,
                 COLORS.Text,
                 Enum.Font.GothamBold
             )
-            ingredientName.Position = UDim2.fromOffset(12, 5)
+            ingredientName.Position = UDim2.fromOffset(70, 5)
             ingredientName.Size = UDim2.new(0.58, -12, 0, 24)
 
             local stockText = makeText(
@@ -617,7 +618,8 @@ local function renderMenu()
                 10,
                 COLORS.Muted
             )
-            stockText.Position = UDim2.fromOffset(12, 30)
+            stockText.Position = UDim2.fromOffset(70, 30)
+            FoodPicture(row, ingredient.Id, UDim2.fromOffset(56, 58), UDim2.fromOffset(6, 2))
             stockText.Size = UDim2.new(0.58, -12, 0, 20)
 
             -- - 0 +

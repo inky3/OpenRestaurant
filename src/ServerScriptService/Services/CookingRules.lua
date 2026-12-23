@@ -4,13 +4,13 @@ local IngredientCatalog = require(script.Parent.IngredientCatalog)
 
 local CookingRules = {}
 
-CookingRules.PATIENCE_SECONDS = 180
+CookingRules.PATIENCE_SECONDS = 240
 
 local BASE_TASTE = 3
 local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
 local MAX_FAIR_PRICE = 400
-local FAST_SECONDS = 60 -- up to here the service is perfect
+local FAST_SECONDS = 80 -- up to here the service is perfect
 
 -- How far one visit moves the restaurant's stars towards what the customer thought.
 -- About 50 good visits lead to 2.5 stars, and bad ones count double.

@@ -68,6 +68,7 @@ CFrame = {
     Angles = function() return any end,
 }
 Color3, UDim2, UDim, Vector2, Enum = any, any, any, any, any
+NumberRange, NumberSequence = any, any
 
 local function signal()
     local handlers = {}
@@ -154,6 +155,8 @@ function methods:MoveTo(p) self.Parent:PivotTo(CFrame.new(p)) end
 function methods:Sit(h) h.Sit = true end
 function methods:EquipTool(t) t.Parent = self.Parent end
 function methods:GetPlayingAnimationTracks() return {} end
+function methods:Play() end
+function methods:AddItem() end
 function methods:LoadAnimation() return { Play = function() end, Stop = function() end } end
 Instance = { new = new }
 
@@ -210,7 +213,7 @@ function methods:SetAsync(k, v) database[k] = clone(v) end
 
 local lastToast, lastStatus, lastBills = {}, {}, {}
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {} })[kind][p] = data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {} })[kind][p] = data
 end
 
 ---------------------------------------------------------------- load the real code
@@ -235,12 +238,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "FurnitureCatalog", "GameConfig", "LayoutRules" }) do
+for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "LayoutRules", "PartModels" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc", "PartModels",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "StandardMenu" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -295,10 +298,10 @@ local function use(p, step)
     station.StationPrompt.Triggered:Fire(p)
 end
 local function send(p, action, value) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, action, value) end
-local function useAt(p, owner, step, second)
+local function useAt(p, owner, step)
     local s = station(owner, step)
     p.Character:PivotTo(CFrame.new(s.Position))
-    s[second and "TakeOffPrompt" or "StationPrompt"].Triggered:Fire(p)
+    s.StationPrompt.Triggered:Fire(p)
 end
 local function step(p) return lastStatus[p].Bill and lastStatus[p].Bill.Step end
 local function takeBill(p, owner)
@@ -315,12 +318,10 @@ local function cookBill(p, owner)
         local current = step(p)
         if current == "Storage" then
             useAt(p, owner, "Storage")
-            for _, line in ipairs(lastStatus[p].Bill.Lines) do
-                if line.State:find("fridge") then send(p, "TakeIngredient", line.Id) end
-            end
-        elseif current == "Stove" and lastStatus[p].Bill.Text:find("Wait") then
-            run(9)
-            useAt(p, owner, "Stove", true)
+            send(p, "TakeAll")
+        elseif current == "Stove" and lastStatus[p].Bill.Text:find("READY") then
+            useAt(p, owner, "Stove") -- stirs, or takes the food off
+            run(3)
         else
             useAt(p, owner, current)
             run(0.3)
@@ -355,6 +356,8 @@ local menu = data(ink).Menu
 assert(#menu == 1 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
 assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[1].RecipeId }))
 assert(#data(ink).Menu == 0 and not data(ink).HasLessons, "deleting the lesson dish ends the lessons")
+assert(data(ink).IsOpen, "a new restaurant opens at once")
+assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
 
 -- Menu
 math.randomseed(tonumber(arg and arg[1]) or 1)
@@ -442,7 +445,7 @@ assert(seen, "the friend sees the rice in the pan")
 use(ink, "Stove")
 send(ink, "ThrowAway")
 run(9)
-useAt(stranger, ink, "Stove", true)
+useAt(stranger, ink, "Stove")
 cookBill(stranger, ink)
 local before = data(ink).Balance
 for _, c in ipairs(model(ink):GetChildren()) do
@@ -528,7 +531,7 @@ assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
 run(5)
 assert(chefs() == 1, "chefs come back")
 assert(#data(ink).Building.Furniture == 15, "the layout was saved")
-assert(not data(ink).IsOpen, "it reopens closed")
+assert(data(ink).IsOpen, "it opens at once")
 
 -- More stars, more customers; too few tables make them angry
 local ratings = require(folder.RestaurantProfileService):GetRestaurant(id).Ratings
@@ -710,7 +713,7 @@ end
 local function judge(...) return Kitchen.Judge(recipe, plate(...)) end
 assert(judge(1.2, true, "Fry") == 1)
 local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
-q, why2 = judge(2.5, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
+q, why2 = judge(3, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
 q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
 q, why2 = judge(1.2, true, "Boil") assert(q < 1 and why2:find("fry"))
 q, why2 = judge(1.2, true, "Fry", { Id = "milk", Heat = 0 }) assert(q == 0.8 and why2:find("milk"))
@@ -759,7 +762,7 @@ assert(taste("Fry", "rice", "chicken", "basil", "chili") > 4)
 assert(taste("Boil", "milk", "shrimp", "garlic") < 2)
 assert(taste("Fresh", "chicken", "basil") == 1, "raw chicken is terrible")
 
-for id in pairs(require(folder.PartModels).Food) do assert(require(folder.IngredientCatalog).Get(id)) end
-for _, item in ipairs(require(folder.IngredientCatalog).All) do assert(#require(folder.PartModels).Food[item.Id]():GetChildren() > 0) end
+for id in pairs(require(shared.PartModels).Food) do assert(require(folder.IngredientCatalog).Get(id)) end
+for _, item in ipairs(require(folder.IngredientCatalog).All) do assert(#require(shared.PartModels).Food[item.Id]():GetChildren() > 0 and #require(shared.PartModels).Raw[item.Id]():GetChildren() > 0) end
 
 realPrint("game_flow: all checks passed")

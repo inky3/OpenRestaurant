@@ -180,6 +180,30 @@ local function updateMenuSize(player, profile)
     end
 end
 
+-- What stops the restaurant from opening, or nil
+local function getOpenProblem(profile)
+    if #profile.Menu.Items == 0 then
+        return "Create a dish in the Menu tab first"
+    end
+
+    return LayoutRules.GetProblem(profile.Building)
+end
+
+-- Opening brings the first customer at once. dish is what they will order, or nil.
+local function setOpen(player, profile, isOpen, dish)
+    local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    profile.Business.IsOpen = isOpen
+
+    if model then
+        model:SetAttribute("IsOpen", isOpen)
+
+        if isOpen then
+            CustomerService:InviteNow(model, dish)
+        end
+    end
+end
+
 local function isValidPrice(price)
     return type(price) == "number"
         and price == math.floor(price)
@@ -254,25 +278,13 @@ function RestaurantManagementService:Init()
                 return false, "Invalid restaurant status"
             end
 
-            if data.IsOpen and #profile.Menu.Items == 0 then
-                return false, "Create a dish in the Menu tab first"
-            end
-
-            local problem = data.IsOpen and LayoutRules.GetProblem(profile.Building)
+            local problem = data.IsOpen and getOpenProblem(profile)
 
             if problem then
                 return false, problem
             end
 
-            profile.Business.IsOpen = data.IsOpen
-
-            local model = workspace.Restaurants:FindFirstChild(
-                "Restaurant_" .. player.UserId
-            )
-
-            if model then
-                model:SetAttribute("IsOpen", data.IsOpen)
-            end
+            setOpen(player, profile, data.IsOpen)
 
             return true, getRestaurantData(player)
         end
@@ -495,6 +507,10 @@ function RestaurantManagementService:Init()
             recipe.FairPrice = math.floor(CookingRules.GetFairPrice(recipe))
             table.insert(profile.Menu.Items, recipe)
             updateMenuSize(player, profile)
+
+            if not getOpenProblem(profile) then
+                setOpen(player, profile, true, recipe)
+            end
 
             print(
                 "[Recipe] Created:",
