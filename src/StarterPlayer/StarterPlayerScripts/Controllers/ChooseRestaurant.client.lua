@@ -142,6 +142,7 @@ for index, kind in ipairs(RestaurantKinds.All) do
         Font = Enum.Font.GothamBold,
     }, card)
     round(button, 10)
+    button.Modal = true -- frees the mouse in first person
     button.Activated:Connect(function()
         choose(kind)
     end)

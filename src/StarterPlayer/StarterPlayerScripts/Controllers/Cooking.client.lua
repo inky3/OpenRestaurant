@@ -203,9 +203,12 @@ local windowTitle = makeLabel({
 
 local function closeWindow()
     window.Visible = false
+    gui.DisplayOrder = 0
 end
 
-makeButton("X", UDim2.fromOffset(36, 36), PANEL, window, closeWindow).Position = UDim2.new(1, -44, 0, 8)
+local closeButton = makeButton("X", UDim2.fromOffset(36, 36), PANEL, window, closeWindow)
+closeButton.Position = UDim2.new(1, -44, 0, 8)
+closeButton.Modal = true -- frees the mouse in first person while it is on screen
 
 local grid = create("ScrollingFrame", {
     Size = UDim2.new(1, -24, 1, -60),
@@ -238,6 +241,7 @@ local function clearGrid(title, cellSize)
     windowTitle.Text = title
     gridLayout.CellSize = cellSize
     window.Visible = true
+    gui.DisplayOrder = 3 -- over the money and the buttons
 end
 
 local catalog
@@ -345,7 +349,7 @@ local function addBillCard(data, order)
     addText(formatTime(data.SecondsLeft), 16, UDim2.new(1, -66, 1, -30), UDim2.fromOffset(60, 24))
 
     if data.Taken then
-        local taken = addText("A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
+        local taken = addText(data.IsMine and "You are cooking this" or "A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
         taken.TextColor3 = Color3.fromRGB(130, 70, 170)
     end
 end
@@ -630,6 +634,7 @@ local useButton = makeButton("", UDim2.fromOffset(260, 60), ACCENT, gui, useFocu
 useButton.AnchorPoint = Vector2.new(0.5, 0)
 useButton.Position = UDim2.new(0.5, 0, 1, -90)
 useButton.TextSize = 20
+useButton.Modal = true
 useButton.Visible = false
 
 local function updateSlider()

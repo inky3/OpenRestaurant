@@ -30,6 +30,7 @@ local SIT_ANIMATION = "rbxassetid://2506281703"
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
+local QUEUE_GAP = 3.5 -- studs
 
 -- How customers feel while they wait: { part of the time that is left, face, color }
 local MOODS = {
@@ -38,7 +39,8 @@ local MOODS = {
     { 0, "😠", Color3.fromRGB(235, 120, 100) },
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
+-- Queue is the customers in line for the cashier, the first one first.
+-- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
 -- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
 -- Visitors and WaitingForSeat are counts.
@@ -54,7 +56,7 @@ local function getState(model)
 
     if not state then
         state = {
-            Orders = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0,
+            Orders = {}, Queue = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0,
             Visitors = 0, WaitingForSeat = 0,
         }
         states[model] = state
@@ -226,16 +228,34 @@ local function leave(model, npc, humanoid, wayOut)
     npc:Destroy()
 end
 
+local function leaveQueue(state, npc)
+    local place = table.find(state.Queue, npc)
+
+    if place then
+        table.remove(state.Queue, place)
+    end
+end
+
 -- Returns the order, or nil after the customer has left.
 local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     local state = getState(model)
     local deadline = os.clock() + QUEUE_SECONDS
 
-    -- One at a time; the others wait at the street.
-    while state.AtCashier and os.clock() < deadline and npc:IsDescendantOf(Workspace) do
+    table.insert(state.Queue, npc)
+
+    -- One at a time; the others stand in line along the street.
+    while (state.AtCashier or state.Queue[1] ~= npc) and os.clock() < deadline
+        and npc:IsDescendantOf(Workspace) do
+        local place = table.find(state.Queue, npc)
+
         Npc.ShowMood(npc, MOODS[1][2], MOODS[1][3])
+        Npc.Walk(npc, humanoid, {
+            model:GetAttribute("Center") + OUTSIDE - Vector3.new(place * QUEUE_GAP, 0, 0),
+        })
         task.wait(0.5)
     end
+
+    leaveQueue(state, npc)
 
     local path = findCashierPath(building)
 
@@ -369,6 +389,8 @@ local function visit(model, profile, visitor, party, wantedDish)
     local npc, humanoid = Npc.Create(
         model, "Customer", center + OUTSIDE, WALK_SPEED, Looks.Random()
     )
+    visitor.Npc = npc
+
     local seat, entry = waitForSeat(model, building, profile.Ratings, npc, humanoid, party)
 
     if not seat then
@@ -463,6 +485,7 @@ local function spawnCustomer(model, profile, party, wantedDish)
         local success, problem = pcall(visit, model, profile, visitor, party, wantedDish)
 
         state.Visitors -= 1
+        leaveQueue(state, visitor.Npc)
 
         if visitor.Seat then
             state.TakenSeats[visitor.Seat] = nil
@@ -474,6 +497,10 @@ local function spawnCustomer(model, profile, party, wantedDish)
 
         if not success then
             warn("[Customer]", problem)
+
+            if visitor.Npc then
+                visitor.Npc:Destroy()
+            end
         end
     end)
 end
@@ -518,6 +545,10 @@ end
 
 function CustomerService:GetTakenSeats(model)
     return getState(model).TakenSeats
+end
+
+function CustomerService:GetQueue(model)
+    return getState(model).Queue
 end
 
 function CustomerService:GetOrders(model)

@@ -198,7 +198,13 @@ workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 function methods:GetPlayers() return self:GetChildren() end
 function methods:GetPlayerByUserId(id) for _, p in ipairs(Players:GetChildren()) do if p.UserId == id then return p end end end
-function methods:CreateHumanoidModelFromDescriptionAsync() return character("NPC") end
+function methods:SetStateEnabled() end
+function methods:GetBundleDetailsAsync(id)
+    if id == 126 then error("this one is gone") end
+    return { Name = "Someone", Items = { { Type = "UserOutfit", Name = "Someone Head", Id = 0 }, { Type = "UserOutfit", Name = "Someone", Id = id } } }
+end
+function methods:GetHumanoidDescriptionFromOutfitIdAsync(id) assert(id > 0, "a head is not a person") return new("HumanoidDescription") end
+function methods:CreateHumanoidModelFromDescriptionAsync(description) assert(description.ClassName == "HumanoidDescription") return character("NPC") end
 local guid = 0
 function methods:GenerateGUID() guid = guid + 1 return "id" .. guid end
 function methods:FilterStringAsync(text)
@@ -611,6 +617,30 @@ do
         end
     end
     assert(pairsSeen, "friends sit together")
+end
+
+-- People in line do not stand inside each other
+do
+    local sawLine = false
+    local npcs = require(folder.Npc)
+    local say = npcs.Say
+    npcs.Say = function(npc, text) if text:find("please") then task.wait(8) end say(npc, text) end -- slow orders
+    assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
+    run(400)
+    assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
+    for _ = 1, 20 do
+        require(folder.CustomerService):InviteNow(model(ink))
+        run(1)
+        local places = {}
+        for _, npc in ipairs(require(folder.CustomerService):GetQueue(model(ink))) do table.insert(places, npc:GetPivot().Position.X) end
+        table.sort(places)
+        for i = 2, #places do
+            sawLine = true
+            assert(places[i] - places[i - 1] >= 3, "two people in one spot")
+        end
+    end
+    assert(sawLine, "customers stand in line")
+    npcs.Say = say
 end
 
 -- Building

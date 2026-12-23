@@ -6,11 +6,6 @@ local Workspace = game:GetService("Workspace")
 
 local WALK_ANIMATION = "rbxassetid://507777826"
 
-local SKIN_COLORS = {
-    Color3.fromRGB(240, 205, 175), Color3.fromRGB(205, 155, 115),
-    Color3.fromRGB(150, 100, 70), Color3.fromRGB(95, 65, 45),
-}
-
 local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
 
 local NPC_GROUP = "Npc"
@@ -22,6 +17,8 @@ PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, BUILDING_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, NPC_GROUP, false)
 
 local Npc = {}
+
+local tracks = setmetatable({}, { __mode = "k" }) -- [humanoid][animation id]
 
 local function setGroup(instance, group)
     for _, descendant in ipairs(instance:GetDescendants()) do
@@ -89,27 +86,16 @@ end
 
 -- Yields. The restaurant may be gone by the time it returns. See Looks for the look.
 function Npc.Create(parent, name, position, walkSpeed, look)
-    local skin = SKIN_COLORS[math.random(#SKIN_COLORS)]
-
-    local description = Instance.new("HumanoidDescription")
-    description.HeadColor = skin
-    description.LeftArmColor = look.Sleeves or skin
-    description.RightArmColor = look.Sleeves or skin
-    description.TorsoColor = look.Shirt
-    description.LeftLegColor = look.Trousers
-    description.RightLegColor = look.Trousers
-    description.HeightScale = look.Height or 1
-    description.WidthScale = look.Width or 1
-    description.DepthScale = look.Width or 1
-
     local npc = Players:CreateHumanoidModelFromDescriptionAsync(
-        description, Enum.HumanoidRigType.R15
+        look.Description, Enum.HumanoidRigType.R15
     )
     npc.Name = name
 
     local humanoid = npc:FindFirstChildOfClass("Humanoid")
     humanoid.WalkSpeed = walkSpeed
     humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+    humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 
     local bubble = Instance.new("BillboardGui")
     bubble.Name = "Bubble"
@@ -132,15 +118,6 @@ function Npc.Create(parent, name, position, walkSpeed, look)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = label
-
-    local head = npc:FindFirstChild("Head")
-
-    if head and not head:FindFirstChildOfClass("Decal") then
-        local face = Instance.new("Decal")
-        face.Texture = "rbxasset://textures/face.png"
-        face.Face = Enum.NormalId.Front
-        face.Parent = head
-    end
 
     for _, piece in ipairs(look.Pieces) do
         addPiece(npc, piece)
@@ -182,14 +159,21 @@ function Npc.ShowMood(npc, face, color)
     show(npc, face, 30, 30, 18, color)
 end
 
+-- One track per character and animation: Roblox allows only 256 on one character, and
+-- people in the street walk forever.
 function Npc.LoadAnimation(humanoid, id)
-    local animation = Instance.new("Animation")
-    animation.AnimationId = id
+    tracks[humanoid] = tracks[humanoid] or {}
 
-    local track = humanoid:FindFirstChildOfClass("Animator"):LoadAnimation(animation)
-    track.Looped = true
+    if not tracks[humanoid][id] then
+        local animation = Instance.new("Animation")
+        animation.AnimationId = id
 
-    return track
+        local track = humanoid:FindFirstChildOfClass("Animator"):LoadAnimation(animation)
+        track.Looped = true
+        tracks[humanoid][id] = track
+    end
+
+    return tracks[humanoid][id]
 end
 
 -- Returns false if the character was removed on the way.

@@ -73,7 +73,7 @@ local function makeButton(text, size, position, color, parent)
     return button
 end
 
-local openButton = makeButton("🔨 BUILD", UDim2.fromOffset(150, 44),
+local openButton = makeButton("🔨 BUILD [B]", UDim2.fromOffset(150, 44),
     UDim2.new(0, 184, 1, -68), ACCENT, gui)
 
 local status = create("TextLabel", {
@@ -735,10 +735,18 @@ storeyButton.Activated:Connect(function()
 end)
 
 local doneButton = makeButton("DONE", TAB_SIZE, UDim2.new(), GREEN, tabRow)
+doneButton.Modal = true -- frees the mouse in first person
 
-openButton.Activated:Connect(function()
+local function open()
     startEditing()
     storeyButton.Text = "LEVEL 1"
+end
+
+openButton.Activated:Connect(open)
+UserInputService.InputBegan:Connect(function(input, handled)
+    if input.KeyCode == Enum.KeyCode.B and not handled and not editing then
+        open()
+    end
 end)
 doneButton.Activated:Connect(stopEditing)
 placeButton.Activated:Connect(place)

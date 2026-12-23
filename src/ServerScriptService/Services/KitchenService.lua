@@ -732,6 +732,7 @@ local function onStation(player, station, pressedAt)
                     Dish = order.Recipe.Name,
                     Method = order.Recipe.Method,
                     Taken = order.Taken,
+                    IsMine = order == cook.Order,
                     SecondsLeft = CustomerService:GetSecondsLeft(order),
                     Patience = CookingRules.PATIENCE_SECONDS,
                     Price = order.Price,

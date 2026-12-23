@@ -144,7 +144,7 @@ local function work(model, profile, employee, index)
     local start = model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z)
     local npc, humanoid = Npc.Create(
         model, "Chef", start, WALK_SPEED * EmployeeRules.GetStats(employee).Speed,
-        Looks.Chef
+        Looks.Chef()
     )
 
     while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) do

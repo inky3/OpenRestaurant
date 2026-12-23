@@ -1,6 +1,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
@@ -127,7 +128,7 @@ local openButton = create("TextButton", {
     Size = UDim2.fromOffset(150, 44),
     Position = UDim2.new(0, 24, 1, -68),
     BackgroundColor3 = HUD.Orange,
-    Text = "📋 MANAGE",
+    Text = "📋 MANAGE [M]",
     TextColor3 = HUD.Ink,
     TextSize = 17,
     Font = Enum.Font.GothamBold,
@@ -200,6 +201,7 @@ local closeButton = create("TextButton", {
     Font = Enum.Font.GothamBold,
 }, content)
 corner(closeButton, 8)
+closeButton.Modal = true -- frees the mouse in first person while it is on screen
 
 local body = create("ScrollingFrame", {
     Position = UDim2.fromOffset(0, 68),
@@ -932,13 +934,43 @@ for index, tab in ipairs(tabs) do
     end)
 end
 
-openButton.MouseButton1Click:Connect(function()
+local function openWindow()
     refreshData()
     refreshCatalog()
 
     selectedTab = "Overview"
     window.Visible = true
     render()
+end
+
+openButton.MouseButton1Click:Connect(openWindow)
+
+-- In first person the mouse only turns the camera. Alt gives it back until the next Alt.
+local freeMouse = create("TextButton", {
+    Name = "FreeMouse",
+    Size = UDim2.new(),
+    BackgroundTransparency = 1,
+    Text = "",
+    Modal = true,
+    Visible = false,
+}, gui)
+
+local mouseHint = makeText(gui, "ALT / OPTION: use the mouse", 13, HUD.White, Enum.Font.GothamBold)
+mouseHint.Size = UDim2.fromOffset(300, 24)
+mouseHint.Position = UDim2.new(0, 24, 1, -148)
+mouseHint.TextStrokeTransparency = 0.3
+mouseHint.Visible = false
+
+UserInputService.InputBegan:Connect(function(input, handled)
+    if input.KeyCode == Enum.KeyCode.LeftAlt then
+        freeMouse.Visible = not freeMouse.Visible
+    elseif input.KeyCode == Enum.KeyCode.M and not handled and not player:GetAttribute("Editing") then
+        if window.Visible then
+            window.Visible = false
+        else
+            openWindow()
+        end
+    end
 end)
 
 closeButton.MouseButton1Click:Connect(function()
@@ -1049,6 +1081,7 @@ task.spawn(function()
         local isEditing = player:GetAttribute("Editing") == true
 
         openButton.Visible = not isEditing
+        mouseHint.Visible = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
         toggleButton.Visible = model ~= nil and not isEditing
         money.Visible = model ~= nil and not isEditing
 
