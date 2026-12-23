@@ -366,7 +366,7 @@ local function renderDish(dish)
         addText(index .. ".  " .. step, 15)
     end
 
-    addWideButton("Edit", "✏️ CHANGE THIS DISH", YELLOW, function()
+    addWideButton("Edit", GameConfig.CUSTOM_DISHES and "✏️ CHANGE THIS DISH" or "✏️ CHANGE THE PRICE", YELLOW, function()
         startDraft(dish)
     end)
     addWideButton("Delete", "TAKE IT OFF THE MENU", RED, function()
@@ -412,17 +412,8 @@ local function addInput(name, text, placeholder)
     return input
 end
 
-local function renderDraft()
-    local preview = addPhotoFrame(getDraftRecipe())
-
-    local function updatePreview()
-        preview:Destroy()
-        preview = addPhotoFrame(getDraftRecipe())
-    end
-
-    local nameInput = addInput("Name", draft.Name, "Name of the dish")
-    local priceInput = addInput("Price", draft.Price, "Price in ฿")
-
+-- How a dish is cooked and what is in it. onChanged is called after every change.
+local function addDishInputs(onChanged)
     addText("HOW IS IT COOKED?", 14, COVER, Enum.Font.GothamBold)
 
     local methods = create("Frame", {
@@ -444,7 +435,7 @@ local function renderDraft()
                     end
                 end
 
-                updatePreview()
+                onChanged()
             end)
     end
 
@@ -468,7 +459,7 @@ local function renderDraft()
             local quantity = math.clamp((draft.Quantities[id] or 0) + step, 0, GameConfig.MAX_PORTIONS)
             draft.Quantities[id] = quantity > 0 and quantity or nil
             update()
-            updatePreview()
+            onChanged()
         end
 
         tile = makeButton("Add_" .. id, "", PAGE, {
@@ -484,9 +475,25 @@ local function renderDraft()
         end)
         update()
     end
+end
+
+local function renderDraft()
+    local preview = addPhotoFrame(getDraftRecipe())
+
+    local function updatePreview()
+        preview:Destroy()
+        preview = addPhotoFrame(getDraftRecipe())
+    end
+
+    local nameInput = GameConfig.CUSTOM_DISHES and addInput("Name", draft.Name, "Name of the dish")
+    local priceInput = addInput("Price", draft.Price, "Price in ฿")
+
+    if GameConfig.CUSTOM_DISHES then
+        addDishInputs(updatePreview)
+    end
 
     addWideButton("Save", draft.RecipeId and "SAVE THE CHANGES" or "ADD IT TO THE MENU", GREEN, function()
-        draft.Name, draft.Price = nameInput.Text, priceInput.Text
+        draft.Name, draft.Price = nameInput and nameInput.Text or draft.Name, priceInput.Text
         local price = tonumber((draft.Price:gsub("[^%d%.]", "")))
         local recipe = getDraftRecipe()
 
@@ -534,6 +541,7 @@ local newTab = makeTab("NewDish", 348, 130, function()
     startDraft()
 end)
 newTab.Text = "+ NEW DISH"
+newTab.Visible = GameConfig.CUSTOM_DISHES
 
 local unlockButton = makeTab("UnlockAll", 486, 160, function()
     if request("SkipLessons", {}) then
@@ -570,7 +578,7 @@ render = function()
     elseif getSelected() then
         renderDish(getSelected())
     else
-        addText("Your menu is empty. Add a new dish, or buy a recipe.", 17)
+        addText("Your menu is empty. Get a dish from BUY RECIPES.", 17)
     end
 end
 

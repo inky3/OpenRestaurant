@@ -1,11 +1,13 @@
 
 -- Choosing what to open: once for new players (NeedsKind, set by the server), and again
--- from the settings (ChoosingKind, set by the management window).
+-- from the settings (ChoosingKind is the restaurant and ChoosingAction is "ChangeKind" or
+-- "StartOver", both set by the management window).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
@@ -89,7 +91,7 @@ local function choose(kind)
     local restaurantId = player:GetAttribute("ChoosingKind")
     local called, success, problem = pcall(function()
         return remote:InvokeServer(
-            restaurantId and "StartOver" or "ChooseKind", { RestaurantId = restaurantId, Kind = kind.Id }
+            restaurantId and player:GetAttribute("ChoosingAction") or "ChooseKind", { RestaurantId = restaurantId, Kind = kind.Id }
         )
     end)
 
@@ -149,13 +151,16 @@ for index, kind in ipairs(RestaurantKinds.All) do
 end
 
 local function update()
-    local isRestart = player:GetAttribute("ChoosingKind") ~= nil
+    local isOpen = player:GetAttribute("ChoosingKind") ~= nil
+    local isRestart = isOpen and player:GetAttribute("ChoosingAction") == "StartOver"
 
-    gui.Enabled = isRestart or player:GetAttribute("NeedsKind") == true
-    cancel.Visible = isRestart
-    title.Text = isRestart and "Start over with..." or "What do you want to open?"
+    gui.Enabled = isOpen or player:GetAttribute("NeedsKind") == true
+    cancel.Visible = isOpen
+    title.Text = isRestart and "Start over with..." or isOpen and "What do you want to be known for?"
+        or "What do you want to open?"
     subtitle.Text = isRestart and "Your layout, menu, chefs and stars will be gone. Your money and name stay."
-        or "You can grow into anything later."
+        or isOpen and "฿" .. GameConfig.CHANGE_KIND_PRICE .. ". You keep everything, and get new dishes and machines."
+        or "You can sell something else later."
     subtitle.TextColor3 = isRestart and Color3.fromRGB(214, 57, 57) or Color3.fromRGB(122, 108, 145)
 end
 

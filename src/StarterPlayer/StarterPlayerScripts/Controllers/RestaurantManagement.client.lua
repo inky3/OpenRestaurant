@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 
@@ -424,11 +425,21 @@ local function renderSettings()
         message("From a small restaurant on, you can also buy a second and a third floor.")
     end
 
-    sectionLabel("ANOTHER KIND OF RESTAURANT")
-    message("Start again as a made-to-order stand, a ramen bar or a cafe. Close the restaurant first.")
-    actionButton("START OVER...", COLORS.Red, function()
+    local function choose(action)
         window.Visible = false
+        player:SetAttribute("ChoosingAction", action)
         player:SetAttribute("ChoosingKind", restaurant.RestaurantId)
+    end
+
+    sectionLabel("SELL SOMETHING ELSE")
+    message("Now: " .. RestaurantKinds.Get(restaurant.Kind).Name .. ". Change what guests come for. You keep your place, dishes, chefs and stars, "
+        .. "and get the new dishes and machines. Close the restaurant first.")
+    actionButton("CHANGE THE CONCEPT FOR ฿" .. GameConfig.CHANGE_KIND_PRICE, COLORS.Accent, function()
+        choose("ChangeKind")
+    end)
+    message("Or begin again from nothing. Only your money and name stay.")
+    actionButton("START OVER...", COLORS.Red, function()
+        choose("StartOver")
     end)
 
     sectionLabel("BUSINESS STATUS")

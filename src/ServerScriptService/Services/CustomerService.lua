@@ -720,10 +720,10 @@ local function countDecor(building)
 end
 
 -- Pays the restaurant, minus the share (0 to 1) of whoever cooked it.
--- problem is the customer's complaint, or nil. skill (0 to 1) is for the bonus.
+-- problem is the customer's complaint, or nil. bonus is extra pay as part of the price, or nil.
 -- Returns the review, or nil if the customer is already gone. After the last dish the
 -- order has a Review; before that, its Recipe is the next one.
-function CustomerService:Serve(order, quality, share, problem, skill)
+function CustomerService:Serve(order, quality, share, problem, bonus)
     local profile = RestaurantProfileService:GetRestaurant(
         order.Model:GetAttribute("RestaurantId")
     )
@@ -734,7 +734,7 @@ function CustomerService:Serve(order, quality, share, problem, skill)
 
     local review = CookingRules.Review(
         order.Recipe, order.Price, quality, os.clock() - order.CreatedAt,
-        countDecor(profile.Building), #profile.Menu.Items, problem and 0 or skill or 0
+        countDecor(profile.Building), #profile.Menu.Items, problem and 0 or bonus or 0
     )
     local amount = review.Paid + review.Tip + review.SkillBonus
 

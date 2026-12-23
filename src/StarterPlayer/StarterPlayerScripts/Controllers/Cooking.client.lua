@@ -582,12 +582,12 @@ end
 local focus -- the station the camera is looking at
 local focusAt = 0
 
--- The skill check: black is a miss, then red, yellow, and green is perfect.
+-- The skill check: black is a miss, then red, yellow, green, and gold is perfect.
 local slider = create("Frame", {
     Size = UDim2.new(0.8, 0, 0, 34),
     Position = UDim2.new(0.5, 0, 1, -140),
     AnchorPoint = Vector2.new(0.5, 0),
-    BackgroundColor3 = SkillCheck.FAILED.Color,
+    BackgroundColor3 = SkillCheck.MISS.Color,
     ClipsDescendants = false,
     Visible = false,
 }, gui)
@@ -596,7 +596,7 @@ round(slider, 8)
 
 create("UIStroke", { Color = TEXT, Thickness = 2 }, slider)
 
--- One frame per zone; the green one is on top.
+-- One frame per zone; the gold one is on top.
 local zones = {}
 
 for index, zone in ipairs(SkillCheck.ZONES) do
@@ -604,7 +604,7 @@ for index, zone in ipairs(SkillCheck.ZONES) do
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = zone.Color,
         BorderSizePixel = 0,
-        ZIndex = 5 - index,
+        ZIndex = 6 - index,
     }, slider)
 end
 
@@ -613,7 +613,7 @@ local marker = create("Frame", {
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = Color3.fromRGB(255, 255, 255),
     BorderSizePixel = 0,
-    ZIndex = 6,
+    ZIndex = 7,
 }, slider)
 
 -- Stays for a moment after the slider is gone.
@@ -634,6 +634,57 @@ local checkLabel = makeLabel({
     TextStrokeTransparency = 0.3,
     TextSize = 16,
 }, slider)
+
+-- A dot for every check so far, and what they add up to
+local trailLabel = makeLabel({
+    Name = "Trail",
+    Size = UDim2.fromOffset(420, 30),
+    Position = UDim2.new(0.5, 0, 1, -252),
+    AnchorPoint = Vector2.new(0.5, 0),
+    RichText = true,
+    TextSize = 18,
+    Visible = false,
+}, gui)
+round(trailLabel, 10)
+
+local shownTrail
+
+local function updateTrail()
+    local trail = focus:GetAttribute("Trail") or ""
+    local danger = focus:GetAttribute("Step") == "Stove" and focus:GetAttribute("Danger") or 0
+    trailLabel.Visible = trail ~= ""
+
+    if trail .. danger == shownTrail then
+        return
+    end
+
+    shownTrail = trail .. danger
+    local text, points, count = "", 0, 0
+
+    for name in trail:gmatch("[^,]+") do
+        for _, zone in ipairs({ SkillCheck.MISS, table.unpack(SkillCheck.ZONES) }) do
+            if zone.Name == name then
+                local dot = zone == SkillCheck.MISS and "✖ "
+                    or string.format('<font color="#%s">●</font> ', zone.Color:ToHex())
+                text = text .. dot
+                points += zone.Points
+                count += 1
+            end
+        end
+    end
+
+    if count > 0 then
+        text = text .. "  " .. SkillCheck.GetGrade(points / count).Name
+    end
+
+    if danger >= SkillCheck.BURN_DANGER then
+        text = text .. "   🔥 BURNT!"
+    elseif danger >= SkillCheck.BURN_DANGER - SkillCheck.MISS.Danger then
+        text = text .. "   🔥 One more miss burns it!"
+    end
+
+    trailLabel.Text = text
+end
 
 local resultAt = 0
 local shownCheck -- the check whose slider was on screen last
@@ -675,6 +726,7 @@ local function updateSlider()
     local now = Workspace:GetServerTimeNow()
     local isOpen = from ~= nil and from ~= pressedFor and now >= from and now <= focus:GetAttribute("CheckUntil")
     slider.Visible = isOpen
+    updateTrail()
 
     if focus:GetAttribute("Step") == "Prep" then
         useButton.Text = isOpen and "CUT!  (click or E)" or "..."
@@ -702,7 +754,7 @@ local function updateSlider()
     elseif shownCheck and shownCheck ~= pressedFor then
         -- Too late
         pressedFor = shownCheck
-        showResult(SkillCheck.FAILED)
+        showResult(SkillCheck.MISS)
     end
 
     if os.clock() - resultAt > RESULT_SECONDS then
@@ -724,6 +776,7 @@ local function endFocus()
         focus = nil
         useButton.Visible = false
         slider.Visible = false
+        trailLabel.Visible = false
         resultLabel.Text = ""
         Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
     end

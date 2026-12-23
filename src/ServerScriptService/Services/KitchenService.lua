@@ -61,8 +61,8 @@ local SPECIAL_ACTIONS = {
     DisplayCase = "Take cake",
 }
 
--- [station] = { Method, Entries = { { Item, From, Heat, Seconds } } }
--- Seconds is how long it takes to be ready.
+-- [station] = { Method, Entries = { { Item, From, Heat, Seconds } }, Danger }
+-- Seconds is how long it takes to be ready. See SkillCheck for Danger.
 local pans = {}
 
 local function getCook(player)
@@ -120,13 +120,14 @@ local function updateHands(player)
         return
     end
 
-    local container = "Tray"
+    local container, grade = "Tray", nil
 
     if cook.Plate then
         container = DishModel.GetContainer(cook.Plate)
+        grade = KitchenRules.GetGrade(cook.Plate)
     end
 
-    cook.Tool = DishModel.CreateTool(cook.Plate and "Dish" or "Ingredients", items, container)
+    cook.Tool = DishModel.CreateTool(cook.Plate and "Dish" or "Ingredients", items, container, grade and grade.Name)
     cook.Tool.Parent = player:FindFirstChildOfClass("Backpack")
     humanoid:EquipTool(cook.Tool)
 end
@@ -458,16 +459,18 @@ local function openCheck(station, from, seconds, text)
     station:SetAttribute("CheckFrom", from)
 end
 
--- Counts one check for all food that is part of it.
+-- Counts one check for all food that is part of it. Trail is the names of all zones so
+-- far, for the player to see.
 local function score(station, items, zone)
     station:SetAttribute("CheckFrom", nil)
+    station:SetAttribute("Trail", (station:GetAttribute("Trail") or "") .. zone.Name .. ",")
 
     for _, item in ipairs(items) do
         item.Checks = (item.Checks or 0) + 1
         item.Hits = (item.Hits or 0) + zone.Points
     end
 
-    Sounds.Play(station, zone.Points > 0 and "Hit" or "Miss")
+    Sounds.Play(station, zone.Points == 1 and "Tip" or zone.Danger <= 0 and "Hit" or "Miss")
 end
 
 -- pressedAt is when the player pressed, on the clock both sides share. Returns the zone
@@ -509,6 +512,7 @@ local function fillBoard(player, station)
         elseif ingredient.Chop and not item.Chopped then
             table.remove(cook.Items, index)
             boards[station] = { Item = item, Cuts = 0 }
+            station:SetAttribute("Trail", nil)
             station:SetAttribute("IsCutting", true)
             DishModel.ShowOn(station, { item }, getPanOffset(station), 1)
             askForCut(station)
@@ -583,6 +587,23 @@ local function getItems(pan)
     return items
 end
 
+-- Bad hits and misses in a row burn the food, good ones calm the fire.
+local function scorePan(station, zone)
+    local pan = pans[station]
+
+    score(station, getItems(pan), zone)
+    pan.Danger = math.max(0, pan.Danger + zone.Danger)
+    station:SetAttribute("Danger", pan.Danger)
+
+    if pan.Danger >= SkillCheck.BURN_DANGER then
+        for _, entry in ipairs(pan.Entries) do
+            entry.Heat, entry.From = KitchenRules.BURNT, os.clock()
+        end
+
+        Sounds.Play(station, "IntoPan")
+    end
+end
+
 -- A new slider comes every few seconds, as long as it can still end before the food is
 -- ready. Not pressing is a miss.
 local function updateChecks(station)
@@ -594,7 +615,7 @@ local function updateChecks(station)
             return
         end
 
-        score(station, getItems(pan), SkillCheck.FAILED)
+        scorePan(station, SkillCheck.MISS)
     end
 
     local secondsLeft = 0
@@ -744,8 +765,10 @@ local function useStove(player, station, pressedAt)
         end
 
         if not pan then
-            pan = { Method = method, Entries = {} }
+            pan = { Method = method, Entries = {}, Danger = 0 }
             pans[station] = pan
+            station:SetAttribute("Trail", nil)
+            station:SetAttribute("Danger", 0)
         end
 
         for _, item in ipairs(toCook) do
@@ -770,11 +793,11 @@ local function useStove(player, station, pressedAt)
             local zone = readPress(station, pressedAt)
 
             if zone then
-                score(station, getItems(pan), zone)
-            end
+                scorePan(station, zone)
 
-            if zone and zone.Points > 0 then
-                stir(station)
+                if pan.Danger < SkillCheck.BURN_DANGER then
+                    stir(station)
+                end
             end
         elseif coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
             takeOffPan(player, station)
@@ -926,9 +949,9 @@ local function onServeRequested(player, order)
     end
 
     local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
-    local quality, problem, skill = KitchenRules.Judge(order.Recipe, cook.Plate)
+    local quality, problem, grade = KitchenRules.Judge(order.Recipe, cook.Plate)
     local recipe = order.Recipe -- serving moves the bill on to the next dish
-    local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem, skill)
+    local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem, grade and grade.Bonus)
 
     if not review then
         return
@@ -955,8 +978,8 @@ local function onServeRequested(player, order)
 
     local text = string.format("%.1f ★  %s", review.Overall, review.Comment)
 
-    if skill and not problem then
-        text = KitchenRules.GetGrade(skill) .. "   " .. text
+    if grade and not problem then
+        text = grade.Name .. " DISH   " .. text
     end
 
     local profile = PlayerProfileService:GetProfile(player)
@@ -968,7 +991,7 @@ local function onServeRequested(player, order)
         toast(player, text .. "  +฿" .. review.Paid
             .. (review.IsSpoiled and "  (half price, no tip)" or "")
             .. (review.Tip > 0 and "  tip ฿" .. review.Tip or "")
-            .. (review.SkillBonus > 0 and "  skill ฿" .. review.SkillBonus or "")
+            .. (review.SkillBonus > 0 and "  " .. grade.Name:lower() .. " cooking ฿" .. review.SkillBonus or "")
             .. (not order.Review and "\nNext: " .. order.Recipe.Name or "")
             .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
     end

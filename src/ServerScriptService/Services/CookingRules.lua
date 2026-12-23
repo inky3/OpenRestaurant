@@ -19,8 +19,8 @@ local FAST_SECONDS = 80 -- up to here the service is perfect
 local STARS_UP = 0.02
 local STARS_DOWN = 0.04
 local STARS_MIN_STEP = 0.002 -- so that 5 stars can be reached, with perfect visits only
-local SKILL_BONUS = 0.4 -- extra pay, as part of the price, when every skill check was hit
 local SPOILED_QUALITY = 0.4 -- below this the food is raw or burnt
+local CARELESS_QUALITY = 0.6 -- up to here nobody gives a tip
 local SPOILED_PAY = 0.5 -- part of the price
 local BAD_VISIT_STEP = 0.03 -- at least this many stars are lost
 local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
@@ -182,9 +182,9 @@ function CookingRules.GetOverall(ratings)
 end
 
 -- quality: 0 to 1, how well the cook did at the kitchen stations.
--- decorCount and menuSize describe the restaurant. skill: 0 to 1, how many skill
--- checks were hit.
-function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize, skill)
+-- decorCount and menuSize describe the restaurant. bonus: extra pay for good cooking, as
+-- part of the price.
+function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize, bonus)
     local review = {
         Taste = math.max(1, CookingRules.GetTaste(recipe) * (0.4 + 0.6 * quality)),
         Service = math.clamp(
@@ -199,7 +199,8 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
     review.Variety = math.min(1 + menuSize * 0.8, 5)
     review.Creativity = math.min(1 + #recipe.Ingredients * 0.8, 5)
 
-    review.Overall = CookingRules.GetOverall(review)
+    -- However nice the place is, badly cooked food is a bad visit.
+    review.Overall = math.max(1, CookingRules.GetOverall(review) * (0.6 + 0.4 * quality))
     review.Paid = price
 
     -- Raw or burnt: a bad review, half the price and nothing extra.
@@ -207,14 +208,17 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
         review.IsSpoiled = true
         review.Overall = 1
         review.Paid = math.floor(price * SPOILED_PAY)
-        skill = 0
+        bonus = 0
     end
 
-    review.Tip = review.Overall >= HAPPY_STARS and math.floor(price * 0.15) or 0
-    review.SkillBonus = math.floor(price * SKILL_BONUS * skill)
+    review.Tip = review.Overall >= HAPPY_STARS and quality > CARELESS_QUALITY
+        and math.floor(price * 0.15) or 0
+    review.SkillBonus = math.floor(price * bonus)
 
     if review.IsSpoiled then
         review.Comment = "Who cooked this?!"
+    elseif quality <= CARELESS_QUALITY then
+        review.Comment = "Not cooked with much care."
     elseif review.Taste < 2 then
         review.Comment = "That combination is awful..."
     elseif review.Overall >= HAPPY_STARS then

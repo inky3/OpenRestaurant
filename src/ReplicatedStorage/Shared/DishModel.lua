@@ -7,6 +7,9 @@ local PartModels = require(script.Parent.PartModels)
 local DishModel = {}
 
 local RAW_TINT = Color3.fromRGB(244, 176, 170)
+local DULL_TINT = Color3.fromRGB(96, 80, 62)
+local LEAF = Color3.fromRGB(70, 160, 70)
+local GOLD = Color3.fromRGB(255, 196, 0)
 local BURNT_TINT = Color3.fromRGB(25, 20, 18)
 
 -- Food looks raw, cooked or burnt. Greens and the like look the same raw.
@@ -53,8 +56,45 @@ local function getSpot(index, count, height, radius)
     return CFrame.new(math.cos(angle) * distance, height + (index % 3) * 0.06, math.sin(angle) * distance)
 end
 
+-- What makes a well cooked dish look better: a garnish, and gold when it is perfect.
+local function decorate(attach, container, isPerfect)
+    local top = container == "Glass" and 1.45 or container == "Bowl" and 0.75 or 0.5
+
+    for index = 1, 3 do
+        local leaf = Instance.new("Part")
+        leaf.Size = Vector3.new(0.16, 0.05, 0.42)
+        leaf.Color = LEAF
+        leaf.Material = Enum.Material.SmoothPlastic
+        attach(leaf, CFrame.new(0, top, 0) * CFrame.Angles(0, index * 2.1, 0) * CFrame.Angles(0.5, 0, 0) * CFrame.new(0, 0, -0.2))
+    end
+
+    if not isPerfect then
+        return
+    end
+
+    local width = container == "Glass" and 1.3 or 2.6
+    local rim = Instance.new("Part")
+    rim.Shape = Enum.PartType.Cylinder
+    rim.Size = Vector3.new(0.1, width, width)
+    rim.Color = GOLD
+    rim.Material = Enum.Material.Metal
+    attach(rim, CFrame.new(0, container == "Glass" and -0.1 or 0, 0) * CFrame.Angles(0, 0, math.rad(90)))
+
+    local sparkles = Instance.new("ParticleEmitter")
+    sparkles.Name = "Sparkles"
+    sparkles.Color = ColorSequence.new(GOLD)
+    sparkles.LightEmission = 1
+    sparkles.Rate = 10
+    sparkles.Lifetime = NumberRange.new(0.5, 0.9)
+    sparkles.Speed = NumberRange.new(1, 2)
+    sparkles.SpreadAngle = Vector2.new(60, 60)
+    sparkles.Size = NumberSequence.new(0.2)
+    sparkles.Parent = rim
+end
+
 -- Something to hold: container is "Tray", "Plate", "Bowl" or "Glass".
-function DishModel.CreateTool(name, items, container)
+-- grade is the name of one of SkillCheck.GRADES, or nil.
+function DishModel.CreateTool(name, items, container, grade)
     local tool = Instance.new("Tool")
     tool.Name = name
     tool.CanBeDropped = false
@@ -108,7 +148,14 @@ function DishModel.CreateTool(name, items, container)
         local spot = container == "Glass" and CFrame.new(0, 0.05 + index * 0.33, 0)
             or getSpot(index, #items, height / 2, 0.8)
 
-        addItem(attach, item, spot, container == "Glass" and 1 or nil, container == "Tray")
+        addItem(function(part, offset)
+            part.Color = grade == "POOR" and part.Color:Lerp(DULL_TINT, 0.5) or part.Color
+            attach(part, offset)
+        end, item, spot, container == "Glass" and 1 or nil, container == "Tray")
+    end
+
+    if grade == "GOOD" or grade == "PERFECT" then
+        decorate(attach, container, grade == "PERFECT")
     end
 
     return tool

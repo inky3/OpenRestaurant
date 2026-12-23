@@ -102,6 +102,21 @@ function StandardMenu.Start(profile)
     end
 end
 
+-- Dishes of the old kind are the player's own now, unless the new kind has them too.
+function StandardMenu.OnKindChanged(profile)
+    for _, recipe in ipairs(profile.Menu.Items) do
+        recipe.Standard = nil
+
+        for index, dish in ipairs(getDishes(profile)) do
+            if dish.Name == recipe.Name then
+                recipe.Standard = index
+            end
+        end
+    end
+
+    StandardMenu.Start(profile)
+end
+
 function StandardMenu.IsFinished(profile)
     return profile.Lesson > #getDishes(profile)
 end
@@ -136,6 +151,29 @@ function StandardMenu.Skip(profile)
     end
 
     profile.Lesson = #getDishes(profile) + 1
+end
+
+-- { [number] = dish } for the unlocked standard dishes that were taken off the menu
+function StandardMenu.GetMissing(profile)
+    local missing = {}
+
+    for index, dish in ipairs(getDishes(profile)) do
+        if index < profile.Lesson and not has(profile, index) then
+            missing[index] = dish
+        end
+    end
+
+    return missing
+end
+
+-- Returns false if there is no such dish.
+function StandardMenu.Restore(profile, index)
+    if not StandardMenu.GetMissing(profile)[index] then
+        return false
+    end
+
+    add(profile, index)
+    return true
 end
 
 -- A dish that the player changed is their own from now on. The next lesson starts.

@@ -92,6 +92,7 @@ local BUILD_ACTIONS = {
     Upgrade = true,
     BuyStorey = true,
     StartOver = true,
+    ChangeKind = true,
 }
 
 local function describeChefs(chefs)
@@ -174,6 +175,15 @@ local function describeShop(profile)
         entry.Cost = idea.Price
         entry.IsBought = profile.BoughtRecipes ~= nil and profile.BoughtRecipes[idea.Id] == true
         entry.IsOnMenu = isOnMenu(profile, idea.Id)
+        table.insert(result, entry)
+    end
+
+    for index, dish in pairs(StandardMenu.GetMissing(profile)) do
+        local entry = describeRecipe(profile, fromIdea(dish))
+        entry.ShopId = "Standard_" .. index
+        entry.Idea = "One of your own dishes. It can come back at any time."
+        entry.Cost = 0
+        entry.IsBought = true
         table.insert(result, entry)
     end
 
@@ -444,6 +454,21 @@ function RestaurantManagementService:Init()
                 return false, "Close the restaurant and let the customers leave first"
             end
 
+            if action == "ChangeKind" then
+                if not isKind(data.Kind) or data.Kind == profile.Kind then
+                    return false, "Choose something new"
+                elseif playerProfile.Economy.Cash < GameConfig.CHANGE_KIND_PRICE then
+                    return false, "You need ฿" .. GameConfig.CHANGE_KIND_PRICE .. " in your wallet"
+                end
+
+                playerProfile.Economy.Cash -= GameConfig.CHANGE_KIND_PRICE
+                RestaurantProfileService:ChangeKind(profile, data.Kind)
+                updateMenuSize(player, profile)
+                BuildingService:Build(model, profile.Building)
+
+                return true, getRestaurantData(player)
+            end
+
             if action == "StartOver" then
                 if not isKind(data.Kind) then
                     return false, "Unknown kind of restaurant"
@@ -574,6 +599,10 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
+        if action == "CreateRecipe" and not GameConfig.CUSTOM_DISHES then
+            return false, "Your own dishes come with the next update"
+        end
+
         if action == "CreateRecipe" then
             local name, method, price, ingredients = readRecipe(player, data)
 
@@ -632,6 +661,8 @@ function RestaurantManagementService:Init()
             if isSameDish(recipe, name, method, ingredients) then
                 recipe.Price = price
                 return true, getRestaurantData(player)
+            elseif not GameConfig.CUSTOM_DISHES then
+                return false, "Changing dishes comes with the next update"
             end
 
             -- A new table: customers who already ordered still get the old dish.
@@ -649,6 +680,15 @@ function RestaurantManagementService:Init()
             StandardMenu.OnEdited(profile, recipe)
             updateMenuSize(player, profile)
 
+            return true, getRestaurantData(player)
+        end
+
+        if action == "BuyRecipe" and type(data.ShopId) == "string" and data.ShopId:find("^Standard_%d+$") then
+            if not StandardMenu.Restore(profile, tonumber(data.ShopId:match("%d+"))) then
+                return false, "Recipe not found"
+            end
+
+            updateMenuSize(player, profile)
             return true, getRestaurantData(player)
         end
 

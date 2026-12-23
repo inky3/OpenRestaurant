@@ -2,12 +2,12 @@
 -- Pure rules for hands-on cooking, so tests can run it directly.
 -- A food item is { Id, Quantity, Chopped, Heat, Method, Hits, Checks }.
 -- Heat 1 is just cooked; Method is how it was heated last. Checks is how many skill checks
--- it went through, and Hits how many of those went well; a check that was not perfect
--- counts for less than one.
+-- it went through, and Hits the points it got for them; see SkillCheck.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
+local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 
 local KitchenRules = {
     CUTS = 3,
@@ -25,8 +25,8 @@ local COOKERS = { Bake = "Oven", Brew = "CoffeeMachine", Heat = "Microwave" }
 local RAW = 0.6
 local READY, BURNING, BURNT = KitchenRules.READY, KitchenRules.BURNING, KitchenRules.BURNT
 local EXTRA_PENALTY = 0.2
+local PLAIN_QUALITY = 0.85 -- of a dish without skill checks, like a drink from the fridge
 local SPOILED_QUALITY = 0.3 -- at most, when something is raw or burnt
-local SKILL_SHARE = 0.4 -- part of the quality that needs skill checks
 
 -- How long this dish is on the heat: every ingredient and every extra portion adds some.
 function KitchenRules.GetCookSeconds(recipe)
@@ -46,9 +46,16 @@ function KitchenRules.GetDifficulty(recipe)
     return math.clamp(#recipe.Ingredients - (recipe.Method == "Fresh" and 2 or 1), 1, MAX_DIFFICULTY)
 end
 
--- What the skill checks of a dish add up to, for the player to read
-function KitchenRules.GetGrade(skill)
-    return skill >= 0.9 and "PERFECT" or skill >= 0.65 and "GOOD" or skill >= 0.35 and "OKAY" or "SLOPPY"
+-- One of SkillCheck.GRADES for all skill checks of a dish, or nil if there were none
+function KitchenRules.GetGrade(plate)
+    local hits, checks = 0, 0
+
+    for _, item in ipairs(plate) do
+        hits = hits + (item.Hits or 0)
+        checks = checks + (item.Checks or 0)
+    end
+
+    return checks > 0 and SkillCheck.GetGrade(hits / checks) or nil
 end
 
 -- { [id] = true } for the special stations among the furniture of a restaurant
@@ -132,10 +139,10 @@ local function getCutVerb(id, grind, chop)
 end
 
 -- Compares a plate with the recipe. Returns the quality from 0 to 1 and what the
--- customer would complain about first, or nil, and the part (0 to 1) of the skill
--- checks that were hit, or nil if this dish had none.
+-- customer would complain about first, or nil, and the grade of the
+-- cooking, or nil if this dish had no skill checks.
 function KitchenRules.Judge(recipe, plate)
-    local total, hits, checks = 0, 0, 0
+    local total = 0
     local isSpoiled = false
     local problem
 
@@ -148,8 +155,6 @@ function KitchenRules.Judge(recipe, plate)
             problem = problem or "Where is the " .. name .. "?"
         else
             local score = 1
-            hits = hits + (item.Hits or 0)
-            checks = checks + (item.Checks or 0)
 
             if needsHeat then
                 score = getHeatScore(item.Heat)
@@ -168,15 +173,12 @@ function KitchenRules.Judge(recipe, plate)
                 problem = problem or "Nobody " .. getCutVerb(item.Id, "ground", "cut") .. " the " .. name .. "."
             end
 
-            if item.Checks then
-                score = score * (1 - SKILL_SHARE + SKILL_SHARE * item.Hits / item.Checks)
-            end
-
             total = total + score
         end
     end
 
-    local quality = total / #recipe.Ingredients
+    local grade = KitchenRules.GetGrade(plate)
+    local quality = total / #recipe.Ingredients * (grade and grade.Quality or PLAIN_QUALITY)
 
     if isSpoiled then
         quality = math.min(quality, SPOILED_QUALITY)
@@ -195,7 +197,7 @@ function KitchenRules.Judge(recipe, plate)
         end
     end
 
-    return math.clamp(quality, 0, 1), problem, checks > 0 and hits / checks or nil
+    return math.clamp(quality, 0, 1), problem, grade
 end
 
 -- Is this item done, so that it can go on the plate?
@@ -211,7 +213,7 @@ end
 function KitchenRules.GetGuide(recipe, places, has)
     local todo = { Take = {}, Chop = {}, Heat = {}, Plate = {} }
     local lines = {}
-    local onBoard, inPan, withFriend
+    local onBoard, inPan, withFriend, isBurnt
     local cooker = KitchenRules.GetSpecial(recipe, "Stove")
     cooker = has[cooker or ""] and cooker or nil
 
@@ -225,6 +227,8 @@ function KitchenRules.GetGuide(recipe, places, has)
         if find(places.Plate, id) then
             line.State, line.Done = "on the plate", true
         elseif item then
+            isBurnt = isBurnt or item.Heat >= BURNT
+
             if ingredient.Chop and not item.Chopped then
                 line.State = getCutVerb(id, "grind", "chop") .. " it"
                 table.insert(todo.Chop, job)
@@ -265,18 +269,20 @@ function KitchenRules.GetGuide(recipe, places, has)
         return table.concat(names, ", "), jobs[1].Special
     end
 
-    if #todo.Take > 0 then
+    if isBurnt then
+        return nil, "It is burnt! THROW IT AWAY and start again, or plate it for half the price", lines
+    elseif #todo.Take > 0 then
         local names, special = getJobs(todo.Take)
         return "Storage", "Take: " .. names, lines, special
     elseif onBoard then
-        return "Prep", "Hit the green zone: " .. onBoard.Name, lines, onBoard.Special
+        return "Prep", "Hit the gold or the green zone: " .. onBoard.Name, lines, onBoard.Special
     elseif #todo.Chop > 0 then
         local names, special = getJobs(todo.Chop)
         return "Prep", getCutVerb(todo.Chop[1].Id, "Grind: ", "Chop: ") .. names, lines, special
     elseif #todo.Heat > 0 then
         return "Stove", recipe.Method .. ": " .. (getJobs(todo.Heat)), lines, cooker
     elseif inPan then
-        return "Stove", "Hit every green zone. Take it off when it is READY", lines, cooker
+        return "Stove", "Hit the gold or the green zone. Take it off when it is READY", lines, cooker
     elseif #todo.Plate > 0 then
         return "Plate", "Put on a plate: " .. (getJobs(todo.Plate)), lines
     elseif withFriend then

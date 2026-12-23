@@ -167,6 +167,18 @@ function RestaurantProfileService:StartOver(profile, kind)
     StandardMenu.Start(profile)
 end
 
+-- Becomes known for something else. Unlike StartOver, everything stays: the layout, the
+-- old dishes, the chefs and the stars.
+function RestaurantProfileService:ChangeKind(profile, kind)
+    profile.Kind = kind
+    profile.Lesson = nil
+    StandardMenu.OnKindChanged(profile)
+
+    for _, id in ipairs(RestaurantKinds.Get(kind).Specials) do
+        addSpecial(profile.Building, id)
+    end
+end
+
 function RestaurantProfileService:GetRestaurant(restaurantId)
     return ProfilesById[restaurantId]
 end
