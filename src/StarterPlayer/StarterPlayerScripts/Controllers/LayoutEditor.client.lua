@@ -15,12 +15,12 @@ local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
 local MAX_FLOORS = 200 -- one drag
 
-local BACKGROUND = Color3.fromRGB(28, 27, 25)
-local PANEL = Color3.fromRGB(62, 58, 52)
-local ACCENT = Color3.fromRGB(190, 145, 91)
-local TEXT = Color3.fromRGB(242, 235, 221)
-local GREEN = Color3.fromRGB(104, 166, 119)
-local RED = Color3.fromRGB(190, 95, 85)
+local BACKGROUND = Color3.fromRGB(45, 35, 75)
+local PANEL = Color3.fromRGB(88, 74, 138)
+local ACCENT = Color3.fromRGB(255, 196, 61)
+local TEXT = Color3.fromRGB(255, 255, 255)
+local GREEN = Color3.fromRGB(84, 214, 134)
+local RED = Color3.fromRGB(255, 120, 112)
 
 local editing = false
 local busy = false
@@ -73,7 +73,7 @@ local function makeButton(text, size, position, color, parent)
     return button
 end
 
-local openButton = makeButton("BUILD", UDim2.fromOffset(150, 44),
+local openButton = makeButton("🔨 BUILD", UDim2.fromOffset(150, 44),
     UDim2.new(0, 184, 1, -68), ACCENT, gui)
 
 local status = create("TextLabel", {

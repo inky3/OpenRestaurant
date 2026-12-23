@@ -8,6 +8,7 @@ local DishModel = require(script.Parent.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureService = require(script.Parent.FurnitureService)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 
@@ -133,28 +134,6 @@ local function putPlateAway(npc, humanoid)
     end
 end
 
-local function addHat(npc)
-    local head = npc:FindFirstChild("Head")
-
-    for _, piece in ipairs({ { 1.3, 0.5, 0.75 }, { 1.6, 0.6, 1.25 } }) do
-        local part = Instance.new("Part")
-        part.Shape = Enum.PartType.Cylinder
-        part.Size = Vector3.new(piece[2], piece[1], piece[1])
-        part.Color = Color3.fromRGB(248, 248, 245)
-        part.Material = Enum.Material.Fabric
-        part.CanCollide = false
-        part.Massless = true
-        part.CFrame = head.CFrame * CFrame.new(0, piece[3], 0) * CFrame.Angles(0, 0, math.rad(90))
-
-        local weld = Instance.new("WeldConstraint")
-        weld.Part0 = head
-        weld.Part1 = part
-        weld.Parent = part
-
-        part.Parent = npc
-    end
-end
-
 local function isEmployed(profile, employee)
     return table.find(profile.Employees, employee) ~= nil
 end
@@ -165,9 +144,8 @@ local function work(model, profile, employee, index)
     local start = model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z)
     local npc, humanoid = Npc.Create(
         model, "Chef", start, WALK_SPEED * EmployeeRules.GetStats(employee).Speed,
-        Color3.fromRGB(245, 245, 242), Color3.fromRGB(50, 52, 60)
+        Looks.Chef
     )
-    addHat(npc)
 
     while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) do
         local order = CustomerService:TakeNextOrder(

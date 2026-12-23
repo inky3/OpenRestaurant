@@ -52,9 +52,10 @@ local function find(items, id)
 end
 
 -- Compares a plate with the recipe. Returns the quality from 0 to 1 and what the
--- customer would complain about first, or nil.
+-- customer would complain about first, or nil, and the part (0 to 1) of the skill
+-- checks that were hit.
 function KitchenRules.Judge(recipe, plate)
-    local total = 0
+    local total, hits = 0, 0
     local problem
 
     for _, wanted in ipairs(recipe.Ingredients) do
@@ -65,10 +66,11 @@ function KitchenRules.Judge(recipe, plate)
             problem = problem or "Where is the " .. name .. "?"
         else
             local score = 1
+            hits = hits + (item.Hits or 0)
 
             if recipe.Method ~= "Fresh" then
                 score = getHeatScore(item.Heat)
-                    * (1 - SKILL_SHARE + SKILL_SHARE * math.min((item.Hits or 0) / SkillCheck.HITS, 1))
+                    * (1 - SKILL_SHARE + SKILL_SHARE * math.min((item.Hits or 0) / SkillCheck.GetRounds(recipe), 1))
 
                 if score < 0.5 then
                     problem = problem or "The " .. name .. (item.Heat < READY and " is raw!" or " is burnt!")
@@ -102,7 +104,9 @@ function KitchenRules.Judge(recipe, plate)
         end
     end
 
-    return math.clamp(quality, 0, 1), problem
+    local skill = math.min(hits / #recipe.Ingredients / SkillCheck.GetRounds(recipe), 1)
+
+    return math.clamp(quality, 0, 1), problem, skill
 end
 
 -- Is this item done, so that it can go on the plate?

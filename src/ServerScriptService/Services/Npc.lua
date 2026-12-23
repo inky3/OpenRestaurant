@@ -37,17 +37,70 @@ function Npc.LetThrough(instance)
     setGroup(instance, BUILDING_GROUP)
 end
 
--- Yields. The restaurant may be gone by the time it returns.
-function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
+-- See Looks for the format. Sizes grow with the body part they are on.
+local function addPiece(npc, piece)
+    local bodyPart = npc:FindFirstChild(piece[1])
+
+    if not bodyPart then
+        return
+    end
+
+    local size, offset, shape = piece[2], piece[3], piece[5]
+    local unit = piece[1] == "LowerTorso" and npc.UpperTorso.Size or bodyPart.Size
+
+    if piece[1] == "Head" then
+        unit = Vector3.new(unit.Y, unit.Y, unit.Y)
+    end
+
+    local part = Instance.new("Part")
+    part.Name = "Piece"
+    part.Shape = shape and Enum.PartType[shape] or Enum.PartType.Block
+    part.Color = piece[4]
+    part.Material = piece[6] and Enum.Material[piece[6]] or Enum.Material.SmoothPlastic
+    part.CanCollide = false
+    part.CanQuery = false
+    part.Massless = true
+
+    local place = bodyPart.CFrame * CFrame.new(offset[1] * unit.X, offset[2] * unit.Y, offset[3] * unit.Z)
+
+    if shape == "Cylinder" then
+        part.Size = Vector3.new(size[2] * unit.Y, size[1] * unit.X, size[1] * unit.X)
+        part.CFrame = place * CFrame.Angles(0, 0, math.rad(90))
+    else
+        -- A ball that is not round has to be a block with a round mesh.
+        part.Size = Vector3.new(size[1] * unit.X, size[2] * unit.Y, size[3] * unit.Z)
+        part.CFrame = place
+
+        if shape == "Ball" then
+            part.Shape = Enum.PartType.Block
+
+            local mesh = Instance.new("SpecialMesh")
+            mesh.MeshType = Enum.MeshType.Sphere
+            mesh.Parent = part
+        end
+    end
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = bodyPart
+    weld.Part1 = part
+    weld.Parent = part
+    part.Parent = npc
+end
+
+-- Yields. The restaurant may be gone by the time it returns. See Looks for the look.
+function Npc.Create(parent, name, position, walkSpeed, look)
     local skin = SKIN_COLORS[math.random(#SKIN_COLORS)]
 
     local description = Instance.new("HumanoidDescription")
     description.HeadColor = skin
-    description.LeftArmColor = skin
-    description.RightArmColor = skin
-    description.TorsoColor = shirtColor
-    description.LeftLegColor = trouserColor
-    description.RightLegColor = trouserColor
+    description.LeftArmColor = look.Sleeves or skin
+    description.RightArmColor = look.Sleeves or skin
+    description.TorsoColor = look.Shirt
+    description.LeftLegColor = look.Trousers
+    description.RightLegColor = look.Trousers
+    description.HeightScale = look.Height or 1
+    description.WidthScale = look.Width or 1
+    description.DepthScale = look.Width or 1
 
     local npc = Players:CreateHumanoidModelFromDescriptionAsync(
         description, Enum.HumanoidRigType.R15
@@ -79,6 +132,19 @@ function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = label
+
+    local head = npc:FindFirstChild("Head")
+
+    if head and not head:FindFirstChildOfClass("Decal") then
+        local face = Instance.new("Decal")
+        face.Texture = "rbxasset://textures/face.png"
+        face.Face = Enum.NormalId.Front
+        face.Parent = head
+    end
+
+    for _, piece in ipairs(look.Pieces) do
+        addPiece(npc, piece)
+    end
 
     setGroup(npc, NPC_GROUP)
     npc:PivotTo(CFrame.new(position))

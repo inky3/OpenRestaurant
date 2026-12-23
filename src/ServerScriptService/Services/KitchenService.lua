@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(script.Parent.DishModel)
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
@@ -22,8 +23,7 @@ local MAX_STATION_DISTANCE = 18
 local MAX_ITEMS = 10
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_COOLDOWN = 0.12
-local MAX_PAPERS = 6
-local HIT_HEAT = 0.15 -- a good hit also cooks faster
+local MAX_PAPERS = 3
 local NEXT_CHECK_SECONDS = 0.5
 local MAX_LAG_SECONDS = 1
 local CUT_ANIMATION = "rbxassetid://522635514"
@@ -49,7 +49,7 @@ local cooks = {}
 -- [station] = { Item, Cuts, CutAt }
 local boards = {}
 
--- [station] = { Method, Entries = { { Item, From, Heat } }, Doneness }
+-- [station] = { Method, Entries = { { Item, From, Heat } }, Rounds, RoundsLeft }
 local pans = {}
 
 local function getCook(player)
@@ -166,6 +166,7 @@ local function sendStatus(player)
             Lines = lines,
             Step = step,
             Text = text,
+            Price = order.Price,
             Tip = StandardMenu.GetTip(getProfile(order.Model), order.Recipe),
             Customer = order.Customer,
             OwnerUserId = order.Model:GetAttribute("OwnerUserId"),
@@ -189,7 +190,7 @@ end
 
 local function addPaper(folder, station, order, offset)
     local paper = Instance.new("Part")
-    paper.Size = Vector3.new(0.55, 0.75, 0.03) * SCALE
+    paper.Size = Vector3.new(0.85, 1.15, 0.03) * SCALE
     paper.Color = Color3.fromRGB(252, 250, 240)
     paper.Material = Enum.Material.SmoothPlastic
     paper.Anchored = true
@@ -199,7 +200,7 @@ local function addPaper(folder, station, order, offset)
 
     local gui = Instance.new("SurfaceGui")
     gui.Face = Enum.NormalId.Front
-    gui.CanvasSize = Vector2.new(110, 150)
+    gui.CanvasSize = Vector2.new(340, 460)
     gui.Parent = paper
 
     local label = Instance.new("TextLabel")
@@ -233,7 +234,7 @@ local function showBills(model)
 
             for _, order in ipairs(CustomerService:GetOrders(model)) do
                 if order.Printed == hasBills and count < MAX_PAPERS then
-                    local x = -1.5 + count * 0.6
+                    local x = -1.4 + count * 0.95
                     count += 1
                     addPaper(folder, station, order, step == "Bills"
                         and CFrame.new(x * SCALE, 1.15 * SCALE, -0.1 * SCALE)
@@ -457,7 +458,17 @@ local function getHeat(pan, entry)
 end
 
 -- The slider is shared through attributes, so a friend at the same stove sees it too.
+-- CheckFrom is nil when there is nothing (more) to hit.
 local function startCheck(station)
+    local pan = pans[station]
+    station:SetAttribute("CheckRounds", pan.Rounds)
+    station:SetAttribute("CheckRound", pan.Rounds - pan.RoundsLeft + 1)
+
+    if pan.RoundsLeft == 0 then
+        station:SetAttribute("CheckFrom", nil)
+        return
+    end
+
     local half = station:GetAttribute("SkillZone") / 2
 
     station:SetAttribute("CheckCenter", half + math.random() * (1 - 2 * half))
@@ -500,7 +511,9 @@ local function updatePan(station)
 
         sign.Label.Text = doneness
 
-        if coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
+        station:SetAttribute("IsReady", coldest >= KitchenRules.READY)
+
+        if hottest >= KitchenRules.BURNING then
             station:SetAttribute("CheckFrom", nil)
         end
         sign.Bar.Marker.Position = UDim2.fromScale(math.min(shown / KitchenRules.BURNT, 1), 0.5)
@@ -582,11 +595,12 @@ local function tryCheck(station, pressedAt)
         from, station:GetAttribute("CheckCenter"), station:GetAttribute("SkillZone"), pressedAt
     )
 
+    pans[station].RoundsLeft -= 1
+
     if isHit then
         stir(station)
 
         for _, entry in ipairs(pans[station].Entries) do
-            entry.Heat += HIT_HEAT
             entry.Item.Hits = (entry.Item.Hits or 0) + 1
         end
     end
@@ -614,7 +628,8 @@ local function useStove(player, station, pressedAt)
 
     if #toCook > 0 and method and method ~= "Fresh" and (not pan or pan.Method == method) then
         if not pan then
-            pan = { Method = method, Entries = {} }
+            local rounds = SkillCheck.GetRounds(cook.Order.Recipe)
+            pan = { Method = method, Entries = {}, Rounds = rounds, RoundsLeft = rounds }
             pans[station] = pan
         end
 
@@ -635,10 +650,10 @@ local function useStove(player, station, pressedAt)
             hottest = math.max(hottest, getHeat(pan, entry))
         end
 
-        if coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
-            takeOffPan(player, station)
-        else
+        if pressedAt and station:GetAttribute("CheckFrom") then
             tryCheck(station, pressedAt)
+        elseif coldest >= KitchenRules.READY or hottest >= KitchenRules.BURNING then
+            takeOffPan(player, station)
         end
     elseif not method then
         toast(player, "Take a bill first")
@@ -706,12 +721,21 @@ local function onStation(player, station, pressedAt)
 
         for _, order in ipairs(CustomerService:GetOrders(model)) do
             if order.Printed and not order.ByChef then
+                local ids = {}
+
+                for _, item in ipairs(order.Recipe.Ingredients) do
+                    table.insert(ids, item.IngredientId)
+                end
+
                 table.insert(bills, {
                     Number = order.Number,
                     Dish = order.Recipe.Name,
                     Method = order.Recipe.Method,
                     Taken = order.Taken,
                     SecondsLeft = CustomerService:GetSecondsLeft(order),
+                    Patience = CookingRules.PATIENCE_SECONDS,
+                    Price = order.Price,
+                    Ingredients = ids,
                 })
             end
         end
@@ -720,6 +744,9 @@ local function onStation(player, station, pressedAt)
             toast(player, model:GetAttribute("WaitingOrders") > 0
                 and "Print the new orders at the cashier first" or "No bills yet")
         else
+            table.sort(bills, function(a, b)
+                return a.SecondsLeft < b.SecondsLeft
+            end)
             event:FireClient(player, "OpenBills", bills)
         end
     elseif step == "Storage" then
@@ -755,8 +782,8 @@ local function onServeRequested(player, order)
     end
 
     local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
-    local quality, problem = KitchenRules.Judge(order.Recipe, cook.Plate)
-    local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem)
+    local quality, problem, skill = KitchenRules.Judge(order.Recipe, cook.Plate)
+    local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem, skill)
 
     if not review then
         return
@@ -789,7 +816,8 @@ local function onServeRequested(player, order)
         toast(player, text .. "  You earned ฿" .. review.Cut)
     else
         toast(player, text .. "  +฿" .. order.Price
-            .. (review.Tip > 0 and " (tip ฿" .. review.Tip .. ")" or "")
+            .. (review.Tip > 0 and "  tip ฿" .. review.Tip or "")
+            .. (review.SkillBonus > 0 and "  skill ฿" .. review.SkillBonus or "")
             .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
     end
 end

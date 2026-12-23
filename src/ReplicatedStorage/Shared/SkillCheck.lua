@@ -3,7 +3,14 @@
 -- its place from the same clock, so lag does not turn a hit into a miss.
 local SWEEP_SECONDS = 1.1 -- from one end to the other
 
-local SkillCheck = { HITS = 3 }
+local HARD_DISH = 4 -- ingredients
+
+local SkillCheck = {}
+
+-- How often the cook has to press for this recipe
+function SkillCheck.GetRounds(recipe)
+    return #recipe.Ingredients >= HARD_DISH and 4 or 3
+end
 
 -- 0 (left) to 1 (right). from is when the marker started.
 function SkillCheck.GetPosition(from, time)

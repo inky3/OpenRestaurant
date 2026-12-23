@@ -12,14 +12,35 @@ local remote = ReplicatedStorage:WaitForChild(
 )
 
 local COLORS = {
-    Background = Color3.fromRGB(28, 27, 25),
-    Panel = Color3.fromRGB(42, 40, 36),
-    Sidebar = Color3.fromRGB(33, 31, 28),
-    Accent = Color3.fromRGB(190, 145, 91),
-    Text = Color3.fromRGB(242, 235, 221),
-    Muted = Color3.fromRGB(160, 153, 140),
-    Green = Color3.fromRGB(104, 166, 119),
-    Red = Color3.fromRGB(190, 95, 85),
+    Background = Color3.fromRGB(255, 250, 240),
+    Panel = Color3.fromRGB(255, 255, 255),
+    Sidebar = Color3.fromRGB(255, 232, 204),
+    Accent = Color3.fromRGB(224, 88, 28),
+    Text = Color3.fromRGB(45, 35, 75),
+    Muted = Color3.fromRGB(108, 96, 130),
+    Green = Color3.fromRGB(22, 138, 82),
+    Red = Color3.fromRGB(210, 54, 54),
+}
+
+local TAB_COLORS = {
+    Overview = Color3.fromRGB(38, 116, 210),
+    Menu = Color3.fromRGB(224, 88, 28),
+    Staff = Color3.fromRGB(134, 76, 190),
+    Collect = Color3.fromRGB(22, 138, 82),
+    Sales = Color3.fromRGB(10, 128, 140),
+    Settings = Color3.fromRGB(96, 92, 120),
+}
+
+local TAB_ICONS = { Overview = "📊", Menu = "🍽", Staff = "👩‍🍳", Collect = "💰", Sales = "🧾", Settings = "⚙" }
+
+-- The buttons over the game are brighter, with dark text.
+local HUD = {
+    Ink = Color3.fromRGB(45, 35, 75),
+    Yellow = Color3.fromRGB(255, 206, 74),
+    Orange = Color3.fromRGB(255, 158, 74),
+    Green = Color3.fromRGB(84, 214, 134),
+    Red = Color3.fromRGB(255, 120, 112),
+    White = Color3.fromRGB(255, 255, 255),
 }
 
 local selectedTab = "Overview"
@@ -105,13 +126,13 @@ local openButton = create("TextButton", {
     Name = "ManageButton",
     Size = UDim2.fromOffset(150, 44),
     Position = UDim2.new(0, 24, 1, -68),
-    BackgroundColor3 = COLORS.Accent,
-    Text = "MANAGE",
-    TextColor3 = COLORS.Background,
-    TextSize = 14,
+    BackgroundColor3 = HUD.Orange,
+    Text = "📋 MANAGE",
+    TextColor3 = HUD.Ink,
+    TextSize = 17,
     Font = Enum.Font.GothamBold,
 }, gui)
-corner(openButton, 8)
+corner(openButton, 12)
 
 local window = create("Frame", {
     Name = "ManagementWindow",
@@ -172,9 +193,9 @@ heading.Size = UDim2.new(1, -55, 0, 38)
 local closeButton = create("TextButton", {
     Size = UDim2.fromOffset(36, 36),
     Position = UDim2.new(1, -42, 0, 16),
-    BackgroundColor3 = COLORS.Panel,
+    BackgroundColor3 = COLORS.Red,
     Text = "X",
-    TextColor3 = COLORS.Text,
+    TextColor3 = COLORS.Background,
     TextSize = 16,
     Font = Enum.Font.GothamBold,
 }, content)
@@ -209,25 +230,33 @@ local function clearBody()
     end
 end
 
-local function card(label, value)
+-- color marks what the card is about, like money or a warning.
+local function card(label, value, color)
     local frame = create("Frame", {
         Size = UDim2.new(1, 0, 0, 70),
         BackgroundColor3 = COLORS.Panel,
     }, body)
     corner(frame, 8)
 
+    corner(create("Frame", {
+        Size = UDim2.new(0, 8, 1, -16),
+        Position = UDim2.fromOffset(8, 8),
+        BackgroundColor3 = color or TAB_COLORS[selectedTab],
+        BorderSizePixel = 0,
+    }, frame), 4)
+
     local labelText = makeText(frame, label, 11, COLORS.Muted)
-    labelText.Position = UDim2.fromOffset(14, 8)
+    labelText.Position = UDim2.fromOffset(26, 8)
     labelText.Size = UDim2.new(1, -28, 0, 20)
 
     local valueText = makeText(
         frame,
         tostring(value),
-        19,
-        COLORS.Text,
+        21,
+        color or COLORS.Text,
         Enum.Font.GothamBold
     )
-    valueText.Position = UDim2.fromOffset(14, 29)
+    valueText.Position = UDim2.fromOffset(26, 29)
     valueText.Size = UDim2.new(1, -28, 0, 30)
 end
 
@@ -309,8 +338,9 @@ local function renderOverview()
     local restaurant = selectedRestaurant
 
     card("RESTAURANT", restaurant.Name)
-    card("BUSINESS BALANCE", "฿" .. restaurant.Balance)
-    card("BUSINESS STATUS", restaurant.IsOpen and "OPEN" or "CLOSED")
+    card("MONEY IN THE TILL", "฿" .. restaurant.Balance, COLORS.Green)
+    card("BUSINESS STATUS", restaurant.IsOpen and "OPEN" or "CLOSED",
+        restaurant.IsOpen and COLORS.Green or COLORS.Red)
 
     local ratings = restaurant.Ratings
 
@@ -328,8 +358,8 @@ local function renderOverview()
     )
     message("More stars bring more customers. Unhappy customers, and those who find no free table, cost you stars.")
 
-    card("TOTAL REVENUE", "฿" .. restaurant.TotalRevenue)
-    card("TOTAL EXPENSES", "฿" .. restaurant.TotalExpenses)
+    card("TOTAL REVENUE", "฿" .. restaurant.TotalRevenue, COLORS.Green)
+    card("TOTAL EXPENSES", "฿" .. restaurant.TotalExpenses, COLORS.Red)
     card("TOTAL ORDERS", restaurant.TotalOrders)
 end
 
@@ -403,6 +433,13 @@ local function renderSettings()
     elseif storeyPrice then
         message("From a small restaurant on, you can also buy a second and a third floor.")
     end
+
+    sectionLabel("ANOTHER KIND OF RESTAURANT")
+    message("Start again as a made-to-order stand, a ramen bar or a cafe. Close the restaurant first.")
+    actionButton("START OVER...", COLORS.Red, function()
+        window.Visible = false
+        player:SetAttribute("ChoosingKind", restaurant.RestaurantId)
+    end)
 
     sectionLabel("BUSINESS STATUS")
 
@@ -481,7 +518,7 @@ end
 local function renderCollect()
     local restaurant = selectedRestaurant
 
-    card("RESTAURANT BALANCE", "฿" .. restaurant.Balance)
+    card("RESTAURANT BALANCE", "฿" .. restaurant.Balance, COLORS.Green)
     card("PERSONAL WALLET", "฿" .. (restaurant.PlayerCash or 0))
 
     sectionLabel("COLLECT EARNINGS")
@@ -781,7 +818,7 @@ local function renderMenu()
                 Size = UDim2.fromOffset(70, 27),
                 BackgroundColor3 = COLORS.Red,
                 Text = "DELETE",
-                TextColor3 = COLORS.Text,
+                TextColor3 = COLORS.Background,
                 TextSize = 10,
                 Font = Enum.Font.GothamBold,
             }, frame)
@@ -830,12 +867,15 @@ end
 
 render = function()
     clearBody()
-    heading.Text = selectedTab
+    heading.Text = TAB_ICONS[selectedTab] .. "  " .. selectedTab
+    heading.TextColor3 = TAB_COLORS[selectedTab]
+    body.ScrollBarImageColor3 = TAB_COLORS[selectedTab]
 
     for _, child in ipairs(sidebar:GetChildren()) do
         if child:IsA("TextButton") then
-            child.BackgroundColor3 = child.Name == selectedTab and COLORS.Accent or COLORS.Sidebar
-            child.TextColor3 = child.Name == selectedTab and COLORS.Background or COLORS.Text
+            local color = TAB_COLORS[child.Name]
+            child.BackgroundColor3 = child.Name == selectedTab and color or COLORS.Panel
+            child.TextColor3 = child.Name == selectedTab and COLORS.Background or color
         end
     end
 
@@ -871,15 +911,16 @@ local tabs = {
 for index, tab in ipairs(tabs) do
     local button = create("TextButton", {
         Name = tab,
-        Position = UDim2.fromOffset(10, 82 + (index - 1) * 44),
-        Size = UDim2.new(1, -20, 0, 38),
-        BackgroundColor3 = COLORS.Sidebar,
-        Text = tab,
-        TextColor3 = COLORS.Text,
-        TextSize = 15,
-        Font = Enum.Font.Gotham,
+        Position = UDim2.fromOffset(10, 82 + (index - 1) * 50),
+        Size = UDim2.new(1, -20, 0, 44),
+        BackgroundColor3 = COLORS.Panel,
+        Text = TAB_ICONS[tab] .. "  " .. tab,
+        TextColor3 = TAB_COLORS[tab],
+        TextSize = 16,
+        Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, sidebar)
+    corner(button, 10)
 
     create("UIPadding", {
         PaddingLeft = UDim.new(0, 10),
@@ -910,26 +951,73 @@ local toggleButton = create("TextButton", {
     Name = "ToggleButton",
     Size = UDim2.fromOffset(150, 44),
     Position = UDim2.new(0, 344, 1, -68),
-    TextColor3 = COLORS.Background,
-    TextSize = 14,
+    TextColor3 = HUD.Ink,
+    TextSize = 17,
     Font = Enum.Font.GothamBold,
     Visible = false,
 }, gui)
-corner(toggleButton, 8)
+corner(toggleButton, 12)
 
-local money = makeText(gui, "", 14, COLORS.Text, Enum.Font.GothamBold)
-money.Position = UDim2.new(0, 24, 1, -110)
-money.Size = UDim2.fromOffset(470, 34)
-money.BackgroundTransparency = 0.15
-money.BackgroundColor3 = COLORS.Background
-money.TextXAlignment = Enum.TextXAlignment.Center
-corner(money, 8)
+-- Wallet, till and stars
+local money = create("Frame", {
+    Size = UDim2.fromOffset(470, 40),
+    Position = UDim2.new(0, 24, 1, -118),
+    BackgroundTransparency = 1,
+}, gui)
+create("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    Padding = UDim.new(0, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, money)
+
+local function makePill(name, width, color, order)
+    local pill = create("TextButton", {
+        Name = name,
+        Size = UDim2.new(0, width, 1, 0),
+        BackgroundColor3 = color,
+        LayoutOrder = order,
+        AutoButtonColor = false,
+        Text = "",
+        TextColor3 = HUD.Ink,
+        TextSize = 18,
+        Font = Enum.Font.GothamBold,
+    }, money)
+    corner(pill, 20)
+
+    return pill
+end
+
+local walletPill = makePill("Wallet", 160, HUD.Yellow, 1)
+local tillPill = makePill("Till", 200, HUD.White, 2)
+local starPill = makePill("Stars", 94, HUD.White, 3)
+tillPill.AutoButtonColor = true
 
 local function getModel()
     local restaurants = workspace:FindFirstChild("Restaurants")
 
     return restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
 end
+
+-- 500000 is ฿500,000
+local function formatMoney(amount)
+    local digits = tostring(math.floor(amount)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
+
+    return "฿" .. (digits:gsub("^,", ""))
+end
+
+-- One click moves everything from the till to the wallet.
+tillPill.MouseButton1Click:Connect(function()
+    local model = getModel()
+    local balance = model and model:GetAttribute("Balance") or 0
+
+    if busy or balance < 1 then
+        return
+    end
+
+    busy = true
+    invoke("Collect", { RestaurantId = model:GetAttribute("RestaurantId"), Amount = balance })
+    busy = false
+end)
 
 toggleButton.MouseButton1Click:Connect(function()
     local model = getModel()
@@ -967,14 +1055,15 @@ task.spawn(function()
         if model then
             local isOpen = model:GetAttribute("IsOpen")
 
-            toggleButton.Text = isOpen and "CLOSE" or "OPEN"
-            toggleButton.BackgroundColor3 = isOpen and COLORS.Red or COLORS.Green
-            money.Text = string.format(
-                "Wallet ฿%d   •   Till ฿%d   •   %.1f ★",
-                player:GetAttribute("Cash") or 0,
-                model:GetAttribute("Balance") or 0,
-                model:GetAttribute("Stars") or 0
-            )
+            toggleButton.Text = isOpen and "🔴 CLOSE" or "🟢 OPEN"
+            toggleButton.BackgroundColor3 = isOpen and HUD.Red or HUD.Green
+            local balance = model:GetAttribute("Balance") or 0
+            local stars = model:GetAttribute("Stars") or 0
+
+            walletPill.Text = "👛 " .. formatMoney(player:GetAttribute("Cash") or 0)
+            tillPill.Text = balance > 0 and "💰 COLLECT " .. formatMoney(balance) or "💰 Till ฿0"
+            tillPill.BackgroundColor3 = balance > 0 and HUD.Green or HUD.White
+            starPill.Text = string.format("⭐ %.1f", stars)
         end
 
         task.wait(0.25)

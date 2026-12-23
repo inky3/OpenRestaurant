@@ -17,6 +17,7 @@ local FAST_SECONDS = 80 -- up to here the service is perfect
 local STARS_UP = 0.02
 local STARS_DOWN = 0.04
 local STARS_MIN_STEP = 0.002 -- so that 5 stars can be reached, with perfect visits only
+local SKILL_BONUS = 0.4 -- extra pay, as part of the price, when every skill check was hit
 local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
 
 local WEIGHTS = { Taste = 2, Service = 2, Price = 2, Decoration = 1, Variety = 1, Creativity = 1 }
@@ -34,12 +35,23 @@ local GOOD_PAIRS = {
     ice = { "water", "tea", "milk", "lime" },
     lime = { "water", "tea", "shrimp", "chili" },
     tea = { "milk", "water" },
+    pork = { "noodle", "rice", "garlic", "chili", "onion", "egg", "basil" },
+    seaweed = { "noodle", "rice", "egg", "shrimp" },
+    coffee = { "milk", "ice", "chocolate" },
+    chocolate = { "milk", "flour", "strawberry" },
+    strawberry = { "milk", "flour", "ice" },
 }
 
 local BAD_PAIRS = {
     milk = { "beef", "chicken", "shrimp", "chili", "garlic", "onion", "basil", "tomato", "lime" },
     cheese = { "shrimp", "ice" },
 }
+
+for _, sweet in ipairs({ "milk", "coffee", "chocolate", "strawberry" }) do
+    BAD_PAIRS[sweet] = BAD_PAIRS[sweet] or { "beef", "chicken", "shrimp", "chili", "garlic", "onion", "rice", "noodle" }
+    table.insert(BAD_PAIRS[sweet], "pork")
+    table.insert(BAD_PAIRS[sweet], "seaweed")
+end
 
 local function isPair(pairsById, a, b)
     return (pairsById[a] and table.find(pairsById[a], b))
@@ -122,8 +134,9 @@ function CookingRules.GetOverall(ratings)
 end
 
 -- quality: 0 to 1, how well the cook did at the kitchen stations.
--- decorCount and menuSize describe the restaurant.
-function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize)
+-- decorCount and menuSize describe the restaurant. skill: 0 to 1, how many skill
+-- checks were hit.
+function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize, skill)
     local review = {
         Taste = math.max(1, CookingRules.GetTaste(recipe) * (0.4 + 0.6 * quality)),
         Service = math.clamp(
@@ -140,6 +153,7 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
 
     review.Overall = CookingRules.GetOverall(review)
     review.Tip = review.Overall >= HAPPY_STARS and math.floor(price * 0.15) or 0
+    review.SkillBonus = math.floor(price * SKILL_BONUS * skill)
 
     if quality < 0.4 then
         review.Comment = "Who cooked this?!"

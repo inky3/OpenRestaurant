@@ -66,6 +66,8 @@ local GameConfig = require(
     ReplicatedStorage.Shared.GameConfig
 )
 
+local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
+
 local RestaurantManagementService = {}
 
 local remoteFunction
@@ -84,6 +86,7 @@ local BUILD_ACTIONS = {
     BuildWalls = true,
     Upgrade = true,
     BuyStorey = true,
+    StartOver = true,
 }
 local UNLIMITED_INGREDIENT_STOCK = 999999
 
@@ -204,6 +207,10 @@ local function setOpen(player, profile, isOpen, dish)
     end
 end
 
+local function isKind(id)
+    return type(id) == "string" and RestaurantKinds.Get(id) ~= nil
+end
+
 local function isValidPrice(price)
     return type(price) == "number"
         and price == math.floor(price)
@@ -245,6 +252,20 @@ function RestaurantManagementService:Init()
 
         if type(data) ~= "table" then
             return false, "Invalid request"
+        end
+
+        -- Before the first plot is claimed
+        if action == "ChooseKind" then
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not playerProfile or not isKind(data.Kind) then
+                return false, "Try again in a moment"
+            end
+
+            playerProfile.NextKind = data.Kind
+            player:SetAttribute("NeedsKind", nil)
+
+            return true
         end
 
         local restaurantId = data.RestaurantId
@@ -299,6 +320,20 @@ function RestaurantManagementService:Init()
 
             if profile.Business.IsOpen or CustomerService:HasCustomers(model) then
                 return false, "Close the restaurant and let the customers leave first"
+            end
+
+            if action == "StartOver" then
+                if not isKind(data.Kind) then
+                    return false, "Unknown kind of restaurant"
+                end
+
+                RestaurantProfileService:StartOver(profile, data.Kind)
+                model:SetAttribute("Level", profile.Building.Level)
+                updateMenuSize(player, profile)
+                BuildingService:Build(model, profile.Building)
+                setOpen(player, profile, true)
+
+                return true, getRestaurantData(player)
             end
 
             local success, problem

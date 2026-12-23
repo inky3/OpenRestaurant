@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 local CookingRules = require(script.Parent.CookingRules)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local Sounds = require(script.Parent.Sounds)
@@ -35,12 +36,6 @@ local MOODS = {
     { 0.6, "😊", Color3.fromRGB(150, 210, 150) },
     { 0.25, "😐", Color3.fromRGB(245, 205, 110) },
     { 0, "😠", Color3.fromRGB(235, 120, 100) },
-}
-
-local COLORS = {
-    Color3.fromRGB(198, 83, 70), Color3.fromRGB(70, 120, 180),
-    Color3.fromRGB(90, 150, 100), Color3.fromRGB(230, 180, 80),
-    Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
 -- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
@@ -272,11 +267,12 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
 end
 
 -- Returns a random free seat that can be reached, and its furniture. Friends sit
--- together, and strangers never share a table.
+-- together. Strangers never share a table, but they do share a bar.
 local function findSeat(model, building, party)
     local takenSeats = getState(model).TakenSeats
     local partyAt = {}
     local withFriend = {}
+    local isShared = {}
     local center = model:GetAttribute("Center")
     local seats = {}
 
@@ -285,8 +281,16 @@ local function findSeat(model, building, party)
         return nil
     end
 
+    for _, entry in ipairs(building.Furniture) do
+        isShared[entry.Uid] = FurnitureCatalog.Get(entry.Id).Shared
+    end
+
     for seat, other in pairs(takenSeats) do
-        partyAt[seat:GetAttribute("Uid")] = other
+        local uid = seat:GetAttribute("Uid")
+
+        if other == party or not isShared[uid] then
+            partyAt[uid] = other
+        end
     end
 
     for _, descendant in ipairs(model.Furniture:GetDescendants()) do
@@ -363,7 +367,7 @@ local function visit(model, profile, visitor, party, wantedDish)
     local building = profile.Building
     local center = model:GetAttribute("Center")
     local npc, humanoid = Npc.Create(
-        model, "Customer", center + OUTSIDE, WALK_SPEED, pick(COLORS), pick(COLORS)
+        model, "Customer", center + OUTSIDE, WALK_SPEED, Looks.Random()
     )
     local seat, entry = waitForSeat(model, building, profile.Ratings, npc, humanoid, party)
 
@@ -604,9 +608,9 @@ local function countDecor(building)
 end
 
 -- Pays the restaurant, minus the share (0 to 1) of whoever cooked it.
--- problem is the customer's complaint, or nil.
+-- problem is the customer's complaint, or nil. skill (0 to 1) is for the bonus.
 -- Returns the review, or nil if the customer is already gone.
-function CustomerService:Serve(order, quality, share, problem)
+function CustomerService:Serve(order, quality, share, problem, skill)
     local profile = RestaurantProfileService:GetRestaurant(
         order.Model:GetAttribute("RestaurantId")
     )
@@ -617,9 +621,9 @@ function CustomerService:Serve(order, quality, share, problem)
 
     local review = CookingRules.Review(
         order.Recipe, order.Price, quality, os.clock() - order.CreatedAt,
-        countDecor(profile.Building), #profile.Menu.Items
+        countDecor(profile.Building), #profile.Menu.Items, problem and 0 or skill or 0
     )
-    local amount = order.Price + review.Tip
+    local amount = order.Price + review.Tip + review.SkillBonus
 
     review.Comment = problem or review.Comment
     review.Cut = math.floor(amount * share)

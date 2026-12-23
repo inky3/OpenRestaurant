@@ -3,8 +3,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+
+local WorldService = require(script.Parent.WorldService)
 
 local PlotService = {}
 
@@ -12,30 +13,37 @@ local RestaurantService = require(
     script.Parent:WaitForChild("RestaurantService")
 )
 
-local PLOT_COUNT = GameConfig.MAX_PLAYERS
 local PLOT_SIZE = 80
-local PLOT_SPACING = 110
-local COLUMNS = 5
 
 local claimedPlots = {}
 
 local plotsFolder
 
-local function createPlot(plotId)
-    local row = math.floor((plotId - 1) / COLUMNS)
-    local column = (plotId - 1) % COLUMNS
+-- Blocks in rings around the square, the nearest ones first: { X, Z }
+local function getBlocks()
+    local blocks = {}
 
-    local x = (column - 2) * PLOT_SPACING
-    -- Centered on the origin, so the default spawn is in the street between rows.
-    local z = (row - (PLOT_COUNT / COLUMNS - 1) / 2) * PLOT_SPACING
+    for ring = 1, WorldService.RINGS do
+        for x = -ring, ring do
+            for z = -ring, ring do
+                if math.max(math.abs(x), math.abs(z)) == ring then
+                    table.insert(blocks, { X = x, Z = z })
+                end
+            end
+        end
+    end
 
+    return blocks
+end
+
+local function createPlot(plotId, block)
     local plot = Instance.new("Part")
     plot.Name = "Plot_" .. plotId
     plot.Size = Vector3.new(PLOT_SIZE, 1, PLOT_SIZE)
-    plot.Position = Vector3.new(x, 0.5, z)
+    plot.Position = WorldService:GetBlockPosition(block.X, block.Z) + Vector3.new(0, 0.5, 0)
     plot.Anchored = true
     plot.Material = Enum.Material.Grass
-    plot.Color = Color3.fromRGB(91, 145, 83)
+    plot.Color = Color3.fromRGB(126, 196, 100)
     plot.Parent = plotsFolder
 
     plot:SetAttribute("PlotId", plotId)
@@ -43,28 +51,32 @@ local function createPlot(plotId)
 
     local sign = Instance.new("BillboardGui")
     sign.Name = "PlotSign"
-    sign.Size = UDim2.fromOffset(120, 34)
-    sign.StudsOffset = Vector3.new(0, 4, 0)
-    sign.MaxDistance = 90
+    sign.Size = UDim2.fromOffset(150, 40)
+    sign.StudsOffset = Vector3.new(0, 7, 0)
+    sign.MaxDistance = 170
     sign.AlwaysOnTop = false
     sign.Adornee = plot
     sign.Parent = plot
 
     local label = Instance.new("TextLabel")
     label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-    label.BackgroundTransparency = 0.2
-    label.TextSize = 14
+    label.BackgroundColor3 = Color3.fromRGB(255, 196, 61)
+    label.BackgroundTransparency = 0
+    label.TextSize = 16
     label.TextWrapped = true
-    label.TextColor3 = Color3.new(1, 1, 1)
+    label.TextColor3 = Color3.fromRGB(45, 35, 75)
     label.TextScaled = false
     label.Font = Enum.Font.GothamBold
-    label.Text = "Plot " .. plotId
+    label.Text = "FREE PLOT " .. plotId
     label.Parent = sign
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = label
 
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "ClaimPrompt"
-    prompt.ActionText = "Claim Plot"
+    prompt.ActionText = "Open here"
     prompt.ObjectText = "Restaurant Plot " .. plotId
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.HoldDuration = 1
@@ -125,8 +137,10 @@ function PlotService:Init()
     plotsFolder.Name = "RestaurantPlots"
     plotsFolder.Parent = Workspace
 
-    for plotId = 1, PLOT_COUNT do
-        createPlot(plotId)
+    local blocks = getBlocks()
+
+    for plotId, block in ipairs(blocks) do
+        createPlot(plotId, block)
     end
 
     Players.PlayerRemoving:Connect(function(player)
@@ -142,7 +156,7 @@ function PlotService:Init()
                     plot:SetAttribute("OwnerUserId", 0)
                     plot:SetAttribute("RestaurantName", nil)
                     plot:SetAttribute("RestaurantId", nil)
-                    plot.PlotSign.TextLabel.Text = "Plot " .. plotId
+                    plot.PlotSign.TextLabel.Text = "FREE PLOT " .. plotId
                     plot.PlotSign.Enabled = true
 
                     plot.ClaimPrompt.Enabled = true
@@ -151,7 +165,7 @@ function PlotService:Init()
         end
     end)
 
-    print("[PlotService] Created " .. PLOT_COUNT .. " restaurant plots")
+    print("[PlotService] Created " .. #blocks .. " restaurant plots")
 end
 
 return PlotService

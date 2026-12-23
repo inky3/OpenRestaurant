@@ -1,5 +1,8 @@
 
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local RestaurantProfileTemplate = require(
     script.Parent:WaitForChild("RestaurantProfileTemplate")
@@ -32,7 +35,11 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     local profile = playerProfile.Restaurants[1]
 
     if not profile then
+        local kind = playerProfile.NextKind or RestaurantKinds.DEFAULT
+
         profile = deepCopy(RestaurantProfileTemplate)
+        profile.Kind = kind
+        profile.Building = RestaurantKinds.Get(kind).Build()
         profile.Identity.RestaurantId = HttpService:GenerateGUID(false)
         profile.Identity.Name = player.Name .. "'s Restaurant"
         profile.Identity.OwnerUserId = player.UserId
@@ -41,14 +48,16 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     end
 
     -- Older versions had another grid, so those restaurants start again as a stand.
+    profile.Kind = profile.Kind or RestaurantKinds.DEFAULT
+
     if profile.DataVersion < 4 then
-        profile.Building = deepCopy(RestaurantProfileTemplate.Building)
+        profile.Building = RestaurantKinds.Get(profile.Kind).Build()
         profile.DataVersion = 4
     end
 
     profile.Building.Storeys = profile.Building.Storeys or 1
     profile.Building.Roofs = profile.Building.Roofs
-        or profile.Building.Level == 1 and deepCopy(RestaurantProfileTemplate.Building.Roofs) or {}
+        or profile.Building.Level == 1 and RestaurantKinds.Get(profile.Kind).Build().Roofs or {}
     StandardMenu.Start(profile)
     profile.Ratings.Stars = profile.Ratings.Stars or 0
 
@@ -70,6 +79,17 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     print("[RestaurantProfile] ID:", restaurantId)
 
     return profile
+end
+
+-- A new beginning on the same plot. The name, the money and the history stay.
+function RestaurantProfileService:StartOver(profile, kind)
+    profile.Kind = kind
+    profile.Building = RestaurantKinds.Get(kind).Build()
+    profile.Menu.Items = {}
+    profile.Lesson = nil
+    profile.Employees = {}
+    profile.Ratings = deepCopy(RestaurantProfileTemplate.Ratings)
+    StandardMenu.Start(profile)
 end
 
 function RestaurantProfileService:GetRestaurant(restaurantId)

@@ -17,14 +17,14 @@ local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild
 local TOAST_SECONDS = 4
 local RESULT_SECONDS = 0.5
 
-local BACKGROUND = Color3.fromRGB(28, 27, 25)
-local PANEL = Color3.fromRGB(62, 58, 52)
-local ACCENT = Color3.fromRGB(190, 145, 91)
-local TEXT = Color3.fromRGB(242, 235, 221)
-local GREEN = Color3.fromRGB(104, 166, 119)
-local RED = Color3.fromRGB(190, 95, 85)
-local PAPER = Color3.fromRGB(250, 246, 234)
-local INK = Color3.fromRGB(45, 40, 35)
+local BACKGROUND = Color3.fromRGB(45, 35, 75)
+local PANEL = Color3.fromRGB(88, 74, 138)
+local ACCENT = Color3.fromRGB(255, 196, 61)
+local TEXT = Color3.fromRGB(255, 255, 255)
+local GREEN = Color3.fromRGB(84, 214, 134)
+local RED = Color3.fromRGB(255, 120, 112)
+local PAPER = Color3.fromRGB(255, 252, 242)
+local INK = Color3.fromRGB(45, 35, 60)
 
 local STEP_NAMES = {
     Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter",
@@ -138,7 +138,7 @@ local function addBillText(text, size, color, font)
         TextSize = size,
         TextColor3 = color or INK,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Font = font or Enum.Font.Code,
+        Font = font or Enum.Font.GothamMedium,
     }, bill)
 end
 
@@ -161,7 +161,7 @@ local function showBill()
         return
     end
 
-    addBillText("BILL #" .. data.Number, 13)
+    addBillText("BILL #" .. data.Number .. "   ฿" .. data.Price, 14)
     addBillText(data.Dish, 18, INK, Enum.Font.GothamBold)
     addBillText(data.Method == "Fresh" and "Serve fresh" or "Method: " .. data.Method, 13)
     billTime = addBillText("", 13)
@@ -191,7 +191,7 @@ local window = create("Frame", {
     BackgroundColor3 = BACKGROUND,
     Visible = false,
 }, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(560, 440) }, window)
+create("UISizeConstraint", { MaxSize = Vector2.new(600, 460) }, window)
 round(window, 12)
 
 local windowTitle = makeLabel({
@@ -282,21 +282,81 @@ local function showFridge()
     end
 end
 
+local function formatTime(seconds)
+    return string.format("%d:%02d", math.floor(seconds / 60), math.floor(seconds % 60))
+end
+
+-- Each bill is a paper card: number, dish, what goes in, and how long is left.
+local function addBillCard(data, order)
+    local card = makeButton("", UDim2.new(), PAPER, grid, function()
+        event:FireServer("TakeBill", data.Number)
+        closeWindow()
+    end)
+    card.Name = "Bill_" .. data.Number
+    card.LayoutOrder = order
+
+    local left = data.SecondsLeft / data.Patience
+    local color = left > 0.6 and GREEN or left > 0.25 and ACCENT or RED
+
+    local function addText(text, size, position, area, font)
+        return makeLabel({
+            Text = text,
+            TextSize = size,
+            Position = position,
+            Size = area,
+            BackgroundTransparency = 1,
+            TextColor3 = INK,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Font = font or Enum.Font.GothamBold,
+        }, card)
+    end
+
+    local number = makeLabel({
+        Text = "#" .. data.Number,
+        TextSize = 18,
+        Position = UDim2.fromOffset(10, 10),
+        Size = UDim2.fromOffset(48, 30),
+        BackgroundColor3 = color,
+    }, card)
+    number.TextColor3 = INK
+    round(number, 8)
+
+    addText(data.Dish, 18, UDim2.fromOffset(68, 6), UDim2.new(1, -78, 0, 40))
+    addText((data.Method == "Fresh" and "No cooking" or data.Method) .. "   ฿" .. data.Price, 14,
+        UDim2.fromOffset(12, 44), UDim2.new(1, -24, 0, 20), Enum.Font.GothamMedium)
+
+    for index, id in ipairs(data.Ingredients) do
+        if index <= 5 then
+            FoodPicture(card, id, UDim2.new(0.19, 0, 0, 46), UDim2.new((index - 1) * 0.19, 8, 0, 64))
+        end
+    end
+
+    -- Time bar
+    local bar = create("Frame", {
+        Size = UDim2.new(1, -86, 0, 12),
+        Position = UDim2.new(0, 12, 1, -24),
+        BackgroundColor3 = Color3.fromRGB(226, 216, 200),
+    }, card)
+    round(bar, 6)
+    round(create("Frame", {
+        Size = UDim2.fromScale(math.clamp(left, 0.03, 1), 1),
+        BackgroundColor3 = color,
+    }, bar), 6)
+    addText(formatTime(data.SecondsLeft), 16, UDim2.new(1, -66, 1, -30), UDim2.fromOffset(60, 24))
+
+    if data.Taken then
+        local taken = addText("A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
+        taken.TextColor3 = Color3.fromRGB(130, 70, 170)
+    end
+end
+
 local function showBills(bills)
     openWindow = "Bills"
     takeAllButton.Visible = false
-    clearGrid("CHOOSE A BILL", UDim2.new(0.5, -6, 0, 92))
+    clearGrid("BILLS  •  the most urgent one is first", UDim2.new(0.5, -10, 0, 164))
 
-    for _, data in ipairs(bills) do
-        makeButton(
-            string.format("#%d  %s\n%s  •  %ds left%s", data.Number, data.Dish, data.Method,
-                math.ceil(data.SecondsLeft), data.Taken and "\nA friend is on it. Join in?" or ""),
-            UDim2.new(), data.Taken and PANEL or ACCENT, grid,
-            function()
-                event:FireServer("TakeBill", data.Number)
-                closeWindow()
-            end
-        )
+    for index, data in ipairs(bills) do
+        addBillCard(data, index)
     end
 end
 
@@ -444,7 +504,7 @@ local function refresh()
     setHighlight(not editing and target or nil)
 
     if billTime then
-        billTime.Text = "Time left: " .. getSecondsLeft() .. "s"
+        billTime.Text = "Time left: " .. formatTime(getSecondsLeft())
         billTime.TextColor3 = getSecondsLeft() < 45 and Color3.fromRGB(190, 60, 50) or INK
     end
 end
@@ -527,11 +587,19 @@ local marker = create("Frame", {
 
 local resultLabel = makeLabel({
     Size = UDim2.new(1, 0, 0, 34),
-    Position = UDim2.fromOffset(0, -42),
+    Position = UDim2.fromOffset(0, -62),
     BackgroundTransparency = 1,
     TextStrokeTransparency = 0.3,
     TextSize = 26,
     Text = "",
+}, slider)
+
+local roundLabel = makeLabel({
+    Size = UDim2.new(1, 0, 0, 22),
+    Position = UDim2.fromOffset(0, -24),
+    BackgroundTransparency = 1,
+    TextStrokeTransparency = 0.3,
+    TextSize = 16,
 }, slider)
 
 local resultAt = 0
@@ -571,7 +639,8 @@ local function updateSlider()
     if focus:GetAttribute("Step") == "Prep" then
         useButton.Text = "CHOP  (click or E)"
     else
-        useButton.Text = from and "NOW!  (click or E)" or "TAKE OFF  (click or E)"
+        useButton.Text = from and "NOW!  (click or E)"
+            or focus:GetAttribute("IsReady") and "TAKE OFF  (click or E)" or "COOKING..."
     end
 
     if from then
@@ -580,6 +649,7 @@ local function updateSlider()
             marker.Position = UDim2.fromScale(SkillCheck.GetPosition(from, Workspace:GetServerTimeNow()), 0.5)
         end
 
+        roundLabel.Text = "Round " .. focus:GetAttribute("CheckRound") .. " of " .. focus:GetAttribute("CheckRounds")
         zone.Size = UDim2.fromScale(focus:GetAttribute("SkillZone"), 1)
         zone.Position = UDim2.fromScale(focus:GetAttribute("CheckCenter"), 0)
     end

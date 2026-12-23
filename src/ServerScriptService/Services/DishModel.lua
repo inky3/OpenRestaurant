@@ -11,7 +11,7 @@ local RAW_TINT = Color3.fromRGB(244, 176, 170)
 local BURNT_TINT = Color3.fromRGB(25, 20, 18)
 
 -- Food looks raw, cooked or burnt. Greens and the like look the same raw.
-local RAW_MEAT = { beef = true, chicken = true, shrimp = true }
+local RAW_MEAT = { beef = true, chicken = true, pork = true, shrimp = true }
 
 local function getColor(item, color)
     if RAW_MEAT[item.Id] and item.Heat < 1 then

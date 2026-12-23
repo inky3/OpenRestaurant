@@ -225,6 +225,97 @@ function Furniture.SmallTable()
     return model
 end
 
+-- Guests sit in front (-Z), the cook stands behind it.
+function Furniture.BarCounter()
+    local model = Instance.new("Model")
+    local red = Color3.fromRGB(196, 54, 44)
+
+    add(model, { 4, 2.8, 1.5 }, { 0, 1.4, 1.1 }, DARK_WOOD, Material.WoodPlanks)
+    add(model, { 4, 0.25, 2 }, { 0, 2.9, 0.95 }, WOOD, Material.Wood)
+    add(model, { 4, 0.3, 0.1 }, { 0, 2.4, 0.3 }, red)
+
+    for _, x in ipairs({ -1, 1 }) do
+        -- Stool
+        disc(model, 1, 0.12, { x, 0.06, -1 }, BLACK, Material.Metal)
+        disc(model, 0.22, 1.5, { x, 0.85, -1 }, STEEL, Material.Metal)
+        disc(model, 1.3, 0.25, { x, 1.65, -1 }, red, Material.Fabric)
+
+        -- Bowl and chopsticks
+        disc(model, 0.7, 0.3, { x, 3.17, 0.8 }, WHITE)
+        add(model, { 0.05, 0.05, 0.9 }, { x + 0.55, 3.05, 0.7 }, red)
+
+        local seat = Instance.new("Seat")
+        seat.Size = Vector3.new(1.2, 0.1, 1.2)
+        seat.CFrame = CFrame.new(x, 1.78, -1) * CFrame.Angles(0, math.rad(180), 0)
+        seat.Transparency = 1
+        seat.Anchored = true
+        seat.CanCollide = false
+        seat.Parent = model
+    end
+
+    return model
+end
+
+function Furniture.DisplayCase()
+    local model = Instance.new("Model")
+    local pink = Color3.fromRGB(244, 168, 184)
+
+    add(model, { 3.96, 1.4, 1.8 }, { 0, 0.7, 0 }, WHITE, Material.Wood)
+    add(model, { 3.96, 0.25, 1.86 }, { 0, 1.35, 0 }, pink)
+    add(model, { 3.9, 1.7, 1.7 }, { 0, 2.3, 0 }, Color3.fromRGB(210, 236, 244), Material.Glass).Transparency = 0.7
+    add(model, { 4, 0.15, 1.9 }, { 0, 3.2, 0 }, WHITE)
+
+    -- Cakes and buns
+    for index = 0, 2 do
+        local x = -1.25 + index * 1.25
+        disc(model, 0.9, 0.5, { x, 1.75, 0 }, index == 1 and Color3.fromRGB(110, 68, 48) or WHITE)
+        disc(model, 0.92, 0.12, { x, 2.03, 0 }, index == 2 and Color3.fromRGB(250, 210, 110) or pink)
+        ball(model, 0.24, { x, 2.2, 0 }, Color3.fromRGB(220, 50, 60))
+    end
+
+    return model
+end
+
+function Furniture.CoffeeMachine()
+    local model = counter()
+
+    add(model, { 1.9, 1.3, 1.2 }, { -0.4, 3.75, 0.2 }, Color3.fromRGB(214, 70, 70), Material.Metal)
+    add(model, { 2, 0.2, 1.3 }, { -0.4, 4.45, 0.2 }, STEEL, Material.Metal)
+    add(model, { 1.7, 0.12, 0.9 }, { -0.4, 3.1, -0.45 }, STEEL, Material.Metal)
+
+    for _, x in ipairs({ -0.85, 0.05 }) do
+        add(model, { 0.3, 0.3, 0.4 }, { x, 3.85, -0.55 }, BLACK)
+        disc(model, 0.4, 0.36, { x, 3.35, -0.55 }, WHITE)
+        disc(model, 0.44, 0.4, { x, 4.72, 0.2 }, WHITE)
+    end
+
+    -- Coffee beans
+    disc(model, 0.7, 1, { 1.3, 3.5, 0.2 }, Color3.fromRGB(96, 60, 42))
+    disc(model, 0.76, 0.14, { 1.3, 4.05, 0.2 }, BLACK)
+
+    return model
+end
+
+function Furniture.Lantern()
+    local model = Instance.new("Model")
+    local red = Color3.fromRGB(232, 62, 48)
+
+    disc(model, 1.2, 0.2, { 0, 0.1, 0 }, STONE, Material.Slate)
+    disc(model, 0.24, 6.2, { 0, 3.1, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 1.7, 0.2, 0.2 }, { 0, 6.1, -0.4 }, DARK_WOOD, Material.Wood, { 0, 90, 0 })
+
+    local paper = ball(model, 1.4, { 0, 4.9, -0.95 }, red, Material.Neon)
+    disc(model, 0.8, 0.2, { 0, 5.6, -0.95 }, BLACK)
+    disc(model, 0.8, 0.2, { 0, 4.2, -0.95 }, BLACK)
+
+    local light = Instance.new("PointLight")
+    light.Color = Color3.fromRGB(255, 140, 90)
+    light.Range = 12
+    light.Parent = paper
+
+    return model
+end
+
 function Furniture.Stairs()
     local model = Instance.new("Model")
     local rise, run, steps = 9.6, 12, 14
@@ -451,6 +542,36 @@ food("lime", function(m)
     disc(m, 0.4, 0.11, { 0, 0.05, 0 }, Color3.fromRGB(206, 226, 140))
 end)
 
+food("pork", function(m)
+    local pink = Color3.fromRGB(214, 150, 118)
+    disc(m, 0.8, 0.12, { 0, 0.06, 0 }, Color3.fromRGB(150, 84, 54))
+    disc(m, 0.66, 0.14, { 0, 0.065, 0 }, pink)
+    disc(m, 0.3, 0.15, { 0.05, 0.07, 0.05 }, Color3.fromRGB(246, 222, 200))
+end)
+
+food("seaweed", function(m)
+    for index = -1, 1 do
+        add(m, { 0.4, 0.6, 0.04 }, { index * 0.14, 0.32, index * 0.09 }, Color3.fromRGB(34, 62, 44), nil, { 8, index * 10, index * 6 })
+    end
+end)
+
+food("coffee", function(m)
+    disc(m, 0.7, 0.3, { 0, 0.15, 0 }, Color3.fromRGB(104, 62, 40))
+end)
+
+food("chocolate", function(m)
+    disc(m, 0.7, 0.26, { 0, 0.13, 0 }, Color3.fromRGB(88, 50, 36))
+    add(m, { 0.3, 0.1, 0.2 }, { 0.05, 0.3, 0 }, Color3.fromRGB(66, 36, 26), nil, { 0, 30, 0 })
+end)
+
+food("strawberry", function(m)
+    local red = Color3.fromRGB(230, 50, 66)
+    ball(m, 0.4, { -0.16, 0.2, 0 }, red)
+    ball(m, 0.36, { 0.2, 0.18, 0.08 }, red)
+    add(m, { 0.24, 0.05, 0.24 }, { -0.16, 0.4, 0 }, LEAF)
+    add(m, { 0.22, 0.05, 0.22 }, { 0.2, 0.37, 0.08 }, LEAF)
+end)
+
 ---------------------------------------------------------------- raw ingredients
 -- About 0.9 studs, resting on y = 0, seen from -Z.
 
@@ -602,6 +723,51 @@ raw("lime", function(m)
     ball(m, 0.18, { 0.27, 0.3, 0 }, Color3.fromRGB(126, 186, 80))
     disc(m, 0.44, 0.08, { 0.1, 0.04, -0.42 }, Color3.fromRGB(206, 226, 140))
     disc(m, 0.5, 0.06, { 0.1, 0.03, -0.42 }, Color3.fromRGB(92, 158, 62))
+end)
+
+raw("pork", function(m)
+    add(m, { 0.86, 0.34, 0.56 }, { 0, 0.18, 0 }, Color3.fromRGB(240, 150, 146))
+    add(m, { 0.87, 0.07, 0.57 }, { 0, 0.14, 0 }, Color3.fromRGB(252, 226, 216))
+    add(m, { 0.87, 0.08, 0.57 }, { 0, 0.35, 0 }, Color3.fromRGB(250, 214, 200))
+end)
+
+raw("seaweed", function(m)
+    for index = 0, 5 do
+        add(m, { 0.86, 0.04, 0.6 }, { 0, 0.05 + index * 0.05, 0 },
+            index % 2 == 0 and Color3.fromRGB(30, 56, 42) or Color3.fromRGB(48, 84, 58), nil, { 0, index * 3, 0 })
+    end
+    add(m, { 0.2, 0.36, 0.64 }, { 0, 0.18, 0 }, Color3.fromRGB(226, 60, 50))
+end)
+
+raw("coffee", function(m)
+    sack(m, Color3.fromRGB(120, 76, 50), Color3.fromRGB(246, 220, 180))
+    for index = 0, 2 do
+        ball(m, 0.17, { -0.2 + index * 0.2, 0.09, -0.4 }, Color3.fromRGB(74, 42, 28))
+    end
+end)
+
+raw("chocolate", function(m)
+    local dark = Color3.fromRGB(92, 52, 36)
+    add(m, { 0.86, 0.12, 0.6 }, { 0, 0.08, 0 }, dark)
+    for x = -1, 1 do
+        for z = 0, 1 do
+            add(m, { 0.24, 0.08, 0.24 }, { x * 0.28, 0.17, z * 0.28 - 0.14 }, dark:Lerp(WHITE, 0.1))
+        end
+    end
+    add(m, { 0.3, 0.2, 0.64 }, { 0.32, 0.12, 0 }, Color3.fromRGB(226, 60, 70))
+end)
+
+raw("strawberry", function(m)
+    local red = Color3.fromRGB(230, 44, 62)
+    ball(m, 0.58, { 0, 0.44, 0 }, red)
+    ball(m, 0.42, { 0, 0.26, 0 }, red)
+    for index = 0, 2 do
+        add(m, { 0.5, 0.05, 0.14 }, { 0, 0.72, 0 }, LEAF, nil, { 0, index * 60, 0 })
+    end
+    for index = 0, 5 do
+        ball(m, 0.05, { math.cos(index * 1.05) * 0.24, 0.36 + index % 2 * 0.16, math.sin(index * 1.05) * 0.24 },
+            Color3.fromRGB(255, 226, 140))
+    end
 end)
 
 return PartModels

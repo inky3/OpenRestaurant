@@ -32,7 +32,12 @@ local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
 )
 
+local WorldService = require(
+    Services:WaitForChild("WorldService")
+)
+
 -- Initialize services
+WorldService:Init()
 PlayerProfileService:Init()
 RestaurantService:Init()
 PlotService:Init()

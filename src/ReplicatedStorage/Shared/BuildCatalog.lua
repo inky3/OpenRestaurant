@@ -33,6 +33,7 @@ local BuildCatalog = {
         { Id = "Sage", Name = "Sage green", Color = { 142, 164, 136 }, Material = "SmoothPlastic" },
         { Id = "Navy", Name = "Navy", Color = { 48, 66, 96 }, Material = "SmoothPlastic" },
         { Id = "Rose", Name = "Rose", Color = { 214, 158, 152 }, Material = "SmoothPlastic" },
+        { Id = "Red", Name = "Red", Color = { 206, 58, 48 }, Material = "SmoothPlastic" },
         { Id = "Mustard", Name = "Mustard", Color = { 214, 168, 78 }, Material = "SmoothPlastic" },
         { Id = "Brick", Name = "Brick", Color = { 160, 84, 66 }, Material = "Brick" },
         { Id = "Wood", Name = "Wood panels", Color = { 132, 90, 58 }, Material = "WoodPlanks" },

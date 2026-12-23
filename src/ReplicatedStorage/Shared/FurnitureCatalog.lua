@@ -29,6 +29,12 @@ local FurnitureCatalog = {
         Seats = 4, Template = "restaurant table & chairs for cafe", Scale = 0.93 },
     { Id = "SmallTable", Name = "Small table (2 seats)", Category = "Dining", Price = 300, Size = { 4, 2 },
         Seats = 2 },
+    -- Shared: people who do not know each other sit next to each other here.
+    { Id = "BarCounter", Name = "Bar counter (2 stools)", Category = "Dining", Price = 280, Size = { 2, 2 },
+        Seats = 2, Shared = true },
+    { Id = "DisplayCase", Name = "Cake display", Category = "Decor", Price = 320, Size = { 2, 1 } },
+    { Id = "CoffeeMachine", Name = "Coffee machine", Category = "Decor", Price = 380, Size = { 2, 1 } },
+    { Id = "Lantern", Name = "Red lantern", Category = "Decor", Price = 90, Size = { 1, 1 } },
 
     { Id = "Plant", Name = "Plant", Category = "Decor", Price = 60, Size = { 1, 1 } },
     { Id = "FloorLamp", Name = "Floor lamp", Category = "Decor", Price = 90, Size = { 1, 1 } },

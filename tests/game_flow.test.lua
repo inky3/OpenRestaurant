@@ -68,7 +68,7 @@ CFrame = {
     Angles = function() return any end,
 }
 Color3, UDim2, UDim, Vector2, Enum = any, any, any, any, any
-NumberRange, NumberSequence = any, any
+NumberRange, NumberSequence, ColorSequence = any, any, any
 
 local function signal()
     local handlers = {}
@@ -162,7 +162,11 @@ Instance = { new = new }
 
 local function character(name)
     local model = new("Model", name)
-    for _, part in ipairs({ "Head", "HumanoidRootPart" }) do new("Part", part).Parent = model end
+    for _, name in ipairs({ "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso" }) do
+        local part = new("Part", name)
+        part.Size, part.CFrame = vec(1.2, 1.2, 1.2), any
+        part.Parent = model
+    end
     local humanoid = new("Humanoid")
     humanoid.Parent = model
     new("Animator").Parent = humanoid
@@ -243,14 +247,14 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildCatalog", "FoodPicture", "FurnitureCatalog", "GameConfig", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
-    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu" }) do
+    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
 local templates = new("Folder", "Templates")
@@ -354,6 +358,14 @@ end
 local ink = join("Ink", 1)
 claim(ink, 3)
 assert(model(ink), "claiming builds a restaurant")
+do -- 8 + 16 + 24 plots in rings around the square
+    local plots = workspace.RestaurantPlots:GetChildren()
+    assert(#plots == 48)
+    for i, plot in ipairs(plots) do
+        local ring = math.max(math.abs(plot.Position.X), math.abs(plot.Position.Z)) / 110
+        assert(ring == (i <= 8 and 1 or i <= 24 and 2 or 3))
+    end
+end
 local id = data(ink).RestaurantId
 
 -- Every restaurant starts with one easy dish
@@ -468,7 +480,10 @@ do -- the skill check
     for _, s in ipairs(stove:GetChildren()) do if s.Name == "Hit" then sounds = sounds + 1 end end
     assert(sounds == 0)
     send(ink, "Use", findTime(true))
-    assert(stove:FindFirstChild("Hit") and stove:GetAttribute("CheckFrom") > before)
+    assert(stove:FindFirstChild("Hit"))
+    local rounds = 2
+    while stove:GetAttribute("CheckFrom") do send(ink, "Use", findTime(true)) rounds = rounds + 1 end
+    assert(rounds == stove:GetAttribute("CheckRounds") and rounds == 4, "a dish with 4 ingredients has 4 rounds")
 end
 use(ink, "Stove")
 send(ink, "ThrowAway")
@@ -728,8 +743,11 @@ assert(database.Player_1.Economy.Cash == savedCash, "a failed load never overwri
 databaseDown = false
 
 -- Every dish of the standard menu, from the first to the last, cooked by a new player
-do
-    local new1 = join("Newbie", 7)
+for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
+    local new1 = join("Newbie", 6 + index)
+    assert(new1:GetAttribute("NeedsKind"), "new players choose first")
+    assert(not call(new1, "ChooseKind", { Kind = "Casino" }) and not call(new1, "ChooseKind", { Kind = 5 }))
+    assert(call(new1, "ChooseKind", { Kind = kind }) and not new1:GetAttribute("NeedsKind"))
     claim(new1, 8)
     local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
     local served = 0
@@ -739,6 +757,9 @@ do
         assert(served < 60, "stuck at " .. lesson.Name)
         run(300, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
         takeBill(new1, new1)
+        for _, choice in ipairs(lastBills[new1]) do
+            if choice.Dish == lesson.Name then send(new1, "TakeBill", choice.Number) end
+        end
         local bill = lastStatus[new1].Bill
         cookBill(new1, new1)
         -- The food may be ready before the customer sits down
@@ -751,18 +772,38 @@ do
         assert(sale.Dish == bill.Dish and sale.Stars >= 3, bill.Dish .. " " .. sale.Stars .. " " .. sale.Comment)
         if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
     end
-    assert(#profile.Menu.Items == 10)
+    assert(#profile.Menu.Items == 10 and profile.Kind == kind)
+    if kind == "Cafe" then
+        -- Another kind on the same plot
+        local over = { RestaurantId = data(new1).RestaurantId, Kind = "Ramen" }
+        assert(not call(new1, "StartOver", over), "not while customers are there")
+        assert(call(new1, "ToggleOpen", { RestaurantId = over.RestaurantId, IsOpen = false }))
+        run(400)
+        local balance = data(new1).Balance
+        assert(not call(new1, "StartOver", { RestaurantId = over.RestaurantId, Kind = "Casino" }))
+        assert(call(new1, "StartOver", over))
+        assert(data(new1).Balance == balance and #data(new1).Menu == 1 and data(new1).Menu[1].Name == "Iced Green Tea")
+        assert(data(new1).IsOpen)
+    end
     leave(new1)
+    new1 = nil
 end
 
 -- The grid
 local Layout = require(shared.LayoutRules)
-local default = require(folder.RestaurantProfileTemplate).Building
-for _, entry in ipairs(default.Furniture) do
-    assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), "starter: " .. entry.Id)
-    assert(Layout.FindPath(default, entry), "cannot walk to: " .. entry.Id)
+for _, kind in ipairs(require(shared.RestaurantKinds).All) do
+    local default = kind.Build()
+    for _, entry in ipairs(default.Furniture) do
+        assert(Layout.CanPlace(default, entry.Id, entry.X, entry.Z, entry.R, entry.Uid), kind.Id .. " starter: " .. entry.Id)
+        assert(Layout.FindPath(default, entry), kind.Id .. " cannot walk to: " .. entry.Id)
+    end
+    for id, wall in pairs(default.Walls) do
+        local x, z, side = id:match("^(%d+),(%d+),(%a)$")
+        assert(Layout.CanBuildWall(default, tonumber(x), tonumber(z), side, wall.Kind, Layout.GetOccupied(default)), kind.Id .. " wall " .. id)
+    end
+    assert(not Layout.GetProblem(default), kind.Id)
+    assert((next(Layout.GetIndoor(default, 1)) ~= nil) == (kind.Id == "Cafe"), "only the cafe has a room")
 end
-assert(not Layout.GetProblem(default) and not next(Layout.GetIndoor(default, 1)), "the stand is open air")
 local walled = { Level = 4, Storeys = 1, Floors = {}, Roofs = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
 local function wall(id, kind) walled.Walls[id] = kind and { Kind = kind, Paper = "Cream" } end
 for x = 9, 14 do wall(x .. ",9,N", "Wall") wall(x .. ",15,N", "Window") end
@@ -809,8 +850,12 @@ end
 local function judge(...) return Kitchen.Judge(recipe, plate(...)) end
 assert(math.abs(judge(1.2, true, "Fry") - 0.85) < 1e-9, "good food without skill checks")
 local perfect = plate(1.2, true, "Fry")
+local recipe2 = { Method = "Fry", Ingredients = { { IngredientId = "rice", Quantity = 1 }, { IngredientId = "chicken", Quantity = 1 } } }
 for _, item in ipairs(perfect) do item.Hits = 3 end
-assert(Kitchen.Judge(recipe, perfect) == 1)
+local best, _, skill = Kitchen.Judge(recipe, perfect)
+assert(best == 1 and skill == 1)
+local paid = require(folder.CookingRules).Review(recipe2, 100, 1, 10, 5, 5, 1)
+assert(paid.SkillBonus == 40, "customers pay for skill")
 local q, why2 = judge(0.2, true, "Fry") assert(q < 0.6 and why2:find("raw"))
 q, why2 = judge(3, true, "Fry") assert(q <= 0.5 and why2:find("burnt"))
 q, why2 = judge(1.2, false, "Fry") assert(q < 1 and why2:find("cut"))
@@ -833,7 +878,8 @@ end
 
 -- The standard menu unlocks one dish at a time, and every dish is worth serving
 local Standard = require(folder.StandardMenu)
-local lessons = { Menu = { Items = {} } }
+for _, kind in ipairs(require(shared.RestaurantKinds).All) do
+local lessons = { Kind = kind.Id, Menu = { Items = {} } }
 Standard.Start(lessons)
 Standard.Start(lessons)
 assert(#lessons.Menu.Items == 1)
@@ -846,11 +892,12 @@ while not Standard.IsFinished(lessons) do
     assert(not Standard.OnServed(lessons, newest, 1), "a dish unlocks only one other")
 end
 assert(#lessons.Menu.Items == 10)
-local skipped = { Menu = { Items = {} } }
+end
+local skipped = { Kind = "Thai", Menu = { Items = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
 assert(#skipped.Menu.Items == 10 and Standard.IsFinished(skipped))
 -- A save from when the drinks came first
-local old = { Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water" }, { Standard = 2, Name = "Thai Iced Tea" }, { Standard = 3, Name = "Iced Lime Water" } } } }
+local old = { Kind = "Thai", Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water" }, { Standard = 2, Name = "Thai Iced Tea" }, { Standard = 3, Name = "Iced Lime Water" } } } }
 Standard.Start(old) Standard.Start(old)
 assert(#old.Menu.Items == 4 and old.Menu.Items[4].Name == "Fried Egg on Rice" and Standard.GetTip(old, old.Menu.Items[4]))
 while not Standard.IsFinished(old) do Standard.OnServed(old, old.Menu.Items[#old.Menu.Items], 1) end
