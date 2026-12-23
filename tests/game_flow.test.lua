@@ -782,7 +782,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
     assert(call(new1, "ChooseKind", { Kind = kind }) and not new1:GetAttribute("NeedsKind"))
     claim(new1, 8)
     local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
-    local served, sawTwo = 0, false
+    local served = 0
     while data(new1).HasLessons do
         served = served + 1
         local lesson = profile.Menu.Items[#profile.Menu.Items]
@@ -794,7 +794,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         end
         local bill = lastStatus[new1].Bill
         assert(#bill.Dishes == 1 or not bill.Dishes[1]:find("Rice") or not bill.Dishes[2]:find("Iced"), "drinks come first")
-        sawTwo = sawTwo or #bill.Dishes > 1
+        assert(#bill.Dishes == 1 or profile.Business.TotalOrders >= 9, "one dish at first")
         local sale
         for number = 1, #bill.Dishes do
             local now1 = lastStatus[new1].Bill
@@ -813,12 +813,22 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
             local hasFood = false
             for _, recipe in ipairs(order.Recipes) do hasFood = hasFood or not require(folder.CookingRules).IsDrink(recipe) end
-            assert(hasFood, "nobody comes only to drink")
+            assert(hasFood or order.Recipes[1].Standard ~= 1, "nobody comes only for the first drink")
         end
         if os.getenv("SHOW") then realPrint(served, sale.Dish, sale.Stars, sale.Comment) end
     end
-    assert(#profile.Menu.Items == 10 and profile.Kind == kind)
-    assert(sawTwo, "some bills have more than one dish")
+    assert(#profile.Menu.Items == 7 and profile.Kind == kind)
+    -- Bills grow with experience
+    local most = 0
+    profile.Business.TotalOrders = 100
+    for _ = 1, 3000 do
+        if most > 1 then break end
+        run(1)
+        for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do most = math.max(most, #order.Recipes) end
+    end
+    assert(most == 2 or most == 3, "an experienced cook gets bigger bills: " .. most)
+    local getMax = require(folder.CookingRules).GetMaxDishes
+    assert(getMax(0) == 1 and getMax(10) == 2 and getMax(40) == 3)
     if kind == "Cafe" then
         -- Another kind on the same plot
         local over = { RestaurantId = data(new1).RestaurantId, Kind = "Ramen" }
@@ -950,17 +960,17 @@ while not Standard.IsFinished(lessons) do
     Standard.OnServed(lessons, newest, 1)
     assert(not Standard.OnServed(lessons, newest, 1), "a dish unlocks only one other")
 end
-assert(#lessons.Menu.Items == 10)
+assert(#lessons.Menu.Items == 7)
 end
 local skipped = { Kind = "Thai", Menu = { Items = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
-assert(#skipped.Menu.Items == 10 and Standard.IsFinished(skipped))
+assert(#skipped.Menu.Items == 7 and Standard.IsFinished(skipped))
 -- A save from when the drinks came first
 local old = { Kind = "Thai", Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water" }, { Standard = 2, Name = "Thai Iced Tea" }, { Standard = 3, Name = "Iced Lime Water" } } } }
 Standard.Start(old) Standard.Start(old)
 assert(#old.Menu.Items == 4 and old.Menu.Items[4].Name == "Fried Egg on Rice" and Standard.GetTip(old, old.Menu.Items[4]))
 while not Standard.IsFinished(old) do Standard.OnServed(old, old.Menu.Items[#old.Menu.Items], 1) end
-assert(#old.Menu.Items == 10, "no dish twice")
+assert(#old.Menu.Items == 8, "no dish twice, and the one that is not standard any more stays")
 
 -- Taste
 local Rules = require(folder.CookingRules)

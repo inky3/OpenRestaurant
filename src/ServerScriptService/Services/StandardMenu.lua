@@ -81,11 +81,14 @@ function StandardMenu.Start(profile)
     local hasOldOrder = false
 
     for _, recipe in ipairs(profile.Menu.Items) do
-        if recipe.Standard and getDishes(profile)[recipe.Standard].Name ~= recipe.Name then
-            hasOldOrder = true
+        local dish = recipe.Standard and getDishes(profile)[recipe.Standard]
 
-            for index, dish in ipairs(getDishes(profile)) do
-                if dish.Name == recipe.Name then
+        if recipe.Standard and (not dish or dish.Name ~= recipe.Name) then
+            hasOldOrder = true
+            recipe.Standard = nil -- some are no longer standard dishes
+
+            for index, standard in ipairs(getDishes(profile)) do
+                if standard.Name == recipe.Name then
                     recipe.Standard = index
                     break
                 end

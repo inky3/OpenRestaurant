@@ -23,7 +23,7 @@ local WALK_SPEED = 12
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
 local DRINK_CHANCE = 0.45 -- to go with the food
-local SECOND_DISH_CHANCE = 0.15
+local SECOND_DISH_CHANCE = 0.3
 local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
@@ -83,8 +83,8 @@ local function takeDish(dishes, isOrdered)
     return recipe
 end
 
--- What one customer orders: food, and often a drink, which comes first. wantedDish is
--- on it for sure. Returns an empty list if everything is too expensive.
+-- What one customer orders: food, and later in the game also a drink, which comes
+-- first, or more food. wantedDish is on it for sure. Returns an empty list if everything is too expensive.
 local function chooseDishes(profile, orders, wantedDish)
     local food, drinks = {}, {}
     local isOrdered = {}
@@ -111,22 +111,28 @@ local function chooseDishes(profile, orders, wantedDish)
 
     local first = wantedDish and table.find(profile.Menu.Items, wantedDish) and wantedDish or lesson
     local chosen = {}
-
-    if first and not CookingRules.IsDrink(first) then
-        table.remove(food, table.find(food, first))
-        table.insert(chosen, first)
-    elseif #food > 0 then
-        table.insert(chosen, takeDish(food, isOrdered))
-    end
-
-    if #food > 0 and math.random() < SECOND_DISH_CHANCE then
-        table.insert(chosen, takeDish(food, isOrdered))
-    end
+    local maximum = CookingRules.GetMaxDishes(profile.Business.TotalOrders)
 
     if first and CookingRules.IsDrink(first) then
-        table.insert(chosen, 1, first)
-    elseif #drinks > 0 and (#chosen == 0 or math.random() < DRINK_CHANCE) then
+        table.insert(chosen, first)
+        drinks = {}
+    elseif first then
+        table.remove(food, table.find(food, first))
+        table.insert(chosen, first)
+    end
+
+    local hasFood = first ~= nil and not CookingRules.IsDrink(first)
+
+    if #food > 0 and not hasFood and #chosen < maximum then
+        table.insert(chosen, takeDish(food, isOrdered))
+    end
+
+    if #drinks > 0 and (#chosen == 0 or #chosen < maximum and math.random() < DRINK_CHANCE) then
         table.insert(chosen, 1, takeDish(drinks, isOrdered))
+    end
+
+    if #food > 0 and #chosen < maximum and math.random() < SECOND_DISH_CHANCE then
+        table.insert(chosen, takeDish(food, isOrdered))
     end
 
     return chosen

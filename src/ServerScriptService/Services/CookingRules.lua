@@ -61,6 +61,11 @@ local function isPair(pairsById, a, b)
         or (pairsById[b] and table.find(pairsById[b], a))
 end
 
+-- How many dishes one customer orders at most, for a cook who has served this many.
+function CookingRules.GetMaxDishes(served)
+    return served < 10 and 1 or served < 40 and 2 or 3
+end
+
 function CookingRules.IsDrink(recipe)
     for _, item in ipairs(recipe.Ingredients) do
         if not IngredientCatalog.Get(item.IngredientId).Drink then
