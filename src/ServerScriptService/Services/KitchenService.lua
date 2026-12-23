@@ -1,6 +1,5 @@
 
 local CollectionService = game:GetService("CollectionService")
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -12,6 +11,7 @@ local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
 
 local KitchenService = {}
@@ -334,6 +334,7 @@ local function takeIngredient(player, id)
         return
     end
 
+    Sounds.Play(getCook(player).Station, "PickUp")
     updateHands(player)
     sendStatus(player)
 end
@@ -354,17 +355,9 @@ local function takeAll(player)
         end
     end
 
+    Sounds.Play(cook.Station, "PickUp")
     updateHands(player)
     sendStatus(player)
-end
-
-local function playSound(station, name)
-    local sound = Instance.new("Sound")
-    sound.SoundId = "rbxasset://sounds/" .. name
-    sound.RollOffMaxDistance = 50
-    sound.Parent = station
-    sound:Play()
-    Debris:AddItem(sound, 3)
 end
 
 local function playCutAnimation(player)
@@ -441,7 +434,7 @@ local function chop(player, station)
     board.Cuts += 1
     showKnife(station)
     playCutAnimation(player)
-    playSound(station, "snap.mp3")
+    Sounds.Play(station, "Chop")
 
     if board.Cuts < KitchenRules.CUTS then
         DishModel.ShowOn(station, { board.Item }, BOARD_OFFSET, board.Cuts + 1)
@@ -490,7 +483,7 @@ local function updatePan(station)
         local doneness = KitchenRules.GetDoneness(shown)
 
         if doneness == "READY" and sign.Label.Text ~= "READY" then
-            playSound(station, "electronicpingshort.wav")
+            Sounds.Play(station, "Ready")
         end
 
         sign.Label.Text = doneness
@@ -546,7 +539,7 @@ local function stir(station)
         entry.From = os.clock()
     end
 
-    playSound(station, "swordslash.wav")
+    Sounds.Play(station, "Stir")
     DishModel.ShowOn(station, items, PAN_OFFSET * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 1, 0.3))
 
     task.delay(0.15, function()
@@ -585,7 +578,7 @@ local function useStove(player, station)
             table.insert(pan.Entries, { Item = item, Heat = item.Heat, From = os.clock() })
         end
 
-        playSound(station, "impact_water.mp3")
+        Sounds.Play(station, "IntoPan")
         updatePan(station)
         updateHands(player)
     elseif pan then
@@ -642,7 +635,7 @@ local function putOnPlate(player, station)
 
     cook.Items = left
     cook.Plate = plate
-    playSound(station, "clickfast.wav")
+    Sounds.Play(station, "Plate")
     updateHands(player)
 end
 
@@ -683,6 +676,7 @@ local function onStation(player, station)
             event:FireClient(player, "OpenBills", bills)
         end
     elseif step == "Storage" then
+        Sounds.Play(station, "OpenFridge")
         event:FireClient(player, "OpenFridge")
     elseif step == "Prep" then
         chop(player, station)

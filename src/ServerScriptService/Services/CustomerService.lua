@@ -7,6 +7,7 @@ local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
 
 local CustomerService = {
@@ -21,12 +22,21 @@ local WALK_SPEED = 12
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
 local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
+local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
 local SIT_ANIMATION = "rbxassetid://2506281703"
+local IDLE_ANIMATION = "rbxassetid://507766388"
 
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
+
+-- How customers feel while they wait: { part of the time that is left, face, color }
+local MOODS = {
+    { 0.6, "😊", Color3.fromRGB(150, 210, 150) },
+    { 0.25, "😐", Color3.fromRGB(245, 205, 110) },
+    { 0, "😠", Color3.fromRGB(235, 120, 100) },
+}
 
 local COLORS = {
     Color3.fromRGB(198, 83, 70), Color3.fromRGB(70, 120, 180),
@@ -34,7 +44,8 @@ local COLORS = {
     Color3.fromRGB(130, 95, 160), Color3.fromRGB(60, 65, 80),
 }
 
--- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish }
+-- [restaurant model] = { Orders, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, HasClerk }
+-- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
 -- Visitors and WaitingForSeat are counts.
 -- AtCashier is the seat of the customer who is ordering there.
@@ -58,22 +69,32 @@ local function getState(model)
     return state
 end
 
-local function chooseDish(profile)
-    local affordable = {}
+-- Prefers what nobody is waiting for, so the orders differ.
+local function chooseDish(profile, orders)
+    local affordable, notOrdered = {}, {}
+    local isOrdered = {}
+
+    for _, order in ipairs(orders) do
+        isOrdered[order.Recipe] = true
+    end
 
     for _, recipe in ipairs(profile.Menu.Items) do
         local budget = CookingRules.GetFairPrice(recipe) * (1 + math.random() * 0.6)
 
         if recipe.Price <= budget and StandardMenu.GetTip(profile, recipe)
-            and math.random() < LESSON_CHANCE then
+            and not isOrdered[recipe] and math.random() < LESSON_CHANCE then
             return recipe
         elseif recipe.Price <= budget then
             table.insert(affordable, recipe)
+
+            if not isOrdered[recipe] then
+                table.insert(notOrdered, recipe)
+            end
         end
     end
 
     if #affordable > 0 then
-        return pick(affordable)
+        return pick(#notOrdered > 0 and notOrdered or affordable)
     end
 end
 
@@ -113,7 +134,6 @@ local function waitForFood(npc, order)
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "ServePrompt"
     prompt.ActionText = "Serve"
-    prompt.ObjectText = order.Recipe.Name
     prompt.RequiresLineOfSight = false
     prompt.MaxActivationDistance = 11
     prompt.Parent = npc.HumanoidRootPart
@@ -123,14 +143,19 @@ local function waitForFood(npc, order)
     end)
 
     while npc:IsDescendantOf(Workspace) and not order.Review do
-        local left = math.ceil(getSecondsLeft(order))
+        local left = getSecondsLeft(order) / CookingRules.PATIENCE_SECONDS
 
         if left <= 0 then
             break
         end
 
-        Npc.Say(npc, order.Recipe.Name .. "  ฿" .. order.Price
-            .. "\n" .. (left > 30 and "🙂 " or "😠 ") .. left .. "s")
+        for _, mood in ipairs(MOODS) do
+            if left > mood[1] then
+                Npc.ShowMood(npc, mood[2], mood[3])
+                break
+            end
+        end
+
         task.wait(0.5)
     end
 
@@ -183,7 +208,7 @@ local function reverse(path)
     return result
 end
 
--- The path to the customers' side of a cashier.
+-- The path to the customers' side of a cashier, and that cashier.
 local function findCashierPath(building)
     for _, entry in ipairs(building.Furniture) do
         if entry.Id == "Cashier" then
@@ -194,7 +219,7 @@ local function findCashierPath(building)
             )
 
             if path then
-                return path
+                return path, entry
             end
         end
     end
@@ -207,6 +232,52 @@ local function leave(model, npc, humanoid, wayOut)
     npc:Destroy()
 end
 
+-- Every restaurant has someone behind the counter who takes the orders.
+local function updateClerk(model, building)
+    local state = getState(model)
+    local clerk = model:FindFirstChild("Clerk")
+    local path, entry = findCashierPath(building)
+
+    if not path then
+        if clerk then
+            clerk:Destroy()
+            state.HasClerk = nil
+        end
+
+        return
+    end
+
+    local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
+    local angle = math.rad(entry.R * 90)
+    local behind = FurnitureCatalog.Get(entry.Id).Size[2] / 2 * LayoutRules.CELL + 1
+    local position = model:GetAttribute("Center") + Vector3.new(
+        x + math.sin(angle) * behind, STANDING_HEIGHT + path[#path].Y, z + math.cos(angle) * behind
+    )
+
+    if clerk then
+        clerk:PivotTo(CFrame.new(position) * CFrame.Angles(0, angle, 0))
+    elseif not state.HasClerk then
+        state.HasClerk = true
+
+        task.spawn(function()
+            local npc, humanoid = Npc.Create(
+                model, "Clerk", position, 0, Color3.fromRGB(62, 84, 78), Color3.fromRGB(38, 38, 40)
+            )
+            Npc.MakeClerk(npc)
+            npc:PivotTo(CFrame.new(position) * CFrame.Angles(0, angle, 0))
+            Npc.LoadAnimation(humanoid, IDLE_ANIMATION):Play()
+        end)
+    end
+end
+
+local function clerkSays(model, text)
+    local clerk = model:FindFirstChild("Clerk")
+
+    if clerk then
+        Npc.Say(clerk, text)
+    end
+end
+
 -- Returns the order, or nil after the customer has left.
 local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     local state = getState(model)
@@ -214,7 +285,7 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
 
     -- One at a time; the others wait at the street.
     while state.AtCashier and os.clock() < deadline and npc:IsDescendantOf(Workspace) do
-        Npc.Say(npc, "Waiting in line...")
+        Npc.ShowMood(npc, MOODS[1][2], MOODS[1][3])
         task.wait(0.5)
     end
 
@@ -230,8 +301,12 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     local order
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
+        Npc.Say(npc, "")
+        clerkSays(model, "Hi! What would you like?")
+        task.wait(1.2)
         Npc.Say(npc, recipe and recipe.Name .. ", please!" or "💸 Too expensive!")
-        task.wait(2)
+        task.wait(1.5)
+        clerkSays(model, recipe and "Coming right up!" or "Sorry! See you next time")
 
         if recipe and npc:IsDescendantOf(Workspace) then
             order = createOrder(model, npc, seat, recipe, true)
@@ -240,6 +315,12 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
 
     state.AtCashier = nil
 
+    task.delay(1.5, function()
+        if not state.AtCashier then
+            clerkSays(model, "")
+        end
+    end)
+
     if not order then
         leave(model, npc, humanoid, reverse(path))
     end
@@ -247,9 +328,12 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipe)
     return order
 end
 
--- Returns a random free seat that can be reached, and its furniture.
-local function findSeat(model, building)
+-- Returns a random free seat that can be reached, and its furniture. Friends sit
+-- together, and strangers never share a table.
+local function findSeat(model, building, party)
     local takenSeats = getState(model).TakenSeats
+    local partyAt = {}
+    local withFriend = {}
     local center = model:GetAttribute("Center")
     local seats = {}
 
@@ -258,11 +342,25 @@ local function findSeat(model, building)
         return nil
     end
 
+    for seat, other in pairs(takenSeats) do
+        partyAt[seat:GetAttribute("Uid")] = other
+    end
+
     for _, descendant in ipairs(model.Furniture:GetDescendants()) do
         if descendant:GetAttribute("CustomerSeat")
             and not takenSeats[descendant] and not descendant.Occupant then
-            table.insert(seats, descendant)
+            local other = partyAt[descendant:GetAttribute("Uid")]
+
+            if other == party then
+                table.insert(withFriend, descendant)
+            elseif not other then
+                table.insert(seats, descendant)
+            end
         end
+    end
+
+    if #withFriend > 0 then
+        seats = withFriend
     end
 
     while #seats > 0 do
@@ -281,9 +379,9 @@ end
 
 -- Waits at the street for a table. Returns the seat, now taken, and its furniture,
 -- or nil after the customer has left.
-local function waitForSeat(model, building, ratings, npc, humanoid)
+local function waitForSeat(model, building, ratings, npc, humanoid, party)
     local state = getState(model)
-    local seat, entry = findSeat(model, building)
+    local seat, entry = findSeat(model, building, party)
 
     if not seat then
         local deadline = os.clock() + SEAT_PATIENCE_SECONDS
@@ -295,16 +393,16 @@ local function waitForSeat(model, building, ratings, npc, humanoid)
         while not seat and os.clock() < deadline and model:GetAttribute("IsOpen")
             and npc:IsDescendantOf(Workspace) do
             Npc.Say(npc, deadline - os.clock() > SEAT_PATIENCE_SECONDS / 2
-                and "Is there a free table?" or "😤 Still no table?!")
+                and "Any free table?" or "😤 No table?!")
             task.wait(0.5)
-            seat, entry = findSeat(model, building)
+            seat, entry = findSeat(model, building, party)
         end
 
         state.WaitingForSeat -= 1
     end
 
     if seat then
-        state.TakenSeats[seat] = true
+        state.TakenSeats[seat] = party
         return seat, entry
     end
 
@@ -318,13 +416,13 @@ local function waitForSeat(model, building, ratings, npc, humanoid)
     npc:Destroy()
 end
 
-local function visit(model, profile, visitor, wantedDish)
+local function visit(model, profile, visitor, party, wantedDish)
     local building = profile.Building
     local center = model:GetAttribute("Center")
     local npc, humanoid = Npc.Create(
         model, "Customer", center + OUTSIDE, WALK_SPEED, pick(COLORS), pick(COLORS)
     )
-    local seat, entry = waitForSeat(model, building, profile.Ratings, npc, humanoid)
+    local seat, entry = waitForSeat(model, building, profile.Ratings, npc, humanoid, party)
 
     if not seat then
         return
@@ -334,7 +432,7 @@ local function visit(model, profile, visitor, wantedDish)
 
     local seatOffset = seat.Position - center
 
-    local recipe = chooseDish(profile)
+    local recipe = chooseDish(profile, getState(model).Orders)
 
     if recipe and wantedDish and table.find(profile.Menu.Items, wantedDish) then
         recipe = wantedDish
@@ -368,6 +466,8 @@ local function visit(model, profile, visitor, wantedDish)
 
     local sitTrack = Npc.LoadAnimation(humanoid, SIT_ANIMATION)
     sitTrack:Play()
+
+    Npc.Say(npc, "")
 
     if atTable and recipe then
         order = createOrder(model, npc, seat, recipe, false)
@@ -407,25 +507,13 @@ local function visit(model, profile, visitor, wantedDish)
     leave(model, npc, humanoid, wayOut)
 end
 
-local function trySpawn(model)
-    local profile = RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId"))
+local function spawnCustomer(model, profile, party, wantedDish)
     local state = getState(model)
-
-    if not profile or #profile.Menu.Items == 0 or os.clock() < state.NextCustomerAt then
-        return
-    end
-
-    -- No limit: the stars decide how many come, and too few tables cost stars.
-    state.NextCustomerAt = os.clock()
-        + CookingRules.GetCustomerInterval(profile.Ratings.Stars) * (0.8 + math.random() * 0.4)
     state.Visitors += 1
-
-    local wantedDish = state.WantedDish
-    state.WantedDish = nil
 
     task.spawn(function()
         local visitor = {}
-        local success, problem = pcall(visit, model, profile, visitor, wantedDish)
+        local success, problem = pcall(visit, model, profile, visitor, party, wantedDish)
 
         state.Visitors -= 1
 
@@ -443,6 +531,33 @@ local function trySpawn(model)
     end)
 end
 
+local function trySpawn(model, profile)
+    local state = getState(model)
+
+    if #profile.Menu.Items == 0 or os.clock() < state.NextCustomerAt then
+        return
+    end
+
+    local wantedDish = state.WantedDish
+    state.WantedDish = nil
+
+    local party = {}
+    local isPair = not wantedDish and math.random() < PAIR_CHANCE
+
+    -- No limit: the stars decide how many come, and too few tables cost stars.
+    state.NextCustomerAt = os.clock() + CookingRules.GetCustomerInterval(profile.Ratings.Stars)
+        * (0.8 + math.random() * 0.4) * (isPair and 2 or 1)
+    spawnCustomer(model, profile, party, wantedDish)
+
+    if isPair then
+        task.delay(1, function()
+            if model:IsDescendantOf(Workspace) and model:GetAttribute("IsOpen") then
+                spawnCustomer(model, profile, party)
+            end
+        end)
+    end
+end
+
 -- Sends a customer right away, for the dish if there is one, so the owner can try it.
 function CustomerService:InviteNow(model, dish)
     local state = getState(model)
@@ -452,6 +567,10 @@ end
 
 function CustomerService:HasCustomers(model)
     return getState(model).Visitors > 0
+end
+
+function CustomerService:GetTakenSeats(model)
+    return getState(model).TakenSeats
 end
 
 function CustomerService:GetOrders(model)
@@ -563,6 +682,18 @@ function CustomerService:Serve(order, quality, share, problem)
     review.Cut = math.floor(amount * share)
     order.Review = review
 
+    local payer = order.Customer:FindFirstChild("HumanoidRootPart")
+
+    if payer then
+        Sounds.Play(payer, "Pay")
+
+        if review.Tip > 0 then
+            task.delay(0.7, function()
+                Sounds.Play(payer, "Tip")
+            end)
+        end
+    end
+
     local business = profile.Business
     business.Balance += amount - review.Cut
     business.TotalExpenses += review.Cut
@@ -605,10 +736,12 @@ function CustomerService:Init()
                 if profile then
                     model:SetAttribute("Stars", profile.Ratings.Stars)
                     model:SetAttribute("Balance", profile.Business.Balance)
-                end
+                    model:SetAttribute("Visitors", getState(model).Visitors)
+                    updateClerk(model, profile.Building)
 
-                if model:GetAttribute("IsOpen") then
-                    trySpawn(model)
+                    if model:GetAttribute("IsOpen") then
+                        trySpawn(model, profile)
+                    end
                 end
             end
         end

@@ -24,7 +24,7 @@ local PAPER = Color3.fromRGB(250, 246, 234)
 local INK = Color3.fromRGB(45, 40, 35)
 
 local STEP_NAMES = {
-    Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter", Serve = "table",
+    Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter",
 }
 
 local status = {} -- the last one from the server
@@ -305,6 +305,12 @@ throwButton.Visible = false
 
 ---------------------------------------------------------------- where to go
 
+-- After closing, the last customers still want their food.
+local function isBusy(model)
+    return model:GetAttribute("IsOpen") or model:GetAttribute("KitchenBills") > 0
+        or model:GetAttribute("WaitingOrders") > 0
+end
+
 local function getWorkplace()
     local restaurants = Workspace:FindFirstChild("Restaurants")
 
@@ -314,9 +320,9 @@ local function getWorkplace()
 
     local own = restaurants:FindFirstChild("Restaurant_" .. player.UserId)
 
-    if not own or not own:GetAttribute("IsOpen") then
+    if not own or not isBusy(own) then
         for _, model in ipairs(restaurants:GetChildren()) do
-            if model:GetAttribute("Helper_" .. player.UserId) and model:GetAttribute("IsOpen") then
+            if model:GetAttribute("Helper_" .. player.UserId) and isBusy(model) then
                 return model
             end
         end
@@ -360,7 +366,7 @@ local function getHint()
             target = data.Step and findStation(data.OwnerUserId, data.Step)
         end
 
-        return data.Step and "Go to the " .. STEP_NAMES[data.Step] .. "\n" .. data.Text or data.Text, target
+        return STEP_NAMES[data.Step] and "Go to the " .. STEP_NAMES[data.Step] .. "\n" .. data.Text or data.Text, target
     end
 
     local model = getWorkplace()
@@ -373,12 +379,13 @@ local function getHint()
 
     if owner == player.UserId and model:GetAttribute("MenuSize") == 0 then
         return "Create your first dish: MANAGE > Menu"
-    elseif not model:GetAttribute("IsOpen") then
-        return owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
     elseif model:GetAttribute("KitchenBills") > 0 then
         return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
         return "New order!\nPrint the bill at the cashier", findStation(owner, "Cashier")
+    elseif not model:GetAttribute("IsOpen") then
+        return (model:GetAttribute("Visitors") or 0) > 0 and "Closed. The last customers are still here"
+            or owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
     end
 
     return "Waiting for customers..."
@@ -398,14 +405,33 @@ local function setHighlight(target)
 
     if target then
         highlight = create("Highlight", {
-            FillColor = ACCENT,
+            FillColor = target.Name == "Customer" and GREEN or ACCENT,
             FillTransparency = 0.6,
             OutlineColor = TEXT,
         }, target)
     end
 end
 
+-- Only the customer whose food is ready gets a Serve button.
+local function updateServePrompts()
+    local data = status.Bill
+    local restaurants = Workspace:FindFirstChild("Restaurants")
+
+    for _, model in ipairs(restaurants and restaurants:GetChildren() or {}) do
+        for _, npc in ipairs(model:GetChildren()) do
+            local root = npc.Name == "Customer" and npc:FindFirstChild("HumanoidRootPart")
+            local prompt = root and root:FindFirstChild("ServePrompt")
+
+            if prompt then
+                prompt.Enabled = data ~= nil and data.Step == "Serve" and data.Customer == npc
+            end
+        end
+    end
+end
+
 local function refresh()
+    updateServePrompts()
+
     -- The layout editor has its own text in the same place.
     local editing = player:GetAttribute("Editing") == true
     local text, target = getHint()

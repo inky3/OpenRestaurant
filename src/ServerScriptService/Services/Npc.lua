@@ -11,11 +11,17 @@ local SKIN_COLORS = {
     Color3.fromRGB(150, 100, 70), Color3.fromRGB(95, 65, 45),
 }
 
+local BUBBLE_COLOR = Color3.fromRGB(255, 252, 244)
+
 local NPC_GROUP = "Npc"
 local BUILDING_GROUP = "Building"
+local CLERK_GROUP = "Clerk"
 
 PhysicsService:RegisterCollisionGroup(NPC_GROUP)
 PhysicsService:RegisterCollisionGroup(BUILDING_GROUP)
+PhysicsService:RegisterCollisionGroup(CLERK_GROUP)
+PhysicsService:CollisionGroupSetCollidable(CLERK_GROUP, "Default", false)
+PhysicsService:CollisionGroupSetCollidable(CLERK_GROUP, NPC_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, BUILDING_GROUP, false)
 PhysicsService:CollisionGroupSetCollidable(NPC_GROUP, NPC_GROUP, false)
 
@@ -66,13 +72,17 @@ function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
     bubble.Parent = npc:FindFirstChild("Head")
 
     local label = Instance.new("TextLabel")
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundColor3 = Color3.fromRGB(255, 252, 244)
+    label.AnchorPoint = Vector2.new(0.5, 1)
+    label.Position = UDim2.fromScale(0.5, 1)
+    label.BackgroundColor3 = BUBBLE_COLOR
     label.TextColor3 = Color3.fromRGB(45, 40, 35)
-    label.TextSize = 14
     label.TextWrapped = true
     label.Font = Enum.Font.GothamBold
     label.Parent = bubble
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0.5, 0)
+    corner.Parent = label
 
     setGroup(npc, NPC_GROUP)
     npc:PivotTo(CFrame.new(position))
@@ -85,13 +95,35 @@ function Npc.Create(parent, name, position, walkSpeed, shirtColor, trouserColor)
     return npc, humanoid
 end
 
-function Npc.Say(npc, text)
+-- Stands still, and players can walk through, so the kitchen is never blocked.
+function Npc.MakeClerk(npc)
+    setGroup(npc, CLERK_GROUP)
+    npc.HumanoidRootPart.Anchored = true
+end
+
+local function show(npc, text, width, height, textSize, color)
     local head = npc:FindFirstChild("Head")
 
     if head then
-        head.Bubble.TextLabel.Text = text
-        head.Bubble.Enabled = true
+        local label = head.Bubble.TextLabel
+        label.Text = text
+        label.TextSize = textSize
+        label.Size = UDim2.fromOffset(width, height)
+        label.BackgroundColor3 = color
+        head.Bubble.Enabled = text ~= ""
     end
+end
+
+-- An empty text hides the bubble.
+function Npc.Say(npc, text)
+    local width = math.min(utf8.len(text) * 7 + 20, 180)
+
+    show(npc, text, width, width == 180 and 36 or 22, 12, BUBBLE_COLOR)
+end
+
+-- A small round face
+function Npc.ShowMood(npc, face, color)
+    show(npc, face, 30, 30, 18, color)
 end
 
 function Npc.LoadAnimation(humanoid, id)

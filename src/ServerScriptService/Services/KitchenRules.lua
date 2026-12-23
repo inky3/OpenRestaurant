@@ -161,7 +161,7 @@ function KitchenRules.GetGuide(recipe, places)
         return nil, "Your friend has the rest", lines
     end
 
-    return "Serve", "Serve it at the table", lines
+    return "Serve", "Serve the highlighted customer", lines
 end
 
 return KitchenRules

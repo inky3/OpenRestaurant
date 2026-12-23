@@ -245,7 +245,7 @@ local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
 for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
-    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "StandardMenu" }) do
+    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
 local templates = new("Folder", "Templates")
@@ -307,7 +307,7 @@ local function step(p) return lastStatus[p].Bill and lastStatus[p].Bill.Step end
 local function takeBill(p, owner)
     if model(owner):GetAttribute("WaitingOrders") > 0 then useAt(p, owner, "Cashier") end
     useAt(p, owner, station(owner, "Bills") and "Bills" or "Cashier")
-    send(p, "TakeBill", lastBills[p][1].Number)
+    send(p, "TakeBill", lastBills[p][#lastBills[p]].Number)
 end
 -- Follows the guide on the bill until the food is ready to serve.
 local function cookBill(p, owner)
@@ -538,20 +538,39 @@ local ratings = require(folder.RestaurantProfileService):GetRestaurant(id).Ratin
 local sawNoSeat = false
 local function countVisitors(stars)
     local names, seen, total = {}, {}, 0
-    for _ = 1, 100 do
+    for _ = 1, 300 do
         ratings.Stars = stars
         run(1)
         sawNoSeat = sawNoSeat or (lastToast[ink] or ""):find("no free table") ~= nil
         for _, c in ipairs(model(ink):GetChildren()) do
+            if c.Name == "Clerk" then names.Clerk = true end
             if c.Name == "Customer" and not seen[c] then seen[c] = true total = total + 1 end
         end
     end
+    assert(names.Clerk, "someone is behind the counter")
     return total
 end
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 local few, many = countVisitors(0), countVisitors(5)
-assert(many > few * 2 and many > 12, few .. " and " .. many)
-assert(sawNoSeat, "six seats are not enough at 5 stars")
+assert(many > few * 2 and many > 36, few .. " and " .. many)
+assert(sawNoSeat, "three tables are not enough at 5 stars")
+
+-- Strangers never share a table, friends do
+do
+    local customers = require(folder.CustomerService)
+    local pairsSeen = false
+    for _ = 1, 300 do
+        run(1)
+        local parties = {}
+        for seat, party in pairs(customers:GetTakenSeats(model(ink))) do
+            local uid = seat:GetAttribute("Uid")
+            assert(not parties[uid] or parties[uid] == party, "strangers at one table")
+            pairsSeen = pairsSeen or parties[uid] ~= nil
+            parties[uid] = party
+        end
+    end
+    assert(pairsSeen, "friends sit together")
+end
 
 -- Building
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
@@ -750,6 +769,12 @@ assert(#lessons.Menu.Items == 10)
 local skipped = { Menu = { Items = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
 assert(#skipped.Menu.Items == 10 and Standard.IsFinished(skipped))
+-- A save from when the drinks came first
+local old = { Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water" }, { Standard = 2, Name = "Thai Iced Tea" }, { Standard = 3, Name = "Iced Lime Water" } } } }
+Standard.Start(old) Standard.Start(old)
+assert(#old.Menu.Items == 4 and old.Menu.Items[4].Name == "Fried Egg on Rice" and Standard.GetTip(old, old.Menu.Items[4]))
+while not Standard.IsFinished(old) do Standard.OnServed(old, old.Menu.Items[#old.Menu.Items], 1) end
+assert(#old.Menu.Items == 10, "no dish twice")
 
 -- Taste
 local Rules = require(folder.CookingRules)
