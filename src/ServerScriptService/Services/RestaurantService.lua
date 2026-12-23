@@ -27,7 +27,7 @@ local function createPart(model, name, size, position, color, material)
     return part
 end
 
-function RestaurantService:CreateRestaurant(player, plot, playerProfile)
+function RestaurantService:CreateRestaurant(player, plot, playerProfile, kind)
     if not plot or plot:GetAttribute("OwnerUserId") ~= player.UserId then
         return
     end
@@ -42,7 +42,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
 
     -- Create the restaurant's data profile
     local restaurantProfile =
-        RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
+        RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, kind)
 
     local restaurantId = restaurantProfile.Identity.RestaurantId
     local restaurantName = restaurantProfile.Identity.Name
@@ -51,6 +51,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     model.Name = "Restaurant_" .. player.UserId
     model:SetAttribute("OwnerUserId", player.UserId)
     model:SetAttribute("RestaurantId", restaurantId)
+    model:SetAttribute("Kind", restaurantProfile.Kind)
     model:SetAttribute("RestaurantName", restaurantName)
     model:SetAttribute("Center", plot.Position)
 

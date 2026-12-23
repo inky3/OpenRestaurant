@@ -102,21 +102,6 @@ function StandardMenu.Start(profile)
     end
 end
 
--- Dishes of the old kind are the player's own now, unless the new kind has them too.
-function StandardMenu.OnKindChanged(profile)
-    for _, recipe in ipairs(profile.Menu.Items) do
-        recipe.Standard = nil
-
-        for index, dish in ipairs(getDishes(profile)) do
-            if dish.Name == recipe.Name then
-                recipe.Standard = index
-            end
-        end
-    end
-
-    StandardMenu.Start(profile)
-end
-
 function StandardMenu.IsFinished(profile)
     return profile.Lesson > #getDishes(profile)
 end

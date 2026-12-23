@@ -78,21 +78,46 @@ local function addSpecial(building, id)
     end
 end
 
--- Reopens the player's saved restaurant, or creates their first one.
-function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
-    local profile = playerProfile.Restaurants[1]
+-- The save of this kind, or nil. Older saves have no kind.
+local function findSave(playerProfile, kind)
+    for _, profile in ipairs(playerProfile.Restaurants) do
+        if (profile.Kind or RestaurantKinds.DEFAULT) == kind then
+            return profile
+        end
+    end
+end
+
+-- For the choice of what to open: [kind] = { Name, Stars, Served }, only for those that
+-- the player has opened before
+function RestaurantProfileService:DescribeSaves(playerProfile)
+    local saves = {}
+
+    for _, kind in ipairs(RestaurantKinds.All) do
+        local profile = findSave(playerProfile, kind.Id)
+
+        saves[kind.Id] = profile and {
+            Name = profile.Identity.Name,
+            Stars = profile.Ratings.Stars or 0,
+            Served = profile.Business.TotalOrders,
+        }
+    end
+
+    return saves
+end
+
+-- Reopens the player's save of this kind, or starts a new one.
+function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, kind)
+    local profile = findSave(playerProfile, kind)
 
     if not profile then
-        local kind = playerProfile.NextKind or RestaurantKinds.DEFAULT
-
         profile = deepCopy(RestaurantProfileTemplate)
         profile.Kind = kind
         profile.Building = RestaurantKinds.Get(kind).Build()
         profile.Identity.RestaurantId = HttpService:GenerateGUID(false)
-        profile.Identity.Name = player.Name .. "'s Restaurant"
+        profile.Identity.Name = player.Name .. "'s " .. RestaurantKinds.Get(kind).Place
         profile.Identity.OwnerUserId = player.UserId
         profile.Identity.CreatedAt = os.time()
-        playerProfile.Restaurants[1] = profile
+        table.insert(playerProfile.Restaurants, profile)
     end
 
     -- Older versions had another grid, so those restaurants start again as a stand.
@@ -157,26 +182,13 @@ function RestaurantProfileService:Collect(profile, playerProfile, amount)
 end
 
 -- A new beginning on the same plot. The name, the money and the history stay.
-function RestaurantProfileService:StartOver(profile, kind)
-    profile.Kind = kind
-    profile.Building = RestaurantKinds.Get(kind).Build()
+function RestaurantProfileService:StartOver(profile)
+    profile.Building = RestaurantKinds.Get(profile.Kind).Build()
     profile.Menu.Items = {}
     profile.Lesson = nil
     profile.Employees = {}
     profile.Ratings = deepCopy(RestaurantProfileTemplate.Ratings)
     StandardMenu.Start(profile)
-end
-
--- Becomes known for something else. Unlike StartOver, everything stays: the layout, the
--- old dishes, the chefs and the stars.
-function RestaurantProfileService:ChangeKind(profile, kind)
-    profile.Kind = kind
-    profile.Lesson = nil
-    StandardMenu.OnKindChanged(profile)
-
-    for _, id in ipairs(RestaurantKinds.Get(kind).Specials) do
-        addSpecial(profile.Building, id)
-    end
 end
 
 function RestaurantProfileService:GetRestaurant(restaurantId)

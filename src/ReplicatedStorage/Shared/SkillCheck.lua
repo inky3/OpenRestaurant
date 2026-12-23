@@ -14,21 +14,21 @@ local SkillCheck = {
     -- Points count for the grade of the dish. Danger adds up in the pan, and good hits
     -- take it away again; at BURN_DANGER the food burns.
     ZONES = {
-        { Name = "PERFECT!", Width = 1, Points = 1, Danger = -2, Color = Color3.fromRGB(255, 196, 0) },
-        { Name = "GOOD", Width = 2.5, Points = 0.75, Danger = -1, Color = Color3.fromRGB(70, 214, 120) },
-        { Name = "NORMAL", Width = 9, Points = 0.5, Danger = 0, Color = Color3.fromRGB(250, 238, 150) },
-        { Name = "BAD", Width = 14.5, Points = 0.25, Danger = 1, Color = Color3.fromRGB(226, 62, 62) },
+        { Name = "PERFECT!", Width = 1, Points = 100, Danger = -2, Color = Color3.fromRGB(255, 196, 0) },
+        { Name = "GOOD", Width = 2.5, Points = 70, Danger = -1, Color = Color3.fromRGB(70, 214, 120) },
+        { Name = "NORMAL", Width = 9, Points = 45, Danger = 0, Color = Color3.fromRGB(250, 238, 150) },
+        { Name = "BAD", Width = 14.5, Points = 20, Danger = 1, Color = Color3.fromRGB(226, 62, 62) },
     },
     MISS = { Name = "MISS", Points = 0, Danger = 2, Color = Color3.fromRGB(18, 16, 22) },
     BURN_DANGER = 5,
 
-    -- Score is the average of the points, at least. Quality is for the taste, and Bonus is
-    -- extra pay as part of the price.
+    -- Score is the average of the points, at least: PERFECT is gold every single time.
+    -- Quality is for the taste, and Bonus is extra pay as part of the price.
     GRADES = {
-        { Name = "PERFECT", Score = 0.9, Quality = 1, Bonus = 0.5 },
-        { Name = "GOOD", Score = 0.65, Quality = 0.9, Bonus = 0.2 },
-        { Name = "COMMON", Score = 0.4, Quality = 0.75, Bonus = 0 },
-        { Name = "POOR", Score = 0, Quality = 0.5, Bonus = 0 },
+        { Name = "PERFECT", Score = 100, Quality = 1, Bonus = 0.5 },
+        { Name = "GOOD", Score = 70, Quality = 0.85, Bonus = 0.2 },
+        { Name = "COMMON", Score = 35, Quality = 0.7, Bonus = 0 },
+        { Name = "POOR", Score = 0, Quality = 0.45, Bonus = 0 },
     },
 }
 

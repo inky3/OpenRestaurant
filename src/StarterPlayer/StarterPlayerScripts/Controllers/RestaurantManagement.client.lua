@@ -425,21 +425,22 @@ local function renderSettings()
         message("From a small restaurant on, you can also buy a second and a third floor.")
     end
 
-    local function choose(action)
+    sectionLabel("MY RESTAURANTS")
+    message("Open now: " .. RestaurantKinds.Get(restaurant.Kind).Name .. ". You have a regular restaurant, a cafe and a ramen bar, "
+        .. "each with its own progress. Close this one and let the customers finish before you switch.")
+    actionButton("SWITCH RESTAURANT", COLORS.Accent, function()
         window.Visible = false
-        player:SetAttribute("ChoosingAction", action)
-        player:SetAttribute("ChoosingKind", restaurant.RestaurantId)
-    end
-
-    sectionLabel("SELL SOMETHING ELSE")
-    message("Now: " .. RestaurantKinds.Get(restaurant.Kind).Name .. ". Change what guests come for. You keep your place, dishes, chefs and stars, "
-        .. "and get the new dishes and machines. Close the restaurant first.")
-    actionButton("CHANGE THE CONCEPT FOR ฿" .. GameConfig.CHANGE_KIND_PRICE, COLORS.Accent, function()
-        choose("ChangeKind")
+        player:SetAttribute("Switching", restaurant.RestaurantId)
     end)
-    message("Or begin again from nothing. Only your money and name stay.")
-    actionButton("START OVER...", COLORS.Red, function()
-        choose("StartOver")
+
+    local startOverButton
+
+    startOverButton = actionButton("START THIS ONE OVER", COLORS.Red, function()
+        if startOverButton.Text == "START THIS ONE OVER" then
+            startOverButton.Text = "SURE? The layout, menu, chefs and stars will be gone. Click again."
+        else
+            act("StartOver", {})
+        end
     end)
 
     sectionLabel("BUSINESS STATUS")

@@ -470,7 +470,7 @@ local function score(station, items, zone)
         item.Hits = (item.Hits or 0) + zone.Points
     end
 
-    Sounds.Play(station, zone.Points == 1 and "Tip" or zone.Danger <= 0 and "Hit" or "Miss")
+    Sounds.Play(station, zone == SkillCheck.ZONES[1] and "Tip" or zone.Danger <= 0 and "Hit" or "Miss")
 end
 
 -- pressedAt is when the player pressed, on the clock both sides share. Returns the zone

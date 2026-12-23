@@ -56,6 +56,10 @@ local KitchenRules = require(
     Services:WaitForChild("KitchenRules")
 )
 
+local PlotService = require(
+    Services:WaitForChild("PlotService")
+)
+
 local RecipeShop = require(
     Services:WaitForChild("RecipeShop")
 )
@@ -92,7 +96,7 @@ local BUILD_ACTIONS = {
     Upgrade = true,
     BuyStorey = true,
     StartOver = true,
-    ChangeKind = true,
+    SwitchRestaurant = true,
 }
 
 local function describeChefs(chefs)
@@ -386,17 +390,22 @@ function RestaurantManagementService:Init()
             return false, "Invalid request"
         end
 
-        -- Before the first plot is claimed
-        if action == "ChooseKind" then
+        if action == "GetSaves" or action == "ClaimPlot" then
             local playerProfile = PlayerProfileService:GetProfile(player)
 
-            if not playerProfile or not isKind(data.Kind) then
+            if not playerProfile then
                 return false, "Try again in a moment"
+            elseif action == "GetSaves" then
+                return true, RestaurantProfileService:DescribeSaves(playerProfile)
+            elseif not isKind(data.Kind) then
+                return false, "Unknown kind of restaurant"
             end
 
-            playerProfile.NextKind = data.Kind
-            player:SetAttribute("NeedsKind", nil)
+            return PlotService:Claim(player, playerProfile, data.Kind)
+        end
 
+        if action == "CancelClaim" then
+            player:SetAttribute("ClaimingPlot", nil)
             return true
         end
 
@@ -454,27 +463,19 @@ function RestaurantManagementService:Init()
                 return false, "Close the restaurant and let the customers leave first"
             end
 
-            if action == "ChangeKind" then
+            if action == "SwitchRestaurant" then
                 if not isKind(data.Kind) or data.Kind == profile.Kind then
-                    return false, "Choose something new"
-                elseif playerProfile.Economy.Cash < GameConfig.CHANGE_KIND_PRICE then
-                    return false, "You need ฿" .. GameConfig.CHANGE_KIND_PRICE .. " in your wallet"
+                    return false, "Choose another restaurant"
                 end
 
-                playerProfile.Economy.Cash -= GameConfig.CHANGE_KIND_PRICE
-                RestaurantProfileService:ChangeKind(profile, data.Kind)
-                updateMenuSize(player, profile)
-                BuildingService:Build(model, profile.Building)
+                KitchenService:DropJob(player)
+                PlotService:Switch(player, playerProfile, data.Kind)
 
                 return true, getRestaurantData(player)
             end
 
             if action == "StartOver" then
-                if not isKind(data.Kind) then
-                    return false, "Unknown kind of restaurant"
-                end
-
-                RestaurantProfileService:StartOver(profile, data.Kind)
+                RestaurantProfileService:StartOver(profile)
                 model:SetAttribute("Level", profile.Building.Level)
                 updateMenuSize(player, profile)
                 BuildingService:Build(model, profile.Building)

@@ -1,6 +1,6 @@
 
--- What a player can open first. Each kind has its own layout and standard menu; after
--- that every restaurant can grow into anything.
+-- What a player can open. Each kind has its own layout and standard menu, and every player
+-- has one save per kind, of which one is open at a time. Place is for the first name.
 -- See LayoutRules for the building format. Dishes unlock from first to last. Specials
 -- are the special stations in its layout. Popular is what most guests come for: dishes with
 -- one of its Ingredients, and with Drinks also any drink.
@@ -120,7 +120,8 @@ end
 RestaurantKinds.All = {
     {
         Id = "Thai",
-        Name = "Made to order",
+        Name = "Regular",
+        Place = "Restaurant",
         Description = "Fried rice, basil chicken, tom yum. A food stand with tables outside.",
         Color = Color3.fromRGB(74, 190, 120),
         Pictures = { "rice", "egg", "chili" },
@@ -147,6 +148,7 @@ RestaurantKinds.All = {
     {
         Id = "Ramen",
         Name = "Ramen bar",
+        Place = "Ramen Bar",
         Description = "Hot bowls at a street counter. Guests sit right in front of you.",
         Color = Color3.fromRGB(240, 90, 80),
         Pictures = { "noodle", "pork", "seaweed" },
@@ -173,6 +175,7 @@ RestaurantKinds.All = {
     {
         Id = "Cafe",
         Name = "Cafe",
+        Place = "Cafe",
         Description = "Coffee, pancakes and cake in a bright little room.",
         Color = Color3.fromRGB(255, 150, 180),
         Pictures = { "coffee", "strawberry", "chocolate" },

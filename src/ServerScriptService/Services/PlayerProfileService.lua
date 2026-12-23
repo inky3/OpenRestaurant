@@ -171,8 +171,6 @@ function PlayerProfileService:LoadProfile(player)
     end
 
     Profiles[player] = profile
-    -- New players choose what to open first.
-    player:SetAttribute("NeedsKind", #profile.Restaurants == 0 and not profile.NextKind or nil)
     print("[PlayerProfile] Loaded:", player.Name)
 end
 

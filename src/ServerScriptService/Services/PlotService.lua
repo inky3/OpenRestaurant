@@ -100,30 +100,67 @@ local function createPlot(plotId, block)
             return
         end
 
-        claimedPlots[plotId] = player.UserId
-
-        profile.Land.Deeds -= 1
-        table.insert(profile.Land.OwnedPlotIds, plotId)
-
-        plot:SetAttribute("OwnerUserId", player.UserId)
-
-        -- The physical restaurant sign is the only owner branding.
-        -- Hide the plot locator completely after a successful claim.
-        sign.Enabled = false
-        prompt.Enabled = false
-        RestaurantService:CreateRestaurant(player, plot, profile)
-
-        -- The building appears around the player, so move them to the entrance.
-        if player.Character then
-            local door = plot.Position + Vector3.new(0, 4, LayoutRules.STREET_Z)
-            player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
-        end
-
-        print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
-        print("Remaining deeds:", profile.Land.Deeds)
+        -- Now the player chooses what to open, see Claim.
+        player:SetAttribute("ClaimingPlot", plotId)
     end)
 
     return plot
+end
+
+-- Places the player's save of this kind on their plot.
+local function open(player, plot, profile, kind)
+    RestaurantService:CreateRestaurant(player, plot, profile, kind)
+
+    -- The building appears around the player, so move them to the entrance.
+    if player.Character then
+        local door = plot.Position + Vector3.new(0, 4, LayoutRules.STREET_Z)
+        player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
+    end
+end
+
+-- Takes the plot that the player asked for at its prompt. The caller checks the kind.
+-- Returns false and the problem if that did not work.
+function PlotService:Claim(player, profile, kind)
+    local plotId = player:GetAttribute("ClaimingPlot")
+
+    if not plotId or profile.Land.Deeds < 1 then
+        return false, "Go to a free plot first"
+    end
+
+    if claimedPlots[plotId] then
+        return false, "Somebody was faster. Choose another plot"
+    end
+
+    local plot = plotsFolder["Plot_" .. plotId]
+
+    player:SetAttribute("ClaimingPlot", nil)
+    claimedPlots[plotId] = player.UserId
+    profile.Land.Deeds -= 1
+    table.insert(profile.Land.OwnedPlotIds, plotId)
+    plot:SetAttribute("OwnerUserId", player.UserId)
+
+    -- The physical restaurant sign is the only owner branding.
+    -- Hide the plot locator completely after a successful claim.
+    plot.PlotSign.Enabled = false
+    plot.ClaimPrompt.Enabled = false
+    open(player, plot, profile, kind)
+
+    print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
+    print("Remaining deeds:", profile.Land.Deeds)
+
+    return true
+end
+
+-- Puts the open restaurant away, just as it is, and opens the save of another kind on the
+-- same plot. The caller checks that it is closed and empty.
+function PlotService:Switch(player, profile, kind)
+    for plotId, ownerUserId in pairs(claimedPlots) do
+        if ownerUserId == player.UserId then
+            RestaurantService:RemoveRestaurant(player)
+            open(player, plotsFolder["Plot_" .. plotId], profile, kind)
+            return
+        end
+    end
 end
 
 function PlotService:Init()

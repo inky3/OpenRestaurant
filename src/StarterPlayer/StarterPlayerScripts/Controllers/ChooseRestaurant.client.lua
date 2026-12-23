@@ -1,13 +1,12 @@
 
--- Choosing what to open: once for new players (NeedsKind, set by the server), and again
--- from the settings (ChoosingKind is the restaurant and ChoosingAction is "ChangeKind" or
--- "StartOver", both set by the management window).
+-- Choosing which restaurant to open: when a plot is claimed (ClaimingPlot, set by the
+-- server), and to switch later (Switching is the open restaurant, set by the management
+-- window). There is one save for every kind.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
-local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
@@ -75,11 +74,30 @@ local cancel = create("TextButton", {
     Font = Enum.Font.GothamBold,
 }, window)
 round(cancel, 10)
-cancel.Activated:Connect(function()
-    player:SetAttribute("ChoosingKind", nil)
-end)
 
 local busy = false
+local cards = {} -- [kind] = { Progress, Button }
+
+-- Returns success and the answer.
+local function request(action, data)
+    local called, success, result = pcall(function()
+        return remote:InvokeServer(action, data)
+    end)
+
+    if not called then
+        return false, "Connection error. Try again"
+    end
+
+    return success, result
+end
+
+cancel.Activated:Connect(function()
+    player:SetAttribute("Switching", nil)
+
+    if player:GetAttribute("ClaimingPlot") then
+        request("CancelClaim", {})
+    end
+end)
 
 local function choose(kind)
     if busy then
@@ -88,19 +106,17 @@ local function choose(kind)
 
     busy = true
 
-    local restaurantId = player:GetAttribute("ChoosingKind")
-    local called, success, problem = pcall(function()
-        return remote:InvokeServer(
-            restaurantId and player:GetAttribute("ChoosingAction") or "ChooseKind", { RestaurantId = restaurantId, Kind = kind.Id }
-        )
-    end)
+    local restaurantId = player:GetAttribute("Switching")
+    local success, problem = request(
+        restaurantId and "SwitchRestaurant" or "ClaimPlot", { RestaurantId = restaurantId, Kind = kind.Id }
+    )
 
     busy = false
 
-    if called and success then
-        player:SetAttribute("ChoosingKind", nil)
+    if success then
+        player:SetAttribute("Switching", nil)
     else
-        subtitle.Text = called and tostring(problem) or "Connection error. Try again"
+        subtitle.Text = tostring(problem)
         subtitle.TextColor3 = Color3.fromRGB(214, 57, 57)
     end
 end
@@ -129,7 +145,7 @@ for index, kind in ipairs(RestaurantKinds.All) do
 
     local description = addText(card, kind.Description, 14, 0, Color3.fromRGB(92, 80, 118))
     description.Position = UDim2.fromOffset(12, 150)
-    description.Size = UDim2.new(1, -24, 1, -212)
+    description.Size = UDim2.new(1, -24, 1, -262)
     description.TextYAlignment = Enum.TextYAlignment.Top
     description.Font = Enum.Font.GothamMedium
 
@@ -138,7 +154,7 @@ for index, kind in ipairs(RestaurantKinds.All) do
         Size = UDim2.new(1, -24, 0, 46),
         Position = UDim2.new(0, 12, 1, -56),
         BackgroundColor3 = kind.Color,
-        Text = "OPEN THIS",
+        Text = "",
         TextColor3 = INK,
         TextSize = 17,
         Font = Enum.Font.GothamBold,
@@ -148,22 +164,60 @@ for index, kind in ipairs(RestaurantKinds.All) do
     button.Activated:Connect(function()
         choose(kind)
     end)
+
+    local progress = addText(card, "", 14, 44, Color3.fromRGB(122, 108, 145))
+    progress.Position = UDim2.new(0, 0, 1, -106)
+    cards[kind.Id] = { Progress = progress, Button = button }
+end
+
+local function getOpenKind()
+    local restaurants = workspace:FindFirstChild("Restaurants")
+    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    return model and model:GetAttribute("Kind")
+end
+
+local function isChoosing()
+    return player:GetAttribute("Switching") ~= nil or player:GetAttribute("ClaimingPlot") ~= nil
 end
 
 local function update()
-    local isOpen = player:GetAttribute("ChoosingKind") ~= nil
-    local isRestart = isOpen and player:GetAttribute("ChoosingAction") == "StartOver"
+    gui.Enabled = false
 
-    gui.Enabled = isOpen or player:GetAttribute("NeedsKind") == true
-    cancel.Visible = isOpen
-    title.Text = isRestart and "Start over with..." or isOpen and "What do you want to be known for?"
-        or "What do you want to open?"
-    subtitle.Text = isRestart and "Your layout, menu, chefs and stars will be gone. Your money and name stay."
-        or isOpen and "฿" .. GameConfig.CHANGE_KIND_PRICE .. ". You keep everything, and get new dishes and machines."
-        or "You can sell something else later."
-    subtitle.TextColor3 = isRestart and Color3.fromRGB(214, 57, 57) or Color3.fromRGB(122, 108, 145)
+    if not isChoosing() then
+        return
+    end
+
+    -- [kind] = { Name, Stars, Served }
+    local success, saves = request("GetSaves", {})
+
+    if not success then
+        warn("[ChooseRestaurant]", saves)
+        saves = {}
+    end
+
+    if not isChoosing() then
+        return -- cancelled in the meantime
+    end
+
+    local isSwitching = player:GetAttribute("Switching") ~= nil
+    local openKind = isSwitching and getOpenKind()
+
+    for _, kind in ipairs(RestaurantKinds.All) do
+        local save, card = saves[kind.Id], cards[kind.Id]
+
+        card.Progress.Text = save and string.format("%s\n⭐ %.1f   🍽️ %d served", save.Name, save.Stars, save.Served) or "✨ New"
+        card.Button.Text = kind.Id == openKind and "OPEN NOW" or save and "CONTINUE" or "START"
+        card.Button.Active = kind.Id ~= openKind
+        card.Button.BackgroundTransparency = kind.Id == openKind and 0.6 or 0
+    end
+
+    title.Text = isSwitching and "Which restaurant do you want to open?" or "What do you want to open here?"
+    subtitle.Text = "Each one keeps its own progress. Only one is open at a time, and your wallet is shared."
+    subtitle.TextColor3 = Color3.fromRGB(122, 108, 145)
+    gui.Enabled = true
 end
 
-player:GetAttributeChangedSignal("NeedsKind"):Connect(update)
-player:GetAttributeChangedSignal("ChoosingKind"):Connect(update)
+player:GetAttributeChangedSignal("ClaimingPlot"):Connect(update)
+player:GetAttributeChangedSignal("Switching"):Connect(update)
 update()
