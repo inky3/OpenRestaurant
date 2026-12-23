@@ -82,7 +82,7 @@ end
 local methods = {}
 local instanceMeta = {}
 local function new(class, name)
-    return setmetatable({ _p = { ClassName = class, Name = name or class, Position = vec(0, 0, 0) }, _c = {}, _a = {}, _s = {} }, instanceMeta)
+    return setmetatable({ _p = { ClassName = class, Name = name or class, Position = vec(0, 0, 0), Color = any }, _c = {}, _a = {}, _s = {} }, instanceMeta)
 end
 local SIGNALS = { Triggered = 1, Destroying = 1, CharacterAdded = 1, ChildAdded = 1, PlayerAdded = 1, PlayerRemoving = 1, DescendantAdded = 1, OnServerEvent = 1 }
 instanceMeta.__index = function(o, k)
@@ -117,6 +117,7 @@ end
 methods.WaitForChild = methods.FindFirstChild
 function methods:FindFirstChildOfClass(class) for _, c in ipairs(self._c) do if c.ClassName == class then return c end end end
 function methods:GetChildren() return { table.unpack(self._c) } end
+function methods:FindFirstChildWhichIsA() return self._c[1] end
 function methods:GetDescendants()
     local r = {}
     for _, c in ipairs(self._c) do
@@ -267,7 +268,7 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
@@ -336,6 +337,11 @@ local function useAt(p, owner, step, special)
     p.Character:PivotTo(CFrame.new(s.Position))
     s.StationPrompt.Triggered:Fire(p)
 end
+local function cleanAll(p)
+    for _, part in ipairs(services.CollectionService:GetTagged("DirtyDish")) do
+        if part.Parent and part:GetAttribute("OwnerUserId") == p.UserId and part:FindFirstChild("CleanPrompt") then part.CleanPrompt.Triggered:Fire(p) end
+    end
+end
 local function step(p) return lastStatus[p].Bill and lastStatus[p].Bill.Step end
 local function takeBill(p, owner)
     if model(owner):GetAttribute("WaitingOrders") > 0 then useAt(p, owner, "Cashier") end
@@ -359,10 +365,10 @@ local function press(p, s, points)
         end
     end
 end
--- Follows the guide on the bill until the food is ready to serve.
+-- Follows the guide on the bill until the food is ready to serve, or a waiter has it.
 local function cookBill(p, owner)
     local actions = 0
-    while step(p) ~= "Serve" do
+    while step(p) and step(p) ~= "Serve" do
         actions = actions + 1
         assert(actions < 100, "the guide goes in circles at " .. tostring(step(p)))
         local current, special = step(p), lastStatus[p].Bill.Special
@@ -652,27 +658,105 @@ run(400)
 assert(data(ink).Ratings.ReviewCount > 3, "seats are reused")
 assert(data(ink).Ratings.Service < 3)
 
--- Chefs run the restaurant alone
-local function chefs()
+-- The staff
+local function countStaff()
     local n = 0
-    for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Chef" then n = n + 1 end end
+    for _, c in ipairs(model(ink):GetChildren()) do if c.Name == "Staff" then n = n + 1 end end
     return n
 end
-for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not call(ink, "HireChef", { RestaurantId = id, Index = bad })) end
+local function staff(action, extra)
+    extra = extra or {}
+    extra.RestaurantId = id
+    return call(ink, action, extra)
+end
+for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not staff("Hire", { Index = bad })) end
 local fee, wallet = data(ink).Candidates[1].Fee, data(ink).PlayerCash
-assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
+assert(staff("Hire", { Index = 1 }))
 assert(data(ink).PlayerCash == wallet - fee and #data(ink).Candidates == 2 and #data(ink).Employees == 1)
+assert(data(ink).Employees[1].Role == "Chef", "the first one cooks")
+local people = require(folder.RestaurantProfileService):GetRestaurant(id).Employees
 local orders = data(ink).TotalOrders
-run(400)
-assert(chefs() == 1 and data(ink).TotalOrders >= orders + 4, "the chef serves: " .. data(ink).TotalOrders - orders)
-assert(data(ink).TotalExpenses > 0, "the chef is paid")
-assert(call(ink, "HireChef", { RestaurantId = id, Index = 1 }))
-run(20)
-assert(call(ink, "FireChef", { RestaurantId = id, Index = 1 }))
+cleanAll(ink)
+for _ = 1, 40 do run(10) cleanAll(ink) end
+assert(countStaff() == 1 and data(ink).TotalOrders >= orders + 4, "a chef alone cooks and serves: " .. data(ink).TotalOrders - orders)
+assert(data(ink).TotalExpenses > 0 and people[1].Jobs > 3, "paid by the minute")
+-- Nobody sits at a dirty table
+do
+    local customers = require(folder.CustomerService)
+    local expected = data(ink).TotalCustomers
+    run(400)
+    local dirty = 0
+    for seat in pairs(customers:GetDirtySeats(model(ink))) do
+        dirty = dirty + 1
+        assert(not customers:GetTakenSeats(model(ink))[seat], "somebody sits in the dirt")
+    end
+    assert(dirty >= 4 and model(ink):GetAttribute("DirtySeats") == dirty, dirty)
+    local full = data(ink).TotalOrders
+    -- A cleaner fixes that
+    assert(staff("Hire", { Index = 1 }) and data(ink).Employees[2].Role == "Waiter", "the next free job")
+    assert(not staff("SetRole", { Index = 2, Role = "King" }) and not staff("SetRole", { Index = 7, Role = "Chef" }))
+    assert(staff("SetRole", { Index = 2, Role = "Cleaner" }))
+    run(400)
+    assert(data(ink).TotalOrders > full + 4 and people[2].Jobs >= 4, "clean tables bring guests")
+    -- A waiter brings what the chef and the player cooked
+    assert(staff("SetRole", { Index = 2, Role = "Waiter" }))
+    local jobs = people[2].Jobs
+    for _ = 1, 40 do run(10) cleanAll(ink) end
+    assert(people[2].Jobs > jobs + 2, "the waiter serves")
+    assert(staff("SetRole", { Index = 1, Role = "Cleaner" }))
+    run(60)
+    run(200, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
+    takeBill(ink, ink)
+    local served, mine = data(ink).TotalOrders, people[2].Jobs
+    cookBill(ink, ink)
+    assert(not lastStatus[ink].Bill and lastToast[ink]:find("waiter"), "handed over")
+    local told = false
+    run(40, function() told = told or lastToast[ink]:find(" DISH ") end)
+    assert(data(ink).TotalOrders == served + 1 and people[2].Jobs == mine + 1 and told, lastToast[ink])
+    -- A cashier makes guests wait longer
+    assert(staff("SetRole", { Index = 2, Role = "Cashier" }))
+    run(60)
+    assert(model(ink):GetAttribute("HasCashier"), "stands at the till")
+    local left = 0
+    run(300, function()
+        for _, order in ipairs(customers:GetOrders(model(ink))) do left = math.max(left, customers:GetSecondsLeft(order)) end
+        return left > require(folder.CookingRules).PATIENCE_SECONDS and people[2].Jobs > mine + 1
+    end)
+    assert(left > require(folder.CookingRules).PATIENCE_SECONDS and people[2].Jobs > mine + 1, left)
+    assert(staff("SetRole", { Index = 2, Role = "Waiter" }))
+    run(20)
+    assert(not model(ink):GetAttribute("HasCashier"))
+    assert(staff("SetRole", { Index = 1, Role = "Chef" }))
+end
+-- Wages
+for _, bad in ipairs({ 0, 7, 105, -5, "20", 0 / 0 }) do assert(not staff("SetWage", { Index = 1, Wage = bad })) end
+assert(staff("SetWage", { Index = 1, Wage = 5 }) and staff("SetWage", { Index = 2, Wage = 100 }))
+run(300)
+do
+    local rules = require(folder.EmployeeRules)
+    local poor, rich = data(ink).Employees[1], data(ink).Employees[2]
+    assert((poor.Mood == "Angry" or poor.Mood == "Unhappy") and rich.Mood == "Happy", poor.Mood .. " " .. rich.Mood)
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(id)
+    local owner = require(folder.PlayerProfileService):GetProfile(ink)
+    local cash, balance = owner.Economy.Cash, profile.Business.Balance
+    owner.Economy.Cash, profile.Business.Balance = 0, 0
+    people[2].Wage = 100000
+    run(16)
+    assert(people[2].IsUnpaid and data(ink).Employees[2].Reason == "was not paid")
+    people[2].Wage = 20
+    owner.Economy.Cash = 50
+    profile.Business.Balance = 0
+    run(16)
+    assert(not people[2].IsUnpaid, "the wallet helps out")
+    owner.Economy.Cash, profile.Business.Balance = cash, balance
+end
+assert(staff("Fire", { Index = 1 }))
 run(60)
-assert(chefs() == 1 and #data(ink).Employees == 1, "a fired chef leaves")
-assert(not call(ink, "FireChef", { RestaurantId = id, Index = 2 }))
-assert(call(ink, "RefreshChefs", { RestaurantId = id }) and #data(ink).Candidates == 3)
+assert(countStaff() == 1 and #data(ink).Employees == 1, "they leave")
+assert(not staff("Fire", { Index = 2 }))
+assert(staff("SetRole", { Index = 1, Role = "Chef" }))
+assert(staff("MeetPeople") and #data(ink).Candidates == 3)
+cleanAll(ink)
 local savedCash = data(ink).PlayerCash
 
 -- Leaving removes the building; coming back restores the restaurant on any plot
@@ -685,7 +769,7 @@ claim(ink, 20)
 assert(model(ink) and data(ink).Menu[1].Name == "ข้าวผัดกะเพราไก่", "the menu was saved")
 assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
 run(5)
-assert(chefs() == 1, "chefs come back")
+assert(countStaff() == 1, "the staff comes back")
 assert(#data(ink).Building.Furniture == 15, "the layout was saved")
 assert(data(ink).IsOpen, "it opens at once")
 
@@ -697,7 +781,7 @@ local function countVisitors(stars)
     for _ = 1, 300 do
         ratings.Stars = stars
         run(1)
-        sawNoSeat = sawNoSeat or (lastToast[ink] or ""):find("no free table") ~= nil
+        sawNoSeat = sawNoSeat or (lastToast[ink] or ""):find("left angry: ") ~= nil
         for _, c in ipairs(model(ink):GetChildren()) do
             if c.Name == "Customer" and not seen[c] then seen[c] = true total = total + 1 end
         end
@@ -715,6 +799,7 @@ do
     local pairsSeen = false
     for _ = 1, 300 do
         run(1)
+        cleanAll(ink)
         local parties = {}
         for seat, party in pairs(customers:GetTakenSeats(model(ink))) do
             local uid = seat:GetAttribute("Uid")
@@ -783,6 +868,7 @@ do
     run(400)
     assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
     for _ = 1, 20 do
+        cleanAll(ink)
         require(folder.CustomerService):InviteNow(model(ink))
         run(1)
         local places = {}
@@ -837,7 +923,7 @@ assert(edit("Upgrade", {}) and edit("Upgrade", {}) and data(ink).Building.Level 
 local opened2, why3 = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
 assert(not opened2 and why3:find("bill printer"))
 assert(edit("PlaceFurniture", { Id = "BillCounter", X = 9, Z = 12, R = 0 }))
-assert(call(ink, "FireChef", { RestaurantId = id, Index = 1 }))
+assert(staff("Fire", { Index = 1 }))
 run(5)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 run(200, function() return model(ink):GetAttribute("WaitingOrders") > 0 end)
@@ -944,6 +1030,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
         served = served + 1
         local lesson = profile.Menu.Items[#profile.Menu.Items]
         assert(served < 60, "stuck at " .. lesson.Name)
+        cleanAll(new1)
         run(300, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
         takeBill(new1, new1)
         for _, choice in ipairs(lastBills[new1]) do
@@ -981,6 +1068,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
     for _ = 1, 3000 do
         if most > 1 then break end
         run(1)
+        cleanAll(new1)
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do most = math.max(most, #order.Recipes) end
     end
     assert(most == 2 or most == 3, "an experienced cook gets bigger bills: " .. most)
@@ -994,6 +1082,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe" }) do
     local rules = require(folder.CookingRules)
     for _ = 1, 1500 do
         run(1)
+        cleanAll(new1)
         for _, order in ipairs(require(folder.CustomerService):GetOrders(model(new1))) do
             if not seenOrders[order] then
                 seenOrders[order] = true
@@ -1160,7 +1249,33 @@ for _ = 1, 500 do
     local c = EmployeeRules.CreateCandidate()
     local stats = EmployeeRules.GetStats(c)
     assert(#c.Traits >= 1 and #c.Traits <= 3)
-    assert(stats.Speed > 0 and stats.Quality > 0 and stats.Quality < 1 and stats.Share < 0.5 and stats.BurnChance >= 0)
+    assert(stats.Speed > 0.4 and stats.Speed < 2 and stats.Skill >= 0 and stats.Skill <= 100 and stats.BurnChance >= 0)
+    assert(c.Wage >= 5 and c.Wage <= 40 and c.Wage % 5 == 0)
+end
+do
+    local function person(skill, wage, ...)
+        local p = EmployeeRules.Upgrade({ Name = "A", Skill = skill, Traits = { ... }, Fee = 1 })
+        p.Wage = wage or p.Wage
+        for _ = 1, 100 do EmployeeRules.UpdateMood(p) end
+        return p
+    end
+    local function speed(...) return EmployeeRules.GetStats(person(...)).Speed end
+    assert(math.abs(speed(50) - 1) < 1e-9, "average")
+    assert(speed(50, 40) > speed(50) and speed(50, 5) < speed(50), "pay makes them fast or slow")
+    assert(speed(90) > speed(30) and speed(50, nil, "Bored") < 1 and speed(50, nil, "Fast hands") > 1.2)
+    assert(EmployeeRules.GetAskedWage(person(50)) == 20 and EmployeeRules.GetAskedWage(person(50, nil, "Greedy")) == 30)
+    local function count(skill)
+        local n = { GOOD = 0, COMMON = 0, POOR = 0 }
+        for _ = 1, 4000 do local name = EmployeeRules.RollGrade(skill).Name n[name] = n[name] + 1 end -- never PERFECT
+        return n
+    end
+    local bad, great = count(25), count(90)
+    assert(great.GOOD > 2500 and great.POOR == 0 and bad.GOOD < 400 and bad.POOR > 1300)
+    local veteran = person(50)
+    for _ = 1, 50 do EmployeeRules.OnJobDone(veteran) end
+    assert(veteran.Skill == 60)
+    local described = EmployeeRules.Describe(EmployeeRules.Upgrade({ Name = "Lek", Skill = 47, Fee = 1, Traits = { "Slow", "Careful", "Loyal" } }))
+    assert(described.Skill == "Okay" and described.Role == "Chef" and not described.Traits[1].Good and described.Traits[1].Text == "Works 25% slower", "from an old save")
 end
 
 -- Stars: from 0, slowly up, faster down, and 5 is possible

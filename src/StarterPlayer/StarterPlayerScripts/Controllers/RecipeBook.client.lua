@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local DishModel = require(Shared:WaitForChild("DishModel"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
@@ -164,7 +165,9 @@ end
 local function addDishPhoto(parent, recipe, size, position)
     recipe.Name = recipe.Name or "Dish"
 
-    return Photo(parent, DishModel.CreateChefDish(recipe, 1), size, position)
+    local items = DishModel.GetChefItems(recipe)
+
+    return Photo(parent, DishModel.CreateTool("Dish", items, DishModel.GetContainer(items)), size, position)
 end
 
 local render
@@ -255,9 +258,9 @@ local function addCard(dish, order)
     addLabel(dish.Name, 14, 110, 36)
 
     if tab == "Menu" then
-        addLabel("฿" .. dish.Price .. (dish.IsNew and "   ✨ NEW" or ""), 14, 148, 20, FADED)
+        addLabel(Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 14, 148, 20, FADED)
     else
-        addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 ฿" .. dish.Cost, 14, 148, 20,
+        addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 " .. Money(dish.Cost), 14, 148, 20,
             dish.IsOnMenu and GREEN or FADED)
     end
 end
@@ -326,7 +329,7 @@ local function renderDish(dish)
 
     if tab == "Shop" then
         addText("“" .. dish.Idea .. "”", 16, INK, Enum.Font.GothamMedium)
-        addText("Sells for about ฿" .. dish.FairPrice, 15, FADED)
+        addText("Sells for about " .. Money(dish.FairPrice), 15, FADED)
 
         if dish.IsOnMenu then
             addText("✓ This dish is on your menu", 16, GREEN, Enum.Font.GothamBold)
@@ -337,7 +340,7 @@ local function renderDish(dish)
             addText(#dish.Ingredients .. " secret ingredients. Buy the recipe to see them.", 15, FADED)
         end
 
-        addWideButton("Buy", dish.IsBought and "PUT IT ON THE MENU" or "BUY FOR ฿" .. dish.Cost, GREEN, function()
+        addWideButton("Buy", dish.IsBought and "PUT IT ON THE MENU" or "BUY FOR " .. Money(dish.Cost), GREEN, function()
             if request("BuyRecipe", { ShopId = dish.ShopId }) then
                 tab = "Menu"
                 selectedId = restaurant.Menu[#restaurant.Menu].RecipeId
@@ -348,7 +351,7 @@ local function renderDish(dish)
         return
     end
 
-    addText("Price ฿" .. dish.Price .. "   (a fair price is ฿" .. dish.FairPrice .. ")", 15, FADED)
+    addText("Price " .. Money(dish.Price) .. "   (a fair price is " .. Money(dish.FairPrice) .. ")", 15, FADED)
     addText("INGREDIENTS", 14, COVER, Enum.Font.GothamBold)
 
     local grid = addIngredientGrid()
@@ -486,7 +489,7 @@ local function renderDraft()
     end
 
     local nameInput = GameConfig.CUSTOM_DISHES and addInput("Name", draft.Name, "Name of the dish")
-    local priceInput = addInput("Price", draft.Price, "Price in ฿")
+    local priceInput = addInput("Price", draft.Price, "Price")
 
     if GameConfig.CUSTOM_DISHES then
         addDishInputs(updatePreview)

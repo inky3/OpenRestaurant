@@ -1,7 +1,9 @@
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
@@ -10,27 +12,33 @@ local FurnitureService = require(script.Parent.FurnitureService)
 local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Looks = require(script.Parent.Looks)
+local Money = require(ReplicatedStorage.Shared.Money)
 local Npc = require(script.Parent.Npc)
+local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 
+-- What the staff does. Everybody has one job at a time, see EmployeeRules.ROLES. Nobody is
+-- needed: without them the player does it.
 local EmployeeService = {}
 
 local WALK_SPEED = 11
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
-local SECONDS_PER_DISH = 45 -- with walking, for a chef with normal speed
+local SECONDS_PER_DISH = 45 -- with walking, at normal speed
 local BURNT_QUALITY = 0.15
 local CANDIDATE_COUNT = 3
 local REFRESH_PRICE = 20
+local PAY_SECONDS = 15 -- wages are for a minute, but paid in small parts
 local CARRY_ANIMATION = "rbxassetid://507768375"
 
 -- A player who cooks well is faster than a chef.
 local WORK = {
-    Cashier = { Seconds = 2, Text = "🧾 Printing the bills" },
     Bills = { Seconds = 1, Text = "📝 Reading the bill" },
     Storage = { Seconds = 3, Text = "🧺 Getting ingredients" },
     Prep = { Seconds = 6, Text = "🔪 Chopping" },
     Stove = { Seconds = 9, Text = "🔥 Cooking" },
     Plate = { Seconds = 3, Text = "🍽 Plating" },
+    Print = { Seconds = 2, Text = "🧾 Printing the bills" },
+    Clean = { Seconds = 3, Text = "🧽 Cleaning" },
 }
 
 -- [restaurant profile] = { candidate, ... }. Not saved.
@@ -44,20 +52,22 @@ local function findEntry(layout, uid)
     end
 end
 
--- Walks next to the furniture that the part belongs to.
-local function walkTo(model, profile, npc, humanoid, part)
-    local building = profile.Building
-    local entry = findEntry(building.Furniture, part:GetAttribute("Uid"))
+-- worker is { Model, Profile, Employee, Npc, Humanoid }.
+--
+-- Walks next to the furniture with this id, as close as possible to the target in studs
+-- from the middle of the plot.
+local function walkTo(worker, uid, targetX, targetZ)
+    local building = worker.Profile.Building
+    local entry = findEntry(building.Furniture, uid)
 
     if not entry then
         return false
     end
 
-    local center = model:GetAttribute("Center")
-    local from = npc:GetPivot().Position - center
-    local to = part.Position - center
-    local path = LayoutRules.FindPath(building, entry, to.X, to.Z, from.X, from.Z, from.Y)
-        or LayoutRules.FindPath(building, entry, to.X, to.Z)
+    local center = worker.Model:GetAttribute("Center")
+    local from = worker.Npc:GetPivot().Position - center
+    local path = LayoutRules.FindPath(building, entry, targetX, targetZ, from.X, from.Z, from.Y)
+        or LayoutRules.FindPath(building, entry, targetX, targetZ)
 
     if not path then
         return false
@@ -69,59 +79,38 @@ local function walkTo(model, profile, npc, humanoid, part)
         table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT + corner.Y, corner.Z))
     end
 
-    return Npc.Walk(npc, humanoid, points)
+    return Npc.Walk(worker.Npc, worker.Humanoid, points)
 end
 
-local function cook(model, profile, employee, npc, humanoid, order)
-    local stats = EmployeeRules.GetStats(employee)
-    local quality = math.clamp(stats.Quality + (math.random() - 0.5) * 0.1, 0, 1)
+local function walkToPart(worker, part)
+    local offset = part.Position - worker.Model:GetAttribute("Center")
 
-    for _, step in ipairs(CookingRules.GetSteps(order.Recipe)) do
-        local station = step == "Bills"
-            and not LayoutRules.TakesTableOrders(profile.Building.Level) and "Cashier" or step
-        local part = step == "Serve" and order.Seat
-            or FurnitureService:FindStation(
-                model:GetAttribute("OwnerUserId"), station, npc:GetPivot().Position,
-                KitchenRules.GetSpecial(order.Recipe, step)
-            )
-
-        if not part or not walkTo(model, profile, npc, humanoid, part)
-            or not CustomerService:IsWaiting(order) then
-            return
-        end
-
-        if step == "Serve" then
-            CustomerService:Serve(order, quality, stats.Share)
-            return
-        end
-
-        Npc.Say(npc, WORK[step].Text)
-        task.wait(WORK[step].Seconds / stats.Speed)
-
-        if step == "Stove" and math.random() < stats.BurnChance then
-            quality = BURNT_QUALITY
-            Npc.Say(npc, "😱 It burned!")
-            task.wait(1)
-        elseif step == "Plate" and npc:IsDescendantOf(Workspace) then
-            humanoid:EquipTool(DishModel.CreateChefDish(order.Recipe, quality))
-
-            local track = Npc.LoadAnimation(humanoid, CARRY_ANIMATION)
-            track.Priority = Enum.AnimationPriority.Action -- over the walking arms
-            track:Play()
-        end
-    end
+    return walkTo(worker, part:GetAttribute("Uid"), offset.X, offset.Z)
 end
 
-local function printBills(model, profile, npc, humanoid)
-    local cashier = FurnitureService:FindStation(
-        model:GetAttribute("OwnerUserId"), "Cashier", npc:GetPivot().Position
+local function findStation(worker, step, special)
+    return FurnitureService:FindStation(
+        worker.Model:GetAttribute("OwnerUserId"), step, worker.Npc:GetPivot().Position, special
     )
+end
 
-    if cashier and walkTo(model, profile, npc, humanoid, cashier) then
-        Npc.Say(npc, WORK.Cashier.Text)
-        task.wait(WORK.Cashier.Seconds)
-        CustomerService:PrintBills(model)
+local function doWork(worker, name)
+    Npc.Say(worker.Npc, WORK[name].Text)
+    task.wait(WORK[name].Seconds / EmployeeRules.GetStats(worker.Employee).Speed)
+end
+
+local function takePlate(worker, dish)
+    if not worker.Npc:IsDescendantOf(Workspace) then
+        return
     end
+
+    worker.Humanoid:EquipTool(DishModel.CreateTool(
+        "Dish", dish.Plate, DishModel.GetContainer(dish.Plate), dish.Grade and dish.Grade.Name
+    ))
+
+    local track = Npc.LoadAnimation(worker.Humanoid, CARRY_ANIMATION)
+    track.Priority = Enum.AnimationPriority.Action -- over the walking arms
+    track:Play()
 end
 
 local function putPlateAway(npc, humanoid)
@@ -136,54 +125,271 @@ local function putPlateAway(npc, humanoid)
     end
 end
 
+-- From the hands to the guest. Returns true if they got it.
+local function serve(worker, order, dish)
+    Npc.Say(worker.Npc, "🍽 " .. order.Recipe.Name)
+
+    local isServed = walkToPart(worker, order.Seat) and CustomerService:Serve(order, dish) ~= nil
+
+    putPlateAway(worker.Npc, worker.Humanoid)
+
+    return isServed
+end
+
+-- Every job below does one piece of work and returns true, or returns false if there was
+-- nothing to do.
+
+local function bringDish(worker)
+    local order = CustomerService:TakeReady(worker.Model)
+
+    if not order then
+        return false
+    end
+
+    local dish = order.Ready
+    local counter = findStation(worker, "Plate")
+
+    if not counter or not walkToPart(worker, counter) or order.Ready ~= dish then
+        dish.IsCarried = false
+        return false
+    end
+
+    dish.Model:Destroy()
+    takePlate(worker, dish)
+
+    local isServed = serve(worker, order, dish)
+
+    CustomerService:ReleaseOrder(order) -- there may be another dish on the bill
+
+    return isServed
+end
+
+local function printBills(worker)
+    local cashier = worker.Model:GetAttribute("WaitingOrders") > 0 and findStation(worker, "Cashier")
+
+    if not cashier or not walkToPart(worker, cashier) then
+        return false
+    end
+
+    doWork(worker, "Print")
+
+    return CustomerService:PrintBills(worker.Model) > 0
+end
+
+-- Returns the finished dish, or nil if something came in between.
+local function cook(worker, order)
+    local stats = EmployeeRules.GetStats(worker.Employee)
+    local grade = EmployeeRules.RollGrade(stats.Skill)
+    local dish = {
+        Plate = DishModel.GetChefItems(order.Recipe), Quality = grade.Quality, Grade = grade,
+    }
+
+    for _, step in ipairs(CookingRules.GetSteps(order.Recipe)) do
+        if step == "Serve" then
+            return dish
+        end
+
+        local place = step == "Bills"
+            and not LayoutRules.TakesTableOrders(worker.Profile.Building.Level) and "Cashier" or step
+        local part = findStation(worker, place, KitchenRules.GetSpecial(order.Recipe, step))
+
+        if not part or not walkToPart(worker, part) or not CustomerService:IsWaiting(order) then
+            return nil
+        end
+
+        doWork(worker, step)
+
+        if step == "Stove" and math.random() < stats.BurnChance then
+            dish = { Plate = DishModel.GetChefItems(order.Recipe, true), Quality = BURNT_QUALITY, Problem = "It is burnt." }
+            Npc.Say(worker.Npc, "😱 It burned!")
+            task.wait(1)
+        end
+    end
+end
+
+local function cookOrder(worker)
+    local hasWaiter = EmployeeRules.HasRole(worker.Profile.Employees, "Waiter")
+
+    -- Without a waiter chefs also bring what is still on the counter.
+    if not hasWaiter and bringDish(worker) then
+        return true
+    end
+
+    local order = CustomerService:TakeNextOrder(
+        worker.Model, SECONDS_PER_DISH / EmployeeRules.GetStats(worker.Employee).Speed
+    )
+
+    if not order then
+        return not EmployeeRules.HasRole(worker.Profile.Employees, "Cashier") and printBills(worker)
+    end
+
+    local success, dish = pcall(cook, worker, order)
+    local counter = findStation(worker, "Plate")
+
+    if not success then
+        warn("[Employee]", dish)
+        dish = nil
+    end
+
+    if dish and hasWaiter and counter and CustomerService:IsWaiting(order) then
+        CustomerService:SetReady(order, dish, counter)
+        return true
+    elseif dish then
+        takePlate(worker, dish)
+        serve(worker, order, dish)
+    end
+
+    -- If it was not served, or if there is another dish on the bill, someone can cook it.
+    CustomerService:ReleaseOrder(order)
+
+    return dish ~= nil
+end
+
+local function cleanTable(worker)
+    local seat = CustomerService:ClaimDirtySeat(worker.Model)
+
+    if not seat then
+        return false
+    end
+
+    if walkToPart(worker, seat) then
+        doWork(worker, "Clean")
+
+        return CustomerService:Clean(worker.Model, seat)
+    end
+
+    CustomerService:ReleaseDirtySeat(worker.Model, seat)
+
+    return false
+end
+
+-- Stands behind the cashier. Guests notice HasCashier, see CustomerService.
+local function workAtTill(worker)
+    local model = worker.Model
+
+    for _, entry in ipairs(worker.Profile.Building.Furniture) do
+        if entry.Id == "Cashier" then
+            local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
+            local angle = math.rad(entry.R * 90)
+            local behind = Vector3.new(math.sin(angle), 0, math.cos(angle))
+
+            if walkTo(worker, entry.Uid, x + behind.X * LayoutRules.CELL, z + behind.Z * LayoutRules.CELL) then
+                model:SetAttribute("HasCashier", true)
+
+                if worker.OrderCount == nil then
+                    Npc.Face(worker.Npc, Vector3.new(-behind.X, 0, -behind.Z))
+                end
+
+                if model:GetAttribute("WaitingOrders") > 0 then
+                    doWork(worker, "Print")
+                    CustomerService:PrintBills(model)
+                end
+
+                local count = CustomerService:CountOrders(model)
+                local isNew = worker.OrderCount ~= nil and count > worker.OrderCount
+                worker.OrderCount = count
+
+                return isNew
+            end
+
+            return false
+        end
+    end
+
+    return false
+end
+
+local JOBS = { Chef = cookOrder, Waiter = bringDish, Cleaner = cleanTable, Cashier = workAtTill }
+
 local function isEmployed(profile, employee)
     return table.find(profile.Employees, employee) ~= nil
 end
 
+-- Until they get another job, or leave
 local function work(model, profile, employee, index)
-    -- Chefs start in a row at the entrance.
+    local role = employee.Role
+
+    -- They start in a row at the entrance.
     local x, z = LayoutRules.GetCellCenter(15, index)
-    local start = model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z)
     local npc, humanoid = Npc.Create(
-        model, "Chef", start, WALK_SPEED * EmployeeRules.GetStats(employee).Speed,
-        Looks.Chef()
+        model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
+        role == "Chef" and Looks.Chef() or Looks.Staff()
     )
+    local worker = { Model = model, Profile = profile, Employee = employee, Npc = npc, Humanoid = humanoid }
 
-    while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) do
-        local order = CustomerService:TakeNextOrder(
-            model, SECONDS_PER_DISH / EmployeeRules.GetStats(employee).Speed
-        )
+    while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) and employee.Role == role do
+        humanoid.WalkSpeed = WALK_SPEED * EmployeeRules.GetStats(employee).Speed
 
-        if order then
-            local success, problem = pcall(cook, model, profile, employee, npc, humanoid, order)
+        local success, isDone = pcall(JOBS[role], worker)
 
-            if not success then
-                warn("[Employee]", problem)
-            end
-
-            -- If it was not served, someone else can cook it.
-            CustomerService:ReleaseOrder(order)
-            putPlateAway(npc, humanoid)
-        elseif model:GetAttribute("WaitingOrders") > 0 then
-            printBills(model, profile, npc, humanoid)
-        else
-            Npc.Say(npc, employee.Name)
+        if not success then
+            warn("[Employee]", isDone)
+        elseif isDone then
+            EmployeeRules.OnJobDone(employee)
         end
 
+        local _, face = EmployeeRules.GetMood(employee)
+        Npc.Say(npc, employee.Name .. " " .. face)
         task.wait(1)
     end
 
     npc:Destroy()
+
+    if role == "Cashier" then
+        model:SetAttribute("HasCashier", nil)
+    end
 end
 
 local function start(model, profile, employee, index)
-    task.spawn(function()
-        local success, problem = pcall(work, model, profile, employee, index)
+    EmployeeRules.Upgrade(employee)
 
-        if not success then
-            warn("[Employee]", problem)
-        end
+    task.spawn(function()
+        repeat
+            local success, problem = pcall(work, model, profile, employee, index)
+
+            if not success then
+                warn("[Employee]", problem)
+                task.wait(1)
+            end
+        until not model:IsDescendantOf(Workspace) or not isEmployed(profile, employee)
     end)
+end
+
+-- From the till, or else from the owner's wallet
+local function payWage(profile, ownerProfile, employee)
+    employee.Owed = (employee.Owed or 0) + employee.Wage * PAY_SECONDS / 60
+
+    local amount = math.floor(employee.Owed)
+    local business = profile.Business
+
+    if business.Balance >= amount then
+        business.Balance -= amount
+    elseif ownerProfile and ownerProfile.Economy.Cash >= amount then
+        ownerProfile.Economy.Cash -= amount
+    else
+        employee.IsUnpaid = true
+        employee.Owed = 0
+        return
+    end
+
+    employee.IsUnpaid = nil
+    employee.Owed -= amount
+    business.TotalExpenses += amount
+end
+
+local function payEverybody()
+    for _, model in ipairs(Workspace.Restaurants:GetChildren()) do
+        local profile = RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId"))
+        local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
+
+        for _, employee in ipairs(profile and profile.Employees or {}) do
+            if profile.Business.IsOpen then
+                payWage(profile, owner and PlayerProfileService:GetProfile(owner), employee)
+            end
+
+            EmployeeRules.UpdateMood(employee)
+        end
+    end
 end
 
 local function createCandidates(profile)
@@ -204,7 +410,7 @@ end
 
 function EmployeeService:RefreshCandidates(profile, playerProfile)
     if playerProfile.Economy.Cash < REFRESH_PRICE then
-        return false, "You need ฿" .. REFRESH_PRICE .. " in your wallet"
+        return false, "You need " .. Money(REFRESH_PRICE) .. " in your wallet"
     end
 
     playerProfile.Economy.Cash -= REFRESH_PRICE
@@ -225,15 +431,16 @@ function EmployeeService:Hire(model, profile, playerProfile, index)
         + (profile.Building.Storeys - 1) * EmployeeRules.EMPLOYEES_PER_STOREY
 
     if #profile.Employees >= maximum then
-        return false, "You can have " .. maximum .. " chefs"
+        return false, "You have room for " .. maximum .. " people"
     end
 
     if playerProfile.Economy.Cash < candidate.Fee then
-        return false, "You need ฿" .. candidate.Fee .. " in your wallet"
+        return false, "You need " .. Money(candidate.Fee) .. " in your wallet"
     end
 
     playerProfile.Economy.Cash -= candidate.Fee
     table.remove(list, index)
+    candidate.Role = EmployeeRules.GetFreeRole(profile.Employees)
     table.insert(profile.Employees, candidate)
     start(model, profile, candidate, #profile.Employees)
 
@@ -242,11 +449,34 @@ end
 
 function EmployeeService:Fire(profile, index)
     if type(index) ~= "number" or not profile.Employees[index] then
-        return false, "Chef not found"
+        return false, "Nobody found"
     end
 
-    -- The chef's own loop notices and leaves.
+    -- Their own loop notices and leaves.
     table.remove(profile.Employees, index)
+
+    return true
+end
+
+function EmployeeService:SetRole(profile, index, role)
+    if type(index) ~= "number" or not profile.Employees[index] or not EmployeeRules.IsRole(role) then
+        return false, "Nobody found"
+    end
+
+    profile.Employees[index].Role = role
+
+    return true
+end
+
+function EmployeeService:SetWage(profile, index, wage)
+    if type(index) ~= "number" or not profile.Employees[index] then
+        return false, "Nobody found"
+    elseif type(wage) ~= "number" or wage % EmployeeRules.WAGE_STEP ~= 0
+        or wage < EmployeeRules.MIN_WAGE or wage > EmployeeRules.MAX_WAGE then
+        return false, "Wages go from " .. Money(EmployeeRules.MIN_WAGE) .. " to " .. Money(EmployeeRules.MAX_WAGE)
+    end
+
+    profile.Employees[index].Wage = wage
 
     return true
 end
@@ -257,6 +487,13 @@ function EmployeeService:Init()
 
         for index, employee in ipairs(profile and profile.Employees or {}) do
             start(model, profile, employee, index)
+        end
+    end)
+
+    task.spawn(function()
+        while true do
+            task.wait(PAY_SECONDS)
+            payEverybody()
         end
     end)
 

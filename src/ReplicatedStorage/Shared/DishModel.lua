@@ -10,6 +10,7 @@ local RAW_TINT = Color3.fromRGB(244, 176, 170)
 local DULL_TINT = Color3.fromRGB(96, 80, 62)
 local LEAF = Color3.fromRGB(70, 160, 70)
 local GOLD = Color3.fromRGB(255, 196, 0)
+local CRUMBS = 6
 local BURNT_TINT = Color3.fromRGB(25, 20, 18)
 
 -- Food looks raw, cooked or burnt. Greens and the like look the same raw.
@@ -102,6 +103,7 @@ function DishModel.CreateTool(name, items, container, grade)
     local handle = Instance.new("Part")
     handle.Name = "Handle"
     handle.Size = Vector3.new(0.4, 0.2, 0.4)
+    handle.CFrame = CFrame.new()
     handle.Transparency = 1
     handle.CanCollide = false
     handle.Massless = true
@@ -191,8 +193,44 @@ function DishModel.ShowOn(station, items, offset, pieces)
     folder.Parent = station
 end
 
--- A finished dish the way a chef makes it.
-function DishModel.CreateChefDish(recipe, quality)
+-- A plate, bowl or glass that stands somewhere. Empty and dirty after the meal.
+function DishModel.PutDown(parent, items, grade, cframe, scale, isDirty)
+    local container = DishModel.GetContainer(items)
+    local tool = DishModel.CreateTool("Dish", isDirty and {} or items, container, not isDirty and grade or nil)
+    local model = Instance.new("Model")
+    model.Name = "Dish"
+
+    for _, part in ipairs(tool:GetChildren()) do
+        local place = part.CFrame -- new tools are at the origin
+
+        part.Anchored = true
+        part.CanQuery = false
+        part.Size = part.Size * scale
+        part.CFrame = cframe * (place - place.Position + place.Position * scale)
+        part.Color = isDirty and part.Color:Lerp(DULL_TINT, 0.25) or part.Color
+        part.Parent = model
+    end
+
+    for index = 1, isDirty and CRUMBS or 0 do
+        local crumb = Instance.new("Part")
+        crumb.Size = Vector3.new(0.22, 0.08, 0.18) * scale
+        crumb.Color = DULL_TINT
+        crumb.Material = Enum.Material.SmoothPlastic
+        crumb.Anchored = true
+        crumb.CanCollide = false
+        crumb.CanQuery = false
+        crumb.CFrame = cframe * CFrame.Angles(0, index * 2.4, 0) * CFrame.new(0, 0.14 * scale, index * 0.13 * scale)
+        crumb.Parent = model
+    end
+
+    tool:Destroy()
+    model.Parent = parent
+
+    return model
+end
+
+-- The food of a dish the way a chef makes it
+function DishModel.GetChefItems(recipe, isBurnt)
     local items = {}
 
     for _, wanted in ipairs(recipe.Ingredients) do
@@ -200,12 +238,12 @@ function DishModel.CreateChefDish(recipe, quality)
             Id = wanted.IngredientId,
             Quantity = wanted.Quantity,
             Chopped = true,
-            Heat = recipe.Method == "Fresh" and 0 or quality < 0.3 and 3 or 1,
+            Heat = recipe.Method == "Fresh" and 0 or isBurnt and 3 or 1,
             Method = recipe.Method,
         })
     end
 
-    return DishModel.CreateTool(recipe.Name, items, DishModel.GetContainer(items))
+    return items
 end
 
 function DishModel.GetContainer(items)

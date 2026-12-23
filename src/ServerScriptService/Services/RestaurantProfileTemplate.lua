@@ -35,7 +35,6 @@ local RestaurantProfileTemplate = {
     Settings = {
         OpeningHour = 8,
         ClosingHour = 22,
-        CurrencySymbol = "฿",
     },
 
     Ratings = {

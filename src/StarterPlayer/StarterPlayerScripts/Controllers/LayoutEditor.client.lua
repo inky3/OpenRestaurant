@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local BuildCatalog = require(Shared:WaitForChild("BuildCatalog"))
 local FurnitureCatalog = require(Shared:WaitForChild("FurnitureCatalog"))
 local Photo = require(Shared:WaitForChild("Photo"))
@@ -146,25 +147,25 @@ local function showHelp(problem)
     if problem then
         status.Text = problem
     elseif tab == "Floors" then
-        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag over the ground to "
+        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag over the ground to "
             .. (floorBrush and "lay " .. BuildCatalog.Get("Floors", floorBrush).Name:lower() or "remove the floor")
     elseif tab == "Roofs" then
-        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag to "
+        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag to "
             .. (roofBrush and "lay a " .. BuildCatalog.Get("Roofs", roofBrush).Name:lower() or "remove the roof")
             .. ". You see it when you are done."
     elseif tab == "Walls" then
-        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag along the grid lines to "
+        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag along the grid lines to "
             .. (wallBrush and "build: " .. BuildCatalog.Get("Walls", wallBrush).Name:lower() .. ", "
                 .. BuildCatalog.Get("Papers", paperBrush).Name:lower() or "remove walls")
             .. ". Closed rooms get a roof."
     elseif not selection then
-        status.Text = "Wallet ฿" .. restaurant.PlayerCash
+        status.Text = "Wallet " .. Money(restaurant.PlayerCash)
             .. "  •  Pick something to buy, or click furniture to move it"
     else
         local item = FurnitureCatalog.Get(selection.Id)
         status.Text = item.Name .. (selection.Uid
-            and "  •  Click a new spot, or sell it for ฿" .. math.floor(item.Price / 2)
-            or "  •  ฿" .. item.Price .. "  •  Click a spot to place it")
+            and "  •  Click a new spot, or sell it for " .. Money(math.floor(item.Price / 2))
+            or "  •  " .. Money(item.Price) .. "  •  Click a spot to place it")
     end
 end
 
@@ -671,7 +672,7 @@ showTab = function(name)
 
         for _, item in ipairs(FurnitureCatalog.All) do
             if (item.Level or 1) <= restaurant.Building.Level then
-                addShopButton(item.Name .. "\n฿" .. item.Price, PANEL, function()
+                addShopButton(item.Name .. "\n" .. Money(item.Price), PANEL, function()
                     local minZ, maxZ = getZRange()
                     select({ Id = item.Id, X = 1, Z = minZ, R = 0 })
                     moveGhost(LayoutRules.COLUMNS / 2, (minZ + maxZ) / 2)
@@ -685,7 +686,7 @@ showTab = function(name)
         end)
 
         for _, floor in ipairs(BuildCatalog.Floors) do
-            addShopButton(floor.Name .. "\n฿" .. floor.Price, toColor(floor.Color), function()
+            addShopButton(floor.Name .. "\n" .. Money(floor.Price), toColor(floor.Color), function()
                 floorBrush = floor.Id
                 showHelp()
             end)
@@ -697,7 +698,7 @@ showTab = function(name)
         end)
 
         for _, roof in ipairs(BuildCatalog.Roofs) do
-            addShopButton(roof.Name .. "\n฿" .. roof.Price, toColor(roof.Color), function()
+            addShopButton(roof.Name .. "\n" .. Money(roof.Price), toColor(roof.Color), function()
                 roofBrush = roof.Id
                 showHelp()
             end)
@@ -709,7 +710,7 @@ showTab = function(name)
         end)
 
         for _, wall in ipairs(BuildCatalog.Walls) do
-            addShopButton(wall.Name .. "\n฿" .. wall.Price, ACCENT, function()
+            addShopButton(wall.Name .. "\n" .. Money(wall.Price), ACCENT, function()
                 wallBrush = wall.Id
                 showHelp()
             end)

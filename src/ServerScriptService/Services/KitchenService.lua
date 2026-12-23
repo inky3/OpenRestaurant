@@ -5,9 +5,11 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
+local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local KitchenRules = require(script.Parent.KitchenRules)
@@ -814,6 +816,103 @@ local function useStove(player, station, pressedAt)
 end
 
 -- Puts everything that is done on the plate.
+---------------------------------------------------------------- serving
+
+-- What the player and their friends see when the dish has been served
+local function onServed(player, order, recipe, dish, review)
+    for other, otherCook in pairs(cooks) do
+        if otherCook.Order == order then
+            otherCook.Order = not order.Review and order or nil
+            sendStatus(other)
+        end
+    end
+
+    local restaurant = getProfile(order.Model)
+    local unlocked = StandardMenu.OnServed(restaurant, recipe, dish.Quality)
+
+    if unlocked then
+        order.Model:SetAttribute("MenuSize", #restaurant.Menu.Items)
+    end
+
+    local text = string.format("%.1f ★  %s", review.Overall, review.Comment)
+
+    if dish.Grade and not dish.Problem then
+        text = dish.Grade.Name .. " DISH   " .. text
+    end
+
+    local profile = PlayerProfileService:GetProfile(player)
+
+    if dish.Share > 0 and profile then
+        profile.Economy.Cash += review.Cut
+        toast(player, text .. "  You earned " .. Money(review.Cut))
+    else
+        toast(player, text .. "  +" .. Money(review.Paid)
+            .. (review.IsSpoiled and "  (half price, no tip)" or "")
+            .. (review.Tip > 0 and "  tip " .. Money(review.Tip) or "")
+            .. (review.SkillBonus > 0 and "  " .. dish.Grade.Name:lower() .. " cooking " .. Money(review.SkillBonus) or "")
+            .. (not order.Review and "\nNext: " .. order.Recipe.Name or "")
+            .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
+    end
+end
+
+-- The plate in the player's hands, for CustomerService:Serve
+local function createDish(player, order)
+    local plate = getCook(player).Plate
+    local recipe = order.Recipe -- serving moves the bill on to the next dish
+    local quality, problem, grade = KitchenRules.Judge(recipe, plate)
+    local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
+    local dish = {
+        Plate = plate, Quality = quality, Problem = problem, Grade = grade,
+        Share = isHelper and HELPER_SHARE or 0,
+    }
+
+    dish.OnServed = function(review)
+        if player.Parent then
+            onServed(player, order, recipe, dish, review)
+        end
+    end
+
+    return dish
+end
+
+local function emptyPlate(player)
+    getCook(player).Plate = nil
+    updateHands(player)
+    sendStatus(player)
+end
+
+local function onServeRequested(player, order)
+    if not canCook(player, order.Model) then
+        toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
+    elseif not getCook(player).Plate then
+        toast(player, "Bring a plate with " .. order.Recipe.Name)
+    elseif CustomerService:Serve(order, createDish(player, order)) then
+        emptyPlate(player)
+    end
+end
+
+-- A finished plate stays on the counter if there is somebody who brings it.
+local function handToWaiter(player, station)
+    local order = getCook(player).Order
+
+    if not order or getGuide(player) ~= "Serve"
+        or not EmployeeRules.HasRole(getProfile(order.Model).Employees, "Waiter") then
+        return
+    end
+
+    CustomerService:SetReady(order, createDish(player, order), station)
+
+    for other, otherCook in pairs(cooks) do
+        if otherCook.Order == order then
+            otherCook.Order = nil
+            sendStatus(other)
+        end
+    end
+
+    emptyPlate(player)
+    toast(player, "Your waiter brings it to the guest")
+end
+
 local function putOnPlate(player, station)
     local cook = getCook(player)
     local recipe = cook.Order and cook.Order.Recipe
@@ -845,6 +944,7 @@ local function putOnPlate(player, station)
     cook.Plate = plate
     Sounds.Play(station, "Plate")
     updateHands(player)
+    handToWaiter(player, station)
 end
 
 -- What the owner can take out at this station, or nil for anyone else and anywhere else
@@ -935,68 +1035,6 @@ local function onStation(player, station, pressedAt)
     end
 end
 
----------------------------------------------------------------- serving
-
-local function onServeRequested(player, order)
-    local cook = getCook(player)
-
-    if not canCook(player, order.Model) then
-        toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
-        return
-    elseif not cook.Plate then
-        toast(player, "Bring a plate with " .. order.Recipe.Name)
-        return
-    end
-
-    local isHelper = order.Model:GetAttribute("OwnerUserId") ~= player.UserId
-    local quality, problem, grade = KitchenRules.Judge(order.Recipe, cook.Plate)
-    local recipe = order.Recipe -- serving moves the bill on to the next dish
-    local review = CustomerService:Serve(order, quality, isHelper and HELPER_SHARE or 0, problem, grade and grade.Bonus)
-
-    if not review then
-        return
-    end
-
-    cook.Plate = nil
-    updateHands(player)
-
-    for other, otherCook in pairs(cooks) do
-        if otherCook.Order == order then
-            otherCook.Order = not order.Review and order or nil
-            sendStatus(other)
-        end
-    end
-
-    sendStatus(player)
-
-    local restaurant = getProfile(order.Model)
-    local unlocked = StandardMenu.OnServed(restaurant, recipe, quality)
-
-    if unlocked then
-        order.Model:SetAttribute("MenuSize", #restaurant.Menu.Items)
-    end
-
-    local text = string.format("%.1f ★  %s", review.Overall, review.Comment)
-
-    if grade and not problem then
-        text = grade.Name .. " DISH   " .. text
-    end
-
-    local profile = PlayerProfileService:GetProfile(player)
-
-    if isHelper and profile then
-        profile.Economy.Cash += review.Cut
-        toast(player, text .. "  You earned ฿" .. review.Cut)
-    else
-        toast(player, text .. "  +฿" .. review.Paid
-            .. (review.IsSpoiled and "  (half price, no tip)" or "")
-            .. (review.Tip > 0 and "  tip ฿" .. review.Tip or "")
-            .. (review.SkillBonus > 0 and "  " .. grade.Name:lower() .. " cooking ฿" .. review.SkillBonus or "")
-            .. (not order.Review and "\nNext: " .. order.Recipe.Name or "")
-            .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
-    end
-end
-
 local function onOrderCancelled(order)
     for player, cook in pairs(cooks) do
         if cook.Order == order then
@@ -1056,7 +1094,7 @@ local function collectTill(player)
     RestaurantProfileService:Collect(getProfile(getModel(station)), playerProfile, amount)
     showDrawer(station)
     Sounds.Play(station, "Pay")
-    toast(player, "+฿" .. amount .. " in your wallet")
+    toast(player, "+" .. Money(amount) .. " in your wallet")
 end
 
 local function setUpStation(station)
@@ -1214,12 +1252,20 @@ function KitchenService:Init()
 
     CustomerService.OnServeRequested = onServeRequested
     CustomerService.OnOrderCancelled = onOrderCancelled
+    CustomerService.OnCleanRequested = function(player, model, seat)
+        if not canCook(player, model) then
+            toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
+        else
+            CustomerService:Clean(model, seat)
+        end
+    end
     CustomerService.OnOrdersChanged = showBills
     CustomerService.OnNoSeat = function(model)
         local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
 
         if owner then
-            toast(owner, "A customer left angry: there was no free table")
+            toast(owner, next(CustomerService:GetDirtySeats(model)) and "A customer left angry: clear the dirty tables!"
+                or "A customer left angry: there was no free table")
         end
     end
 

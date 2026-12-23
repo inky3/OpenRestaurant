@@ -2,6 +2,7 @@
 -- Floors, walls and roofs that players build on their plot.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Money = require(ReplicatedStorage.Shared.Money)
 local BuildCatalog = require(ReplicatedStorage.Shared.BuildCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local FurnitureService = require(script.Parent.FurnitureService)
@@ -284,7 +285,7 @@ end
 
 local function pay(playerProfile, cost)
     if cost > playerProfile.Economy.Cash then
-        return false, "You need ฿" .. cost .. " in your wallet"
+        return false, "You need " .. Money(cost) .. " in your wallet"
     end
 
     playerProfile.Economy.Cash -= cost

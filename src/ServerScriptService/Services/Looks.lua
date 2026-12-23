@@ -23,6 +23,10 @@ local CHEF_PIECES = {
     { "UpperTorso", { 0.8, 1, 0.1 }, { 0, -0.1, -0.52 }, WHITE, nil, "Fabric" },
 }
 
+local STAFF_PIECES = {
+    { "UpperTorso", { 0.8, 1, 0.1 }, { 0, -0.1, -0.52 }, Color3.fromRGB(224, 88, 28), nil, "Fabric" }, -- an apron
+}
+
 local people = {} -- HumanoidDescriptions
 local isLoading = true
 local lastPerson = 0
@@ -82,6 +86,11 @@ function Looks.Chef()
     description.HatAccessory = ""
 
     return { Description = description, Pieces = CHEF_PIECES }
+end
+
+-- Everybody who works here but does not cook
+function Looks.Staff()
+    return { Description = getDescription(), Pieces = STAFF_PIECES }
 end
 
 return Looks

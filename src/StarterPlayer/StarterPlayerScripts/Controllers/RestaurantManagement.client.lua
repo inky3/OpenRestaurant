@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
@@ -329,7 +330,7 @@ local function renderOverview()
     local restaurant = selectedRestaurant
 
     card("RESTAURANT", restaurant.Name)
-    card("MONEY IN THE TILL", "฿" .. restaurant.Balance, COLORS.Green)
+    card("MONEY IN THE TILL", Money(restaurant.Balance), COLORS.Green)
     card("BUSINESS STATUS", restaurant.IsOpen and "OPEN" or "CLOSED",
         restaurant.IsOpen and COLORS.Green or COLORS.Red)
 
@@ -349,8 +350,8 @@ local function renderOverview()
     )
     message("More stars bring more customers. Unhappy customers, and those who find no free table, cost you stars.")
 
-    card("TOTAL REVENUE", "฿" .. restaurant.TotalRevenue, COLORS.Green)
-    card("TOTAL EXPENSES", "฿" .. restaurant.TotalExpenses, COLORS.Red)
+    card("TOTAL REVENUE", Money(restaurant.TotalRevenue), COLORS.Green)
+    card("TOTAL EXPENSES", Money(restaurant.TotalExpenses), COLORS.Red)
     card("TOTAL ORDERS", restaurant.TotalOrders)
 end
 
@@ -405,7 +406,7 @@ local function renderSettings()
             level + 1 == LayoutRules.TABLE_ORDER_LEVEL
                 and " Customers order at the table, so you will need a bill printer." or ""
         ))
-        actionButton("UPGRADE FOR ฿" .. nextLevel.Price, COLORS.Accent, function()
+        actionButton("UPGRADE FOR " .. Money(nextLevel.Price), COLORS.Accent, function()
             act("Upgrade", {})
         end)
     end
@@ -415,7 +416,7 @@ local function renderSettings()
     if storeyPrice and level >= LayoutRules.STOREY_LEVEL then
         message("Another floor gives you room for more tables, and 2 more chefs. Build stairs to reach it.")
         actionButton(
-            "BUY FLOOR " .. restaurant.Building.Storeys + 1 .. " FOR ฿" .. storeyPrice,
+            "BUY FLOOR " .. restaurant.Building.Storeys + 1 .. " FOR " .. Money(storeyPrice),
             COLORS.Accent,
             function()
                 act("BuyStorey", {})
@@ -463,34 +464,139 @@ local function renderSettings()
     )
 end
 
+-- A card that grows with its lines
+local function staffCard()
+    local frame = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = COLORS.Panel,
+    }, body)
+    corner(frame, 8)
+    create("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, frame)
+    create("UIPadding", {
+        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12),
+    }, frame)
+
+    return frame
+end
+
+local function staffLine(frame, text, size, color, font)
+    local label = makeText(frame, text, size, color or COLORS.Text, font)
+    label.Size = UDim2.new(1, 0, 0, size + 6)
+    label.TextWrapped = true
+
+    return label
+end
+
+-- A row of buttons that share the width. buttons: { Text, Color, IsOn, Callback }
+local function staffButtons(frame, buttons)
+    local row = create("Frame", { Size = UDim2.new(1, 0, 0, 34), BackgroundTransparency = 1 }, frame)
+
+    for index, data in ipairs(buttons) do
+        local button = create("TextButton", {
+            Size = UDim2.new(1 / #buttons, -6, 1, 0),
+            Position = UDim2.fromScale((index - 1) / #buttons, 0),
+            BackgroundColor3 = data.IsOn and data.Color or COLORS.Sidebar,
+            Text = data.Text,
+            TextColor3 = data.IsOn and COLORS.Background or COLORS.Text,
+            TextSize = 13,
+            Font = Enum.Font.GothamBold,
+        }, row)
+        corner(button, 7)
+        button.Activated:Connect(data.Callback)
+    end
+end
+
+-- What somebody is like: skill, speed, and every trait with what it does
+local function describePerson(frame, person)
+    staffLine(frame, "Skill: " .. person.Skill .. "   (as a chef: " .. person.Cooking .. ")", 14)
+
+    for _, trait in ipairs(person.Traits) do
+        local row = create("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, frame)
+        local name = makeText(row, trait.Name, 13, COLORS.Background, Enum.Font.GothamBold)
+        name.Size = UDim2.new(0, 112, 1, 0)
+        name.BackgroundTransparency = 0
+        name.BackgroundColor3 = trait.Good and COLORS.Green or COLORS.Red
+        name.TextXAlignment = Enum.TextXAlignment.Center
+        corner(name, 6)
+
+        local effect = makeText(row, trait.Text, 13, trait.Good and COLORS.Green or COLORS.Red)
+        effect.Position = UDim2.fromOffset(122, 0)
+        effect.Size = UDim2.new(1, -122, 1, 0)
+    end
+end
+
 local function renderStaff()
     local restaurant = selectedRestaurant
 
-    card("PERSONAL WALLET", "฿" .. restaurant.PlayerCash)
-    sectionLabel("YOUR CHEFS")
+    card("PERSONAL WALLET", Money(restaurant.PlayerCash))
+    sectionLabel("YOUR STAFF")
+    message("Wages are paid every minute while you are open, from the till or else from your wallet. "
+        .. "Good pay makes people happy and fast. Bad pay makes them slow.")
 
     if #restaurant.Employees == 0 then
-        message("No chefs yet. A chef cooks and serves on their own, and earns a share of each sale. You cook better and faster.")
+        message("Nobody works here yet.")
     end
 
-    for index, chef in ipairs(restaurant.Employees) do
-        card(chef.Traits, string.format("%s • skill %d%% • earns %d%%", chef.Name, chef.Skill, chef.Share))
-        actionButton("LET " .. string.upper(chef.Name) .. " GO", COLORS.Red, function()
-            act("FireChef", { Index = index })
-        end)
+    for index, person in ipairs(restaurant.Employees) do
+        local frame = staffCard()
+        local jobs = {}
+
+        staffLine(frame, person.Name .. "   " .. person.Face .. " " .. person.Mood, 18, nil, Enum.Font.GothamBold)
+        staffLine(frame, "Mood: " .. person.Mood .. ", " .. person.Reason .. "   •   Works: " .. person.Speed, 14,
+            (person.Mood == "Unhappy" or person.Mood == "Angry") and COLORS.Red or COLORS.Muted)
+        describePerson(frame, person)
+
+        for _, role in ipairs(restaurant.Roles) do
+            table.insert(jobs, {
+                Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = role.Id == person.Role,
+                Callback = function()
+                    act("SetRole", { Index = index, Role = role.Id })
+                end,
+            })
+        end
+
+        staffLine(frame, "JOB", 12, COLORS.Muted, Enum.Font.GothamBold)
+        staffButtons(frame, jobs)
+
+        for _, role in ipairs(restaurant.Roles) do
+            if role.Id == person.Role then
+                staffLine(frame, role.Text, 13, COLORS.Muted)
+            end
+        end
+
+        staffLine(frame, "WAGE: " .. Money(person.Wage) .. " a minute   (wants " .. Money(person.AskedWage) .. ")", 14, nil, Enum.Font.GothamBold)
+        staffButtons(frame, {
+            { Text = "− " .. Money(restaurant.WageStep), Color = COLORS.Red, IsOn = true, Callback = function()
+                act("SetWage", { Index = index, Wage = person.Wage - restaurant.WageStep })
+            end },
+            { Text = "+ " .. Money(restaurant.WageStep), Color = COLORS.Green, IsOn = true, Callback = function()
+                act("SetWage", { Index = index, Wage = person.Wage + restaurant.WageStep })
+            end },
+            { Text = "LET GO", IsOn = false, Callback = function()
+                act("Fire", { Index = index })
+            end },
+        })
     end
 
     sectionLabel("LOOKING FOR WORK")
 
-    for index, chef in ipairs(restaurant.Candidates) do
-        card(chef.Traits, string.format("%s • skill %d%% • earns %d%%", chef.Name, chef.Skill, chef.Share))
-        actionButton("HIRE FOR ฿" .. chef.Fee, COLORS.Green, function()
-            act("HireChef", { Index = index })
-        end)
+    for index, person in ipairs(restaurant.Candidates) do
+        local frame = staffCard()
+
+        staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
+        describePerson(frame, person)
+        staffLine(frame, "Wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
+        staffButtons(frame, { {
+            Text = "HIRE FOR " .. Money(person.Fee), Color = COLORS.Green, IsOn = true, Callback = function()
+                act("Hire", { Index = index })
+            end,
+        } })
     end
 
-    actionButton("MEET NEW PEOPLE (฿20)", COLORS.Accent, function()
-        act("RefreshChefs", {})
+    actionButton("MEET NEW PEOPLE (" .. Money(20) .. ")", COLORS.Accent, function()
+        act("MeetPeople", {})
     end)
 
     sectionLabel("FRIENDS WHO CAN COOK HERE")
@@ -520,8 +626,8 @@ end
 local function renderCollect()
     local restaurant = selectedRestaurant
 
-    card("RESTAURANT BALANCE", "฿" .. restaurant.Balance, COLORS.Green)
-    card("PERSONAL WALLET", "฿" .. (restaurant.PlayerCash or 0))
+    card("RESTAURANT BALANCE", Money(restaurant.Balance), COLORS.Green)
+    card("PERSONAL WALLET", Money(restaurant.PlayerCash or 0))
 
     sectionLabel("COLLECT EARNINGS")
     message("Transfer money earned by this restaurant into your personal wallet. Deposits are not available.")
@@ -568,7 +674,7 @@ local function renderCollect()
         refreshData()
         render()
 
-        print("[Collect] Successfully collected ฿" .. amount)
+        print("[Collect] Successfully collected " .. Money(amount))
     end)
 
     sectionLabel("COLLECTION HISTORY")
@@ -589,7 +695,7 @@ local function renderCollect()
 
             card(
                 "COLLECTED • " .. dateText,
-                "฿" .. transaction.Amount
+                Money(transaction.Amount)
             )
         end
     end
@@ -620,7 +726,7 @@ local function renderSales()
 
         card(
             string.format("%s • %.1f ★ • %s", sale.Dish, sale.Stars, sale.Comment),
-            "฿" .. sale.Amount
+            Money(sale.Amount)
         )
     end
 end
@@ -812,13 +918,6 @@ local function getModel()
     return restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
 end
 
--- 500000 is ฿500,000
-local function formatMoney(amount)
-    local digits = tostring(math.floor(amount)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
-
-    return "฿" .. (digits:gsub("^,", ""))
-end
-
 toggleButton.MouseButton1Click:Connect(function()
     local model = getModel()
 
@@ -860,8 +959,8 @@ task.spawn(function()
             local balance = model:GetAttribute("Balance") or 0
             local stars = model:GetAttribute("Stars") or 0
 
-            walletPill.Text = "👛 " .. formatMoney(player:GetAttribute("Cash") or 0)
-            tillPill.Text = "💰 Till " .. formatMoney(balance)
+            walletPill.Text = "👛 " .. Money(player:GetAttribute("Cash") or 0)
+            tillPill.Text = "💰 Till " .. Money(balance)
             tillPill.BackgroundColor3 = balance > 0 and HUD.Green or HUD.White
             starPill.Text = string.format("⭐ %.1f", stars)
             hideFreePlots()

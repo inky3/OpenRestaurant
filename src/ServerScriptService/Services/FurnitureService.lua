@@ -3,6 +3,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local Money = require(ReplicatedStorage.Shared.Money)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
@@ -185,7 +186,7 @@ function FurnitureService:Place(model, building, playerProfile, id, x, z, r)
     local price = FurnitureCatalog.Get(id).Price
 
     if playerProfile.Economy.Cash < price then
-        return false, "You need ฿" .. price .. " in your wallet"
+        return false, "You need " .. Money(price) .. " in your wallet"
     end
 
     local uid = 1

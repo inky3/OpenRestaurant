@@ -6,6 +6,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local Services = ServerScriptService:WaitForChild("Services")
 
+local Money = require(ReplicatedStorage.Shared.Money)
 local RestaurantProfileService = require(
     Services:WaitForChild("RestaurantProfileService")
 )
@@ -99,23 +100,13 @@ local BUILD_ACTIONS = {
     SwitchRestaurant = true,
 }
 
-local function describeChefs(chefs)
+local STAFF_ACTIONS = { Hire = true, Fire = true, SetRole = true, SetWage = true, MeetPeople = true }
+
+local function describeStaff(employees)
     local result = {}
 
-    for _, chef in ipairs(chefs) do
-        local traits = {}
-
-        for _, name in ipairs(chef.Traits) do
-            table.insert(traits, (EmployeeRules.IsGoodTrait(name) and "+ " or "- ") .. name)
-        end
-
-        table.insert(result, {
-            Name = chef.Name,
-            Skill = chef.Skill,
-            Fee = chef.Fee,
-            Share = math.floor(EmployeeRules.GetStats(chef).Share * 100 + 0.5),
-            Traits = table.concat(traits, "   "),
-        })
+    for _, employee in ipairs(employees) do
+        table.insert(result, EmployeeRules.Describe(employee))
     end
 
     return result
@@ -224,8 +215,10 @@ local function getRestaurantData(player)
             Settings = profile.Settings,
             Ratings = profile.Ratings,
             Stars = profile.Ratings.Stars,
-            Employees = describeChefs(profile.Employees),
-            Candidates = describeChefs(EmployeeService:GetCandidates(profile)),
+            Employees = describeStaff(profile.Employees),
+            Roles = EmployeeRules.ROLES,
+            WageStep = EmployeeRules.WAGE_STEP,
+            Candidates = describeStaff(EmployeeService:GetCandidates(profile)),
         })
     end
 
@@ -527,7 +520,7 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
-        if action == "HireChef" or action == "FireChef" or action == "RefreshChefs" then
+        if STAFF_ACTIONS[action] then
             local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
             local playerProfile = PlayerProfileService:GetProfile(player)
 
@@ -537,10 +530,14 @@ function RestaurantManagementService:Init()
 
             local success, problem
 
-            if action == "HireChef" then
+            if action == "Hire" then
                 success, problem = EmployeeService:Hire(model, profile, playerProfile, data.Index)
-            elseif action == "FireChef" then
+            elseif action == "Fire" then
                 success, problem = EmployeeService:Fire(profile, data.Index)
+            elseif action == "SetRole" then
+                success, problem = EmployeeService:SetRole(profile, data.Index, data.Role)
+            elseif action == "SetWage" then
+                success, problem = EmployeeService:SetWage(profile, data.Index, data.Wage)
             else
                 success, problem = EmployeeService:RefreshCandidates(profile, playerProfile)
             end
@@ -714,7 +711,7 @@ function RestaurantManagementService:Init()
             -- Once bought, a deleted dish can come back for free.
             if not profile.BoughtRecipes[idea.Id] then
                 if playerProfile.Economy.Cash < idea.Price then
-                    return false, "You need ฿" .. idea.Price .. " in your wallet"
+                    return false, "You need " .. Money(idea.Price) .. " in your wallet"
                 end
 
                 playerProfile.Economy.Cash -= idea.Price

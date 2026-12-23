@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
 
+local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
 local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
@@ -17,6 +18,7 @@ local IngredientCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitF
 local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
 
 local TOAST_SECONDS = 4
+local MANY_DIRTY_SEATS = 3
 local RESULT_SECONDS = 0.8
 
 local BACKGROUND = Color3.fromRGB(45, 35, 75)
@@ -163,7 +165,7 @@ local function showBill()
         return
     end
 
-    addBillText("BILL #" .. data.Number .. "   ฿" .. data.Price, 14)
+    addBillText("BILL #" .. data.Number .. "   " .. Money(data.Price), 14)
 
     -- What this customer ordered, and which dish is next
     for index, name in ipairs(data.Dishes) do
@@ -333,7 +335,7 @@ local function addBillCard(data, order)
     round(number, 8)
 
     addText(table.concat(data.Dishes, "\n+ "), #data.Dishes > 1 and 14 or 18, UDim2.fromOffset(68, 4), UDim2.new(1, -78, 0, 44))
-    addText((data.Method == "Fresh" and "No cooking" or data.Method) .. "   ฿" .. data.Price, 14,
+    addText((data.Method == "Fresh" and "No cooking" or data.Method) .. "   " .. Money(data.Price), 14,
         UDim2.fromOffset(12, 48), UDim2.new(1, -24, 0, 18), Enum.Font.GothamMedium)
 
     for index, id in ipairs(data.Ingredients) do
@@ -369,7 +371,7 @@ local function showBills(data)
     clearGrid(data.Till and "CASHIER" or "BILLS  •  the most urgent one is first", UDim2.new(0.5, -10, 0, 164))
 
     if data.Till then
-        tillButton.Text = data.Till > 0 and "💰 COLLECT ฿" .. data.Till or "The till is empty"
+        tillButton.Text = data.Till > 0 and "💰 COLLECT " .. Money(data.Till) or "The till is empty"
         tillButton.BackgroundColor3 = data.Till > 0 and GREEN or PANEL
     end
 
@@ -438,6 +440,14 @@ local function findBills(ownerUserId)
     return findStation(ownerUserId, "Bills") or findStation(ownerUserId, "Cashier")
 end
 
+local function findDirtyDish(ownerUserId)
+    for _, part in ipairs(CollectionService:GetTagged("DirtyDish")) do
+        if part:GetAttribute("OwnerUserId") == ownerUserId then
+            return part.Parent
+        end
+    end
+end
+
 -- Returns the hint and what to highlight.
 local function getHint()
     local data = status.Bill
@@ -464,6 +474,8 @@ local function getHint()
 
     if owner == player.UserId and model:GetAttribute("MenuSize") == 0 then
         return "Add your first dish to the recipe book [R]"
+    elseif (model:GetAttribute("DirtySeats") or 0) >= MANY_DIRTY_SEATS then
+        return "Clear the dirty tables, or guests cannot sit down", findDirtyDish(owner)
     elseif model:GetAttribute("KitchenBills") > 0 then
         return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
@@ -471,6 +483,8 @@ local function getHint()
     elseif not model:GetAttribute("IsOpen") then
         return (model:GetAttribute("Visitors") or 0) > 0 and "Closed. The last customers are still here"
             or owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
+    elseif (model:GetAttribute("DirtySeats") or 0) > 0 then
+        return "Clear the dirty table", findDirtyDish(owner)
     end
 
     return "Waiting for customers..."

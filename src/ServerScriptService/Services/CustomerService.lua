@@ -1,8 +1,10 @@
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
+local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
@@ -15,6 +17,7 @@ local StandardMenu = require(script.Parent.StandardMenu)
 local CustomerService = {
     -- KitchenService sets these.
     OnServeRequested = nil, -- (player, order)
+    OnCleanRequested = nil, -- (player, model, seat)
     OnOrderCancelled = nil, -- (order)
     OnOrdersChanged = nil, -- (model)
     OnNoSeat = nil, -- (model)
@@ -30,12 +33,20 @@ local RARE_LESSON_CHANCE = 0.25 -- the same for a dish that is not popular here
 local POPULAR_CHANCE = 0.85 -- how often a customer picks what the restaurant is known for
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
+local ORDER_SECONDS = 2
+local CASHIER_ORDER_SECONDS = 0.8
+local CASHIER_PATIENCE = 15 -- seconds that guests wait longer when somebody greeted them
 
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
 local QUEUE_GAP = 3.5 -- studs
 local SEAT_REACH = 1.8 * LayoutRules.CELL -- from where they stand to the seat
+
+-- Dishes in front of a seat, in the measures of PartModels
+local DISH_SCALE = 0.42
+local DISH_DISTANCE = 1.95
+local DISH_PLACES = { 0, -0.85, 0.85 }
 
 -- How customers feel while they wait: { part of the time that is left, face, color }
 local MOODS = {
@@ -45,11 +56,12 @@ local MOODS = {
 }
 
 -- Queue is the customers in line for the cashier, the first one first.
--- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, Dishes, OrderedAt }
+-- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, Dishes, OrderedAt, DirtySeats }
 -- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
 -- Visitors, WaitingForSeat and Dishes (ordered so far) are counts. OrderedAt is
 -- [recipe id] = the count when it was ordered last.
+-- DirtySeats is [seat] = { Models, IsClaimed }. Nobody sits there before it is clean.
 -- AtCashier is the seat of the customer who is ordering there.
 local states = {}
 
@@ -62,7 +74,7 @@ local function getState(model)
 
     if not state then
         state = {
-            Orders = {}, Queue = {}, TakenSeats = {}, NextCustomerAt = 0, LastNumber = 0,
+            Orders = {}, Queue = {}, TakenSeats = {}, DirtySeats = {}, NextCustomerAt = 0, LastNumber = 0,
             Visitors = 0, WaitingForSeat = 0, Dishes = 0, OrderedAt = {},
         }
         states[model] = state
@@ -188,11 +200,19 @@ local function onOrdersChanged(model)
     CustomerService.OnOrdersChanged(model)
 end
 
+local function putReadyAway(order)
+    if order.Ready then
+        order.Ready.Model:Destroy()
+        order.Ready = nil
+    end
+end
+
 local function removeOrder(order)
     local orders = getState(order.Model).Orders
     local index = table.find(orders, order)
 
     if index then
+        putReadyAway(order)
         table.remove(orders, index)
         onOrdersChanged(order.Model)
     end
@@ -249,7 +269,8 @@ local function createOrder(model, npc, seat, recipes, isPrinted)
         Model = model,
         Customer = npc,
         Seat = seat,
-        CreatedAt = os.clock(),
+        CreatedAt = os.clock() + (model:GetAttribute("HasCashier") and CASHIER_PATIENCE or 0),
+        OnTable = {}, -- { Plate, Model } of every dish they got
         Printed = isPrinted,
         Taken = false,
         ByChef = false,
@@ -260,6 +281,62 @@ local function createOrder(model, npc, seat, recipes, isPrinted)
     onOrdersChanged(model)
 
     return order
+end
+
+-- Puts a dish on the table in front of the seat, the first one in the middle.
+local function showOnTable(model, seat, place, plate, grade, isDirty)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Include
+    params.FilterDescendantsInstances = { model.Furniture }
+
+    local above = seat.CFrame * CFrame.new(
+        DISH_PLACES[place] * LayoutRules.SCALE, 5, -DISH_DISTANCE * LayoutRules.SCALE
+    )
+    local top = Workspace:Raycast(above.Position, Vector3.new(0, -5, 0), params)
+
+    if not top then
+        return nil
+    end
+
+    return DishModel.PutDown(
+        seat, plate, grade, above - above.Position + top.Position + Vector3.new(0, 0.08, 0),
+        DISH_SCALE * LayoutRules.SCALE, isDirty
+    )
+end
+
+-- What is left after the meal. The seat is not free before somebody clears it.
+local function leaveDirty(model, order)
+    local seat = order.Seat
+    local models = {}
+
+    for place, served in ipairs(order.OnTable) do
+        if served.Model then
+            served.Model:Destroy()
+            table.insert(models, showOnTable(model, seat, place, served.Plate, nil, true))
+        end
+    end
+
+    if #models == 0 then
+        return
+    end
+
+    getState(model).DirtySeats[seat] = { Models = models, IsClaimed = false }
+
+    local part = models[1]:FindFirstChildWhichIsA("BasePart")
+    part:SetAttribute("OwnerUserId", model:GetAttribute("OwnerUserId"))
+
+    local prompt = Instance.new("ProximityPrompt")
+    prompt.Name = "CleanPrompt"
+    prompt.ActionText = "Clear the table"
+    prompt.HoldDuration = 0.6
+    prompt.RequiresLineOfSight = false
+    prompt.MaxActivationDistance = 9
+    prompt.Parent = part
+    CollectionService:AddTag(part, "DirtyDish")
+
+    prompt.Triggered:Connect(function(player)
+        CustomerService.OnCleanRequested(player, model, seat)
+    end)
 end
 
 local function toPoints(model, path)
@@ -351,7 +428,7 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipes)
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
         Npc.Face(npc, toCashier)
         Npc.Say(npc, #recipes > 0 and getNames(recipes) .. ", please!" or "💸 Too expensive!")
-        task.wait(2)
+        task.wait(model:GetAttribute("HasCashier") and CASHIER_ORDER_SECONDS or ORDER_SECONDS)
 
         if #recipes > 0 and npc:IsDescendantOf(Workspace) then
             order = createOrder(model, npc, seat, recipes, true)
@@ -371,6 +448,7 @@ end
 -- together. Strangers never share a table, but they do share a bar.
 local function findSeat(model, building, party)
     local takenSeats = getState(model).TakenSeats
+    local dirtySeats = getState(model).DirtySeats
     local partyAt = {}
     local withFriend = {}
     local isShared = {}
@@ -396,7 +474,7 @@ local function findSeat(model, building, party)
 
     for _, descendant in ipairs(model.Furniture:GetDescendants()) do
         if descendant:GetAttribute("CustomerSeat")
-            and not takenSeats[descendant] and not descendant.Occupant then
+            and not takenSeats[descendant] and not dirtySeats[descendant] and not descendant.Occupant then
             local other = partyAt[descendant:GetAttribute("Uid")]
 
             if other == party then
@@ -550,6 +628,10 @@ local function visit(model, profile, visitor, party, wantedDish)
         return
     end
 
+    if order then
+        leaveDirty(model, order)
+    end
+
     local wayOut = reverse(wayIn)
     Npc.Say(npc, "")
     Npc.StandUp(npc, seat, toPoints(model, wayOut)[1])
@@ -628,6 +710,76 @@ function CustomerService:GetTakenSeats(model)
     return getState(model).TakenSeats
 end
 
+function CustomerService:GetDirtySeats(model)
+    return getState(model).DirtySeats
+end
+
+-- For cleaners: a dirty seat that nobody else is going to, or nil
+function CustomerService:ClaimDirtySeat(model)
+    for seat, dirt in pairs(getState(model).DirtySeats) do
+        if not dirt.IsClaimed then
+            dirt.IsClaimed = true
+            return seat
+        end
+    end
+end
+
+-- Returns false if it was clean already.
+function CustomerService:Clean(model, seat)
+    local dirt = getState(model).DirtySeats[seat]
+
+    if not dirt then
+        return false
+    end
+
+    for _, dish in ipairs(dirt.Models) do
+        dish:Destroy()
+    end
+
+    getState(model).DirtySeats[seat] = nil
+    Sounds.Play(seat, "Plate")
+
+    return true
+end
+
+-- A cleaner did not get there.
+function CustomerService:ReleaseDirtySeat(model, seat)
+    local dirt = getState(model).DirtySeats[seat]
+
+    if dirt then
+        dirt.IsClaimed = false
+    end
+end
+
+-- How many orders there were so far
+function CustomerService:CountOrders(model)
+    return getState(model).LastNumber
+end
+
+-- A finished dish waits on the plate counter until a waiter takes it. See Serve for dish.
+function CustomerService:SetReady(order, dish, counter)
+    local place = (order.Number % 3 - 1) * 1.2
+
+    dish.Model = DishModel.PutDown(
+        counter, dish.Plate, dish.Grade and dish.Grade.Name,
+        counter.CFrame * CFrame.new(place * LayoutRules.SCALE, 0.15, -0.55 * LayoutRules.SCALE), DISH_SCALE * LayoutRules.SCALE
+    )
+    order.Ready = dish
+    order.Taken = true
+    order.ByChef = true -- nobody else starts to cook it
+    onOrdersChanged(order.Model)
+end
+
+-- For waiters: an order whose dish is ready and that nobody else is bringing, or nil
+function CustomerService:TakeReady(model)
+    for _, order in ipairs(getState(model).Orders) do
+        if order.Ready and not order.Ready.IsCarried then
+            order.Ready.IsCarried = true
+            return order
+        end
+    end
+end
+
 function CustomerService:GetQueue(model)
     return getState(model).Queue
 end
@@ -692,6 +844,7 @@ end
 
 function CustomerService:ReleaseOrder(order)
     if CustomerService:IsWaiting(order) then
+        putReadyAway(order)
         order.Taken = false
         order.ByChef = false
         onOrdersChanged(order.Model)
@@ -719,11 +872,13 @@ local function countDecor(building)
     return count
 end
 
--- Pays the restaurant, minus the share (0 to 1) of whoever cooked it.
--- problem is the customer's complaint, or nil. bonus is extra pay as part of the price, or nil.
+-- Pays the restaurant. dish is { Plate, Quality, Problem, Grade, Share, OnServed }: Plate is
+-- the food items, Quality 0 to 1, Problem the customer's complaint or nil, Grade one of
+-- SkillCheck.GRADES or nil, Share (0 to 1) goes to the friend who cooked it, and
+-- OnServed(review) is called at the end. The last three can be nil.
 -- Returns the review, or nil if the customer is already gone. After the last dish the
 -- order has a Review; before that, its Recipe is the next one.
-function CustomerService:Serve(order, quality, share, problem, bonus)
+function CustomerService:Serve(order, dish)
     local profile = RestaurantProfileService:GetRestaurant(
         order.Model:GetAttribute("RestaurantId")
     )
@@ -733,13 +888,18 @@ function CustomerService:Serve(order, quality, share, problem, bonus)
     end
 
     local review = CookingRules.Review(
-        order.Recipe, order.Price, quality, os.clock() - order.CreatedAt,
-        countDecor(profile.Building), #profile.Menu.Items, problem and 0 or bonus or 0
+        order.Recipe, order.Price, dish.Quality, os.clock() - order.CreatedAt,
+        countDecor(profile.Building), #profile.Menu.Items, not dish.Problem and dish.Grade and dish.Grade.Bonus or 0
     )
     local amount = review.Paid + review.Tip + review.SkillBonus
 
-    review.Comment = problem or review.Comment
-    review.Cut = math.floor(amount * share)
+    review.Comment = dish.Problem or review.Comment
+    review.Cut = math.floor(amount * (dish.Share or 0))
+    putReadyAway(order)
+    table.insert(order.OnTable, {
+        Plate = dish.Plate,
+        Model = showOnTable(order.Model, order.Seat, #order.OnTable + 1, dish.Plate, dish.Grade and dish.Grade.Name),
+    })
 
     local payer = order.Customer:FindFirstChild("HumanoidRootPart")
 
@@ -787,6 +947,10 @@ function CustomerService:Serve(order, quality, share, problem, bonus)
         removeOrder(order) -- at once, so nobody can take this bill again
     end
 
+    if dish.OnServed then
+        dish.OnServed(review)
+    end
+
     return review
 end
 
@@ -809,6 +973,18 @@ function CustomerService:Init()
                     model:SetAttribute("Stars", profile.Ratings.Stars)
                     model:SetAttribute("Balance", profile.Business.Balance)
                     model:SetAttribute("Visitors", getState(model).Visitors)
+
+                    local dirtyCount = 0
+
+                    for seat in pairs(getState(model).DirtySeats) do
+                        if seat:IsDescendantOf(model) then
+                            dirtyCount += 1
+                        else
+                            getState(model).DirtySeats[seat] = nil -- sold with its dishes
+                        end
+                    end
+
+                    model:SetAttribute("DirtySeats", dirtyCount)
 
                     if model:GetAttribute("IsOpen") then
                         trySpawn(model, profile)

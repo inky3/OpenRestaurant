@@ -240,10 +240,6 @@ function Furniture.BarCounter()
         disc(model, 0.22, 1.5, { x, 0.85, -1 }, STEEL, Material.Metal)
         disc(model, 1.3, 0.25, { x, 1.65, -1 }, red, Material.Fabric)
 
-        -- Bowl and chopsticks
-        disc(model, 0.7, 0.3, { x, 3.17, 0.8 }, WHITE)
-        add(model, { 0.05, 0.05, 0.9 }, { x + 0.55, 3.05, 0.7 }, red)
-
         local seat = Instance.new("Seat")
         seat.Size = Vector3.new(1.2, 0.1, 1.2)
         seat.CFrame = CFrame.new(x, 1.78, -1) * CFrame.Angles(0, math.rad(180), 0)
