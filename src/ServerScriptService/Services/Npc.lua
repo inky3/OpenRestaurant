@@ -114,14 +114,21 @@ function Npc.Walk(npc, humanoid, points)
     track:Play()
 
     for _, point in ipairs(points) do
-        local deadline = os.clock() + 7
-        humanoid:MoveTo(point)
+        local distance = (npc:GetPivot().Position - point).Magnitude
+        local deadline = os.clock() + distance / humanoid.WalkSpeed + 3
+        local moveAgainAt = 0
 
         while npc:IsDescendantOf(Workspace) do
             local offset = npc:GetPivot().Position - point
 
             if Vector3.new(offset.X, 0, offset.Z).Magnitude < 1 then
                 break
+            end
+
+            -- Roblox gives up on MoveTo after 8 seconds.
+            if os.clock() >= moveAgainAt then
+                moveAgainAt = os.clock() + 4
+                humanoid:MoveTo(point)
             end
 
             if os.clock() > deadline then

@@ -1,4 +1,8 @@
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local IngredientCatalog = require(script.Parent.IngredientCatalog)
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PartModels = require(script.Parent.PartModels)
 
 local DishModel = {}
@@ -47,7 +51,7 @@ local function getSpot(index, count, height, radius)
     return CFrame.new(math.cos(angle) * distance, height + (index % 3) * 0.06, math.sin(angle) * distance)
 end
 
--- Something to hold: container is "Tray", "Plate" or "Bowl".
+-- Something to hold: container is "Tray", "Plate", "Bowl" or "Glass".
 function DishModel.CreateTool(name, items, container)
     local tool = Instance.new("Tool")
     tool.Name = name
@@ -85,6 +89,13 @@ function DishModel.CreateTool(name, items, container)
         base.Color = Color3.fromRGB(143, 96, 58)
         base.Material = Enum.Material.Wood
         attach(base, CFrame.new())
+    elseif container == "Glass" then
+        base.Shape = Enum.PartType.Cylinder
+        base.Size = Vector3.new(1.6, 1.1, 1.1)
+        base.Color = Color3.fromRGB(210, 232, 240)
+        base.Material = Enum.Material.Glass
+        base.Transparency = 0.65
+        attach(base, CFrame.new(0, 0.7, 0) * CFrame.Angles(0, 0, math.rad(90)))
     else
         base.Shape = Enum.PartType.Cylinder
         base.Size = Vector3.new(height, 2.4, 2.4)
@@ -92,7 +103,10 @@ function DishModel.CreateTool(name, items, container)
     end
 
     for index, item in ipairs(items) do
-        addItem(attach, item, getSpot(index, #items, height / 2, 0.8))
+        local spot = container == "Glass" and CFrame.new(0, 0.05 + index * 0.33, 0)
+            or getSpot(index, #items, height / 2, 0.8)
+
+        addItem(attach, item, spot, container == "Glass" and 1 or nil)
     end
 
     return tool
@@ -113,7 +127,11 @@ function DishModel.ShowOn(station, items, offset, pieces)
         part.Anchored = true
         part.CanCollide = false
         part.CanQuery = false
-        part.CFrame = station.CFrame * offset * place
+
+        -- The counters are enlarged, so the food on them is too.
+        part.Size = part.Size * LayoutRules.SCALE
+        part.CFrame = station.CFrame * offset
+            * (place - place.Position + place.Position * LayoutRules.SCALE)
         part.Parent = folder
     end
 
@@ -133,15 +151,22 @@ function DishModel.CreateChefDish(recipe, quality)
             Id = wanted.IngredientId,
             Quantity = wanted.Quantity,
             Chopped = true,
-            Heat = quality < 0.3 and 2.2 or 1,
+            Heat = recipe.Method == "Fresh" and 0 or quality < 0.3 and 2.2 or 1,
+            Method = recipe.Method,
         })
     end
 
-    return DishModel.CreateTool(recipe.Name, items, DishModel.GetContainer(recipe.Method))
+    return DishModel.CreateTool(recipe.Name, items, DishModel.GetContainer(items))
 end
 
-function DishModel.GetContainer(method)
-    return method == "Boil" and "Bowl" or "Plate"
+function DishModel.GetContainer(items)
+    local isDrink = true
+
+    for _, item in ipairs(items) do
+        isDrink = isDrink and IngredientCatalog.Get(item.Id).Drink == true
+    end
+
+    return isDrink and "Glass" or items[1].Method == "Boil" and "Bowl" or "Plate"
 end
 
 return DishModel

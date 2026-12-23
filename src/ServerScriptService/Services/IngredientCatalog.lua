@@ -1,5 +1,6 @@
 
 -- PortionSize is in Unit. Recipes count ingredients in portions.
+-- A dish with only Drink ingredients is served in a glass.
 local IngredientCatalog = {
     {
         Id = "flour",
@@ -43,6 +44,7 @@ local IngredientCatalog = {
         Unit = "liter",
         Icon = "🥛",
         PortionSize = 0.2,
+        Drink = true,
     },
     {
         Id = "beef",
@@ -154,6 +156,51 @@ local IngredientCatalog = {
         Unit = "kg",
         Icon = "🌿",
         PortionSize = 0.02,
+        Chop = true,
+    },
+    {
+        Id = "water",
+        Name = "Water",
+        Category = "Drinks",
+        Description = "Clean and cold.",
+        Price = 10,
+        Unit = "liter",
+        Icon = "💧",
+        PortionSize = 0.2,
+        Drink = true,
+    },
+    {
+        Id = "ice",
+        Name = "Ice",
+        Category = "Drinks",
+        Description = "Keeps every drink cold.",
+        Price = 10,
+        Unit = "kg",
+        Icon = "🧊",
+        PortionSize = 0.1,
+        Drink = true,
+    },
+    {
+        Id = "tea",
+        Name = "Thai Tea",
+        Category = "Drinks",
+        Description = "Strong and orange.",
+        Price = 60,
+        Unit = "liter",
+        Icon = "🧋",
+        PortionSize = 0.1,
+        Drink = true,
+    },
+    {
+        Id = "lime",
+        Name = "Lime",
+        Category = "Drinks",
+        Description = "Sour and fresh.",
+        Price = 50,
+        Unit = "kg",
+        Icon = "🍋",
+        PortionSize = 0.05,
+        Drink = true,
         Chop = true,
     },
 }

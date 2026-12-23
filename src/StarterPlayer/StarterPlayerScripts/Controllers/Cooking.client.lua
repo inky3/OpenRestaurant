@@ -82,15 +82,17 @@ end
 ---------------------------------------------------------------- hint, message, bill
 
 local hint = makeLabel({
-    Size = UDim2.fromOffset(320, 48),
+    Size = UDim2.fromOffset(360, 54),
+    TextSize = 17,
     Position = UDim2.new(0.5, 0, 0, 8),
     AnchorPoint = Vector2.new(0.5, 0),
 }, gui)
 round(hint, 8)
 
 local toastLabel = makeLabel({
-    Size = UDim2.fromOffset(340, 44),
-    Position = UDim2.new(0.5, 0, 0, 62),
+    Size = UDim2.fromOffset(380, 54),
+    TextSize = 16,
+    Position = UDim2.new(0.5, 0, 0, 68),
     AnchorPoint = Vector2.new(0.5, 0),
     BackgroundColor3 = ACCENT,
     TextColor3 = BACKGROUND,
@@ -99,7 +101,7 @@ local toastLabel = makeLabel({
 round(toastLabel, 8)
 
 local bill = create("Frame", {
-    Size = UDim2.fromOffset(230, 0),
+    Size = UDim2.fromOffset(250, 0),
     AutomaticSize = Enum.AutomaticSize.Y,
     Position = UDim2.new(1, -12, 0.5, 0),
     AnchorPoint = Vector2.new(1, 0.5),
@@ -166,7 +168,11 @@ local function showBill()
     end
 
     addBillText("- - - - - - - - - - - -", 13)
-    addBillText("➜ " .. data.Text, 14, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+    addBillText("➜ " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+
+    if data.Tip then
+        addBillText("NEW: " .. data.Tip, 13, Color3.fromRGB(50, 105, 130), Enum.Font.GothamMedium)
+    end
 end
 
 ---------------------------------------------------------------- fridge and bill list
@@ -354,7 +360,7 @@ local function getHint()
     if owner == player.UserId and model:GetAttribute("MenuSize") == 0 then
         return "Create your first dish: MANAGE > Menu"
     elseif not model:GetAttribute("IsOpen") then
-        return "Open for business: MANAGE > Settings"
+        return owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
     elseif model:GetAttribute("KitchenBills") > 0 then
         return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
@@ -387,7 +393,7 @@ end
 
 local function refresh()
     -- The layout editor has its own text in the same place.
-    local editing = Workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable
+    local editing = player:GetAttribute("Editing") == true
     local text, target = getHint()
 
     hint.Text = text
@@ -397,6 +403,35 @@ local function refresh()
     if billTime then
         billTime.Text = "Time left: " .. getSecondsLeft() .. "s"
         billTime.TextColor3 = getSecondsLeft() < 45 and Color3.fromRGB(190, 60, 50) or INK
+    end
+end
+
+-- Hides a roof while the player is under it. Otherwise the camera has to stay below.
+local function updateRoofs()
+    local character = player.Character
+    local restaurants = Workspace:FindFirstChild("Restaurants")
+
+    if not character or not restaurants or player:GetAttribute("Editing") then
+        return
+    end
+
+    local position = character:GetPivot().Position
+
+    for _, model in ipairs(restaurants:GetChildren()) do
+        local roof = model:FindFirstChild("Roof")
+        local parts = roof and roof:GetChildren() or {}
+        local isUnder = false
+
+        for _, part in ipairs(parts) do
+            local offset = part.Position - position
+
+            isUnder = isUnder or part.Name == "RoofPart" and offset.Y > 0
+                and math.abs(offset.X) < part.Size.X / 2 and math.abs(offset.Z) < part.Size.Z / 2
+        end
+
+        for _, part in ipairs(parts) do
+            part.LocalTransparencyModifier = isUnder and 1 or 0
+        end
     end
 end
 
@@ -444,6 +479,7 @@ end)
 task.spawn(function()
     while true do
         refresh()
+        updateRoofs()
 
         if window.Visible and player.Character then
             -- Walking away closes the window.
@@ -453,7 +489,7 @@ task.spawn(function()
                 or openWindow == "Bills" and findBills(owner))
 
             if not furniture or (furniture:GetPivot().Position
-                - player.Character:GetPivot().Position).Magnitude > 14 then
+                - player.Character:GetPivot().Position).Magnitude > 18 then
                 closeWindow()
             end
         end

@@ -8,18 +8,22 @@ local CustomerService = require(script.Parent.CustomerService)
 local DishModel = require(script.Parent.DishModel)
 local IngredientCatalog = require(script.Parent.IngredientCatalog)
 local KitchenRules = require(script.Parent.KitchenRules)
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
+local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local StandardMenu = require(script.Parent.StandardMenu)
 
 local KitchenService = {}
 
-local MAX_STATION_DISTANCE = 16
+local SCALE = LayoutRules.SCALE
+local MAX_STATION_DISTANCE = 18
 local MAX_ITEMS = 10
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_COOLDOWN = 0.12
 local MAX_PAPERS = 6
 
-local BOARD_OFFSET = CFrame.new(-0.5, 0.16, 0)
-local PAN_OFFSET = CFrame.new(-0.7, 0.25, -0.7)
+local BOARD_OFFSET = CFrame.new(-0.5 * SCALE, 0.16 * SCALE, 0)
+local PAN_OFFSET = CFrame.new(-0.7 * SCALE, 0.25 * SCALE, -0.7 * SCALE)
 
 local ACTIONS = {
     Cashier = "Print bills",
@@ -68,6 +72,10 @@ local function getModel(station)
     )
 end
 
+local function getProfile(model)
+    return RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId"))
+end
+
 local function isNear(player, station)
     local character = player.Character
 
@@ -96,7 +104,7 @@ local function updateHands(player)
     local container = "Tray"
 
     if cook.Plate then
-        container = DishModel.GetContainer(cook.Plate[1].Method)
+        container = DishModel.GetContainer(cook.Plate)
     end
 
     cook.Tool = DishModel.CreateTool(cook.Plate and "Dish" or "Ingredients", items, container)
@@ -152,6 +160,7 @@ local function sendStatus(player)
             Lines = lines,
             Step = step,
             Text = text,
+            Tip = StandardMenu.GetTip(getProfile(order.Model), order.Recipe),
             Customer = order.Customer,
             OwnerUserId = order.Model:GetAttribute("OwnerUserId"),
             SecondsLeft = CustomerService:GetSecondsLeft(order),
@@ -174,7 +183,7 @@ end
 
 local function addPaper(folder, station, order, offset)
     local paper = Instance.new("Part")
-    paper.Size = Vector3.new(0.55, 0.75, 0.03)
+    paper.Size = Vector3.new(0.55, 0.75, 0.03) * SCALE
     paper.Color = Color3.fromRGB(252, 250, 240)
     paper.Material = Enum.Material.SmoothPlastic
     paper.Anchored = true
@@ -221,8 +230,8 @@ local function showBills(model)
                     local x = -1.5 + count * 0.6
                     count += 1
                     addPaper(folder, station, order, step == "Bills"
-                        and CFrame.new(x, 1.15, -0.1)
-                        or CFrame.new(x, 0.04, -0.6) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(math.rad(90), 0, 0))
+                        and CFrame.new(x * SCALE, 1.15 * SCALE, -0.1 * SCALE)
+                        or CFrame.new(x * SCALE, 0.05 * SCALE, -0.6 * SCALE) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(math.rad(90), 0, 0))
                 end
             end
 
@@ -581,6 +590,13 @@ local function onServeRequested(player, order)
 
     sendStatus(player)
 
+    local restaurant = getProfile(order.Model)
+    local unlocked = StandardMenu.OnServed(restaurant, order.Recipe, quality)
+
+    if unlocked then
+        order.Model:SetAttribute("MenuSize", #restaurant.Menu.Items)
+    end
+
     local text = string.format("%.1f ★  %s", review.Overall, review.Comment)
     local profile = PlayerProfileService:GetProfile(player)
 
@@ -589,7 +605,8 @@ local function onServeRequested(player, order)
         toast(player, text .. "  You earned ฿" .. review.Cut)
     else
         toast(player, text .. "  +฿" .. order.Price
-            .. (review.Tip > 0 and " (tip ฿" .. review.Tip .. ")" or ""))
+            .. (review.Tip > 0 and " (tip ฿" .. review.Tip .. ")" or "")
+            .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
     end
 end
 
@@ -612,7 +629,7 @@ local function addPrompt(station, name, action, key, offset)
     prompt.ObjectText = ""
     prompt.KeyboardKeyCode = key
     prompt.RequiresLineOfSight = false
-    prompt.MaxActivationDistance = 8
+    prompt.MaxActivationDistance = 10
     prompt.UIOffset = offset
     prompt.Parent = station
 

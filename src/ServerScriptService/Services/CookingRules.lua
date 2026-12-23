@@ -6,7 +6,7 @@ local CookingRules = {}
 
 CookingRules.PATIENCE_SECONDS = 180
 
-local BASE_TASTE = 2.5
+local BASE_TASTE = 3
 local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
 local MAX_FAIR_PRICE = 400
@@ -31,11 +31,14 @@ local GOOD_PAIRS = {
     onion = { "beef", "chicken", "tomato" },
     noodle = { "shrimp", "chicken", "beef" },
     chili = { "chicken", "beef", "shrimp" },
+    ice = { "water", "tea", "milk", "lime" },
+    lime = { "water", "tea", "shrimp", "chili" },
+    tea = { "milk", "water" },
 }
 
 local BAD_PAIRS = {
-    milk = { "beef", "chicken", "shrimp", "chili", "garlic", "onion", "basil", "tomato" },
-    cheese = { "shrimp" },
+    milk = { "beef", "chicken", "shrimp", "chili", "garlic", "onion", "basil", "tomato", "lime" },
+    cheese = { "shrimp", "ice" },
 }
 
 local function isPair(pairsById, a, b)
@@ -144,10 +147,12 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
         review.Comment = "That combination is awful..."
     elseif review.Overall >= HAPPY_STARS then
         review.Comment = "Delicious!"
-    elseif review.Price <= math.min(review.Taste, review.Service) then
+    elseif review.Price < 3 then
         review.Comment = "A bit pricey."
-    elseif review.Service <= review.Taste then
+    elseif review.Service < 3 then
         review.Comment = "Good, but slow."
+    elseif review.Overall >= 3 then
+        review.Comment = "Pretty good."
     else
         review.Comment = "It could taste better."
     end

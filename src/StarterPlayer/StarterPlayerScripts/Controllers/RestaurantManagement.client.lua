@@ -87,7 +87,7 @@ local function makeText(parent, text, size, color, font)
         BackgroundTransparency = 1,
         Text = text,
         TextColor3 = color or COLORS.Text,
-        TextSize = size or 14,
+        TextSize = (size or 13) + 2, -- the sizes below were too small to read
         Font = font or Enum.Font.Gotham,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
@@ -97,6 +97,7 @@ end
 local gui = create("ScreenGui", {
     Name = "RestaurantManagementUI",
     ResetOnSpawn = false,
+    DisplayOrder = 2, -- over the cooking hints
 }, player:WaitForChild("PlayerGui"))
 
 local openButton = create("TextButton", {
@@ -231,7 +232,8 @@ end
 
 local function message(text)
     local label = makeText(body, text, 13, COLORS.Muted)
-    label.Size = UDim2.new(1, 0, 0, 60)
+    label.Size = UDim2.new(1, 0, 0, 0)
+    label.AutomaticSize = Enum.AutomaticSize.Y
     label.TextWrapped = true
 end
 
@@ -475,28 +477,6 @@ local function renderStaff()
     end
 end
 
-local function renderInventory()
-    sectionLabel("RESTAURANT STOCK")
-
-    local foundStock = false
-
-    for _, ingredient in ipairs(catalog) do
-        local stock = selectedRestaurant.Inventory[ingredient.Id] or 0
-
-        if stock > 0 then
-            foundStock = true
-            card(
-                ingredient.Icon .. "  " .. ingredient.Name,
-                "Unlimited " .. ingredient.Unit
-            )
-        end
-    end
-
-    if not foundStock then
-        message("Your inventory is empty.")
-    end
-end
-
 local function renderCollect()
     local restaurant = selectedRestaurant
 
@@ -506,7 +486,7 @@ local function renderCollect()
     sectionLabel("COLLECT EARNINGS")
     message("Transfer money earned by this restaurant into your personal wallet. Deposits are not available.")
 
-    local amountInput = textInput("", "Enter whole amount")
+    local amountInput = textInput(tostring(restaurant.Balance), "Enter whole amount")
 
     actionButton("COLLECT EARNINGS", COLORS.Green, function()
         if busy then
@@ -581,10 +561,18 @@ end
 
 local function renderMenu()
     local restaurant = selectedRestaurant
-    local ingredientInputs = {}
+    local quantities = {} -- [ingredient id] = portions
+
+    if restaurant.HasLessons then
+        sectionLabel("STANDARD MENU")
+        message("Serve the newest dish well to unlock the next one. Each dish teaches you something new.")
+        actionButton("SKIP THE LESSONS AND UNLOCK ALL", COLORS.Accent, function()
+            act("SkipLessons", {})
+        end)
+    end
 
     sectionLabel("CREATE NEW DISH")
-    message("Choose ingredients from your current stock. Enter 1 to " .. GameConfig.MAX_PORTIONS .. " portions. Empty fields are ignored. Customers judge the combination, the cooking and the price.")
+    message("Pick 1 to " .. GameConfig.MAX_PORTIONS .. " portions of each ingredient. Customers judge the combination, the cooking and the price.")
 
     local nameInput = textInput("", "Dish name")
     local priceInput = textInput("", "Selling price (฿)")
@@ -632,21 +620,32 @@ local function renderMenu()
             stockText.Position = UDim2.fromOffset(12, 30)
             stockText.Size = UDim2.new(0.58, -12, 0, 20)
 
-            local quantityInput = create("TextBox", {
-                Position = UDim2.new(1, -112, 0.5, -17),
-                Size = UDim2.fromOffset(98, 34),
-                BackgroundColor3 = COLORS.Background,
-                Text = "",
-                PlaceholderText = "Portions",
-                TextColor3 = COLORS.Text,
-                PlaceholderColor3 = COLORS.Muted,
-                TextSize = 12,
-                Font = Enum.Font.Gotham,
-                ClearTextOnFocus = false,
-            }, row)
-            corner(quantityInput, 6)
+            -- - 0 +
+            local quantity = 0
+            local quantityText = makeText(row, "0", 16, COLORS.Text, Enum.Font.GothamBold)
+            quantityText.Position = UDim2.new(1, -84, 0.5, -17)
+            quantityText.Size = UDim2.fromOffset(32, 34)
+            quantityText.TextXAlignment = Enum.TextXAlignment.Center
 
-            ingredientInputs[ingredient.Id] = quantityInput
+            for _, step in ipairs({ -1, 1 }) do
+                local stepButton = create("TextButton", {
+                    Name = (step > 0 and "Add_" or "Remove_") .. ingredient.Id,
+                    Position = UDim2.new(1, step > 0 and -48 or -124, 0.5, -18),
+                    Size = UDim2.fromOffset(36, 36),
+                    BackgroundColor3 = COLORS.Accent,
+                    Text = step > 0 and "+" or "-",
+                    TextColor3 = COLORS.Background,
+                    TextSize = 20,
+                    Font = Enum.Font.GothamBold,
+                }, row)
+                corner(stepButton, 6)
+
+                stepButton.MouseButton1Click:Connect(function()
+                    quantity = math.clamp(quantity + step, 0, GameConfig.MAX_PORTIONS)
+                    quantityText.Text = tostring(quantity)
+                    quantities[ingredient.Id] = quantity > 0 and quantity or nil
+                end)
+            end
         end
     end
 
@@ -661,21 +660,11 @@ local function renderMenu()
             local price = tonumber(priceInput.Text)
             local ingredients = {}
 
-            for ingredientId, input in pairs(ingredientInputs) do
-                local raw = input.Text
-                if raw ~= "" then
-                    local quantity = tonumber(raw)
-
-                    if not quantity or quantity <= 0 then
-                        showProblem("Ingredient amounts must be positive numbers.")
-                        return
-                    end
-
-                    table.insert(ingredients, {
-                        IngredientId = ingredientId,
-                        Quantity = quantity,
-                    })
-                end
+            for ingredientId, quantity in pairs(quantities) do
+                table.insert(ingredients, {
+                    IngredientId = ingredientId,
+                    Quantity = quantity,
+                })
             end
 
             if #ingredients == 0 then
@@ -841,6 +830,13 @@ render = function()
     clearBody()
     heading.Text = selectedTab
 
+    for _, child in ipairs(sidebar:GetChildren()) do
+        if child:IsA("TextButton") then
+            child.BackgroundColor3 = child.Name == selectedTab and COLORS.Accent or COLORS.Sidebar
+            child.TextColor3 = child.Name == selectedTab and COLORS.Background or COLORS.Text
+        end
+    end
+
     if not selectedRestaurant then
         message("You don't own a restaurant yet. Claim a plot to get started.")
         return
@@ -852,8 +848,6 @@ render = function()
         renderSettings()
     elseif selectedTab == "Staff" then
         renderStaff()
-    elseif selectedTab == "Inventory" then
-        renderInventory()
     elseif selectedTab == "Collect" then
         renderCollect()
     elseif selectedTab == "Menu" then
@@ -865,22 +859,22 @@ end
 
 local tabs = {
     "Overview",
-    "Settings",
-    "Staff",
-    "Inventory",
-    "Collect",
     "Menu",
+    "Staff",
+    "Collect",
     "Sales",
+    "Settings",
 }
 
 for index, tab in ipairs(tabs) do
     local button = create("TextButton", {
-        Position = UDim2.fromOffset(10, 82 + (index - 1) * 36),
-        Size = UDim2.new(1, -20, 0, 32),
+        Name = tab,
+        Position = UDim2.fromOffset(10, 82 + (index - 1) * 44),
+        Size = UDim2.new(1, -20, 0, 38),
         BackgroundColor3 = COLORS.Sidebar,
         Text = tab,
         TextColor3 = COLORS.Text,
-        TextSize = 12,
+        TextSize = 15,
         Font = Enum.Font.Gotham,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, sidebar)
@@ -906,6 +900,83 @@ end)
 
 closeButton.MouseButton1Click:Connect(function()
     window.Visible = false
+end)
+
+---------------------------------------------------------------- always on screen
+
+local toggleButton = create("TextButton", {
+    Name = "ToggleButton",
+    Size = UDim2.fromOffset(150, 44),
+    Position = UDim2.new(0, 344, 1, -68),
+    TextColor3 = COLORS.Background,
+    TextSize = 14,
+    Font = Enum.Font.GothamBold,
+    Visible = false,
+}, gui)
+corner(toggleButton, 8)
+
+local money = makeText(gui, "", 14, COLORS.Text, Enum.Font.GothamBold)
+money.Position = UDim2.new(0, 24, 1, -110)
+money.Size = UDim2.fromOffset(470, 34)
+money.BackgroundTransparency = 0.15
+money.BackgroundColor3 = COLORS.Background
+money.TextXAlignment = Enum.TextXAlignment.Center
+corner(money, 8)
+
+local function getModel()
+    local restaurants = workspace:FindFirstChild("Restaurants")
+
+    return restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+end
+
+toggleButton.MouseButton1Click:Connect(function()
+    local model = getModel()
+
+    if busy or not model then
+        return
+    end
+
+    busy = true
+    local success, result = invoke("ToggleOpen", {
+        RestaurantId = model:GetAttribute("RestaurantId"),
+        IsOpen = not model:GetAttribute("IsOpen"),
+    })
+    busy = false
+
+    if not success then
+        refreshData()
+        refreshCatalog()
+        selectedTab = "Settings"
+        window.Visible = true
+        render()
+        showProblem(tostring(result))
+    end
+end)
+
+task.spawn(function()
+    while true do
+        local model = getModel()
+        local isEditing = player:GetAttribute("Editing") == true
+
+        openButton.Visible = not isEditing
+        toggleButton.Visible = model ~= nil and not isEditing
+        money.Visible = model ~= nil and not isEditing
+
+        if model then
+            local isOpen = model:GetAttribute("IsOpen")
+
+            toggleButton.Text = isOpen and "CLOSE" or "OPEN"
+            toggleButton.BackgroundColor3 = isOpen and COLORS.Red or COLORS.Green
+            money.Text = string.format(
+                "Wallet ฿%d   •   Till ฿%d   •   %.1f ★",
+                player:GetAttribute("Cash") or 0,
+                model:GetAttribute("Balance") or 0,
+                model:GetAttribute("Stars") or 0
+            )
+        end
+
+        task.wait(0.25)
+    end
 end)
 
 print("[ManagementUI] Restaurant management interface loaded")

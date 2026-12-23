@@ -151,6 +151,17 @@ function PlayerProfileService:Init()
         end)
     end
 
+    -- For the wallet on the player's screen
+    task.spawn(function()
+        while true do
+            task.wait(1)
+
+            for player, profile in pairs(Profiles) do
+                player:SetAttribute("Cash", profile.Economy.Cash)
+            end
+        end
+    end)
+
     task.spawn(function()
         while true do
             task.wait(AUTOSAVE_SECONDS)

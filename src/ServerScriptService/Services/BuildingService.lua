@@ -10,14 +10,15 @@ local Npc = require(script.Parent.Npc)
 local BuildingService = {}
 
 local CELL = LayoutRules.CELL
-local WALL_HEIGHT = 9
+local SCALE = LayoutRules.SCALE
+local WALL_HEIGHT = 9 -- before scaling, like all sizes in drawWall
 local WALL_THICKNESS = 0.4
 local MAX_PIECES = LayoutRules.COLUMNS * LayoutRules.ROWS
 local REFUND_SHARE = 0.5
 local LIGHT_EVERY = 5 -- cells
 
 local TRIM = Color3.fromRGB(74, 45, 31)
-local ROOF = Color3.fromRGB(92, 66, 56)
+local DEFAULT_ROOF = "Slate"
 
 local function toColor(rgb)
     return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
@@ -114,7 +115,7 @@ local function drawFloors(model, building)
 
     for storey = 1, building.Storeys do
         -- Upper floors are thicker, because they are also the ceiling below.
-        local thickness = storey == 1 and 0.2 or LayoutRules.STOREY_HEIGHT - WALL_HEIGHT
+        local thickness = storey == 1 and 0.2 or LayoutRules.STOREY_HEIGHT - WALL_HEIGHT * SCALE
 
         forEachRun(cells, storey, function(firstX, lastX, z, id)
             local floor = BuildCatalog.Get("Floors", id)
@@ -137,8 +138,8 @@ local function drawWall(folder, base, wall, index, hasPosts)
 
     -- from and to are heights
     local function piece(from, to, thickness, pieceColor, pieceMaterial)
-        return addPart(folder, wall.Kind, Vector3.new(CELL, to - from, thickness),
-            base * CFrame.new(0, (from + to) / 2, 0), pieceColor or color, pieceMaterial or material)
+        return addPart(folder, wall.Kind, Vector3.new(CELL, (to - from) * SCALE, thickness * SCALE),
+            base * CFrame.new(0, (from + to) / 2 * SCALE, 0), pieceColor or color, pieceMaterial or material)
     end
 
     if wall.Kind == "Wall" then
@@ -156,14 +157,14 @@ local function drawWall(folder, base, wall, index, hasPosts)
         -- Awning: stripes that slope towards the street
         local stripe = index % 2 == 0 and Color3.fromRGB(246, 242, 232) or color
         piece(7.7, 7.9, 0.2, TRIM, Enum.Material.Wood)
-        addPart(folder, wall.Kind, Vector3.new(CELL, 0.12, 3.4),
-            base * CFrame.new(0, 7.25, -1.5) * CFrame.Angles(math.rad(-18), 0, 0),
+        addPart(folder, wall.Kind, Vector3.new(CELL, 0.12 * SCALE, 3.4 * SCALE),
+            base * CFrame.new(0, 7.25 * SCALE, -1.5 * SCALE) * CFrame.Angles(math.rad(-18), 0, 0),
             stripe, Enum.Material.Fabric)
 
         for side, hasPost in ipairs(hasPosts) do
             if hasPost then
-                addPart(folder, wall.Kind, Vector3.new(0.3, 7.8, 0.3),
-                    base * CFrame.new(side == 1 and -0.85 or 0.85, 3.9, 0), TRIM, Enum.Material.Wood)
+                addPart(folder, wall.Kind, Vector3.new(0.3, 7.8, 0.3) * SCALE,
+                    base * CFrame.new((side == 1 and -0.85 or 0.85) * SCALE, 3.9 * SCALE, 0), TRIM, Enum.Material.Wood)
             end
         end
     end
@@ -212,11 +213,11 @@ local function drawWalls(model, building)
     folder.Parent = model
 end
 
--- Closed rooms get a roof by themselves. The layout editor hides this folder.
+-- Closed rooms get a roof by themselves; players can lay more. The layout editor hides this folder.
 local function drawRoof(model, building)
     local folder = newFolder(model, "Roof")
     local center = model:GetAttribute("Center")
-    local height = LayoutRules.FLOOR_HEIGHT + WALL_HEIGHT
+    local height = LayoutRules.FLOOR_HEIGHT + WALL_HEIGHT * SCALE
 
     local holes = getStairHoles(building)
 
@@ -224,19 +225,29 @@ local function drawRoof(model, building)
         local indoor = LayoutRules.GetIndoor(building, storey)
         local covered = {}
 
+        for place in pairs(building.Roofs) do
+            local z = tonumber(place:match(",(%d+)$"))
+
+            if LayoutRules.SplitZ(z) == storey then
+                indoor[place] = true
+            end
+        end
+
         for place in pairs(indoor) do
             local x, z = place:match("^(%d+),(%d+)$")
             local above = x .. "," .. math.floor(tonumber(z) + LayoutRules.STOREY_STEP)
 
             -- The floor above is roof enough.
             covered[place] = not holes[above]
-                and not (storey < building.Storeys and building.Floors[above]) or nil
+                and not (storey < building.Storeys and building.Floors[above])
+                and (building.Roofs[place] or DEFAULT_ROOF) or nil
         end
 
-        forEachRun(covered, storey, function(firstX, lastX, z)
+        forEachRun(covered, storey, function(firstX, lastX, z, id)
+            local roof = BuildCatalog.Get("Roofs", id)
             local frame, length = getRunFrame(center, firstX, lastX, z, height + 0.25)
             addPart(folder, "RoofPart", Vector3.new(length + 1, 0.5, CELL), frame,
-                ROOF, Enum.Material.Slate):SetAttribute("Storey", storey)
+                toColor(roof.Color), Enum.Material[roof.Material]):SetAttribute("Storey", storey)
         end)
 
         forEachRun(indoor, storey, function(firstX, lastX, z)
@@ -281,12 +292,13 @@ local function pay(playerProfile, cost)
     return true
 end
 
--- cells: { { X, Z }, ... }. id nil removes the floor.
-function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
-    local floor = type(id) == "string" and BuildCatalog.Get("Floors", id)
+-- group is "Floors" or "Roofs". cells: { { X, Z }, ... }. id nil removes them.
+function BuildingService:BuildCells(model, building, playerProfile, group, cells, id)
+    local piece = type(id) == "string" and BuildCatalog.Get(group, id)
+    local placed = building[group]
 
-    if type(cells) ~= "table" or #cells > MAX_PIECES or (id ~= nil and not floor) then
-        return false, "Invalid floor"
+    if type(cells) ~= "table" or #cells > MAX_PIECES or (id ~= nil and not piece) then
+        return false, "Invalid piece"
     end
 
     local occupied = LayoutRules.GetOccupied(building)
@@ -299,16 +311,16 @@ function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
         end
 
         local place = cell.X .. "," .. cell.Z
-        local old = building.Floors[place]
+        local old = placed[place]
 
-        if not id and occupied[place] and LayoutRules.SplitZ(cell.Z) > 1 then
+        if group == "Floors" and not id and occupied[place] and LayoutRules.SplitZ(cell.Z) > 1 then
             return false, "Move the furniture off that floor first"
         end
 
         if old ~= id and not changes[place] then
             changes[place] = true
-            cost += (floor and floor.Price or 0)
-                - (old and math.floor(BuildCatalog.Get("Floors", old).Price * REFUND_SHARE) or 0)
+            cost += (piece and piece.Price or 0)
+                - (old and math.floor(BuildCatalog.Get(group, old).Price * REFUND_SHARE) or 0)
         end
     end
 
@@ -319,7 +331,7 @@ function BuildingService:BuildFloor(model, building, playerProfile, cells, id)
     end
 
     for place in pairs(changes) do
-        building.Floors[place] = id
+        placed[place] = id
     end
 
     drawFloors(model, building)

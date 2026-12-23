@@ -62,18 +62,18 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
 
     -- Owner sign between the street and the lot.
     local darkWood = Color3.fromRGB(74, 45, 31)
-    local sign = createPart(model, "OwnerSign", Vector3.new(11, 1.8, 0.35),
-        center + Vector3.new(-8.5, 4, -29.5), darkWood, Enum.Material.Wood)
+    local sign = createPart(model, "OwnerSign", Vector3.new(16, 3, 0.4),
+        center + Vector3.new(-26, 5.5, -37.5), darkWood, Enum.Material.Wood)
 
-    for _, x in ipairs({ -13, -4 }) do
-        createPart(model, "SignPost", Vector3.new(0.35, 4, 0.35),
-            center + Vector3.new(x, 2.4, -29.3), darkWood, Enum.Material.Wood)
+    for _, x in ipairs({ -33, -19 }) do
+        createPart(model, "SignPost", Vector3.new(0.5, 6.5, 0.5),
+            center + Vector3.new(x, 3.7, -37.2), darkWood, Enum.Material.Wood)
     end
 
     local gui = Instance.new("SurfaceGui")
     gui.Name = "OwnerSignGui"
     gui.Face = Enum.NormalId.Front
-    gui.CanvasSize = Vector2.new(1200, 180)
+    gui.CanvasSize = Vector2.new(1280, 240)
     gui.LightInfluence = 0
     gui.Parent = sign
 
@@ -87,8 +87,8 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile)
     label.Parent = gui
 
     local textConstraint = Instance.new("UITextSizeConstraint")
-    textConstraint.MinTextSize = 18
-    textConstraint.MaxTextSize = 48
+    textConstraint.MinTextSize = 40
+    textConstraint.MaxTextSize = 150
     textConstraint.Parent = label
 
     model.Parent = restaurantsFolder

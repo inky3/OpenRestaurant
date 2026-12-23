@@ -53,6 +53,7 @@ anyMeta.__call = function() return any end
 local vmeta = {}
 local function vec(x, y, z) return setmetatable({ X = x, Y = y, Z = z }, vmeta) end
 vmeta.__add = function(a, b) return vec(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end
+vmeta.__mul = function(a, k) return vec(a.X * k, a.Y * k, a.Z * k) end
 vmeta.__sub = function(a, b) return vec(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
 vmeta.__index = function(v, k)
     if k == "Magnitude" then return math.sqrt(v.X ^ 2 + v.Y ^ 2 + v.Z ^ 2) end
@@ -61,7 +62,7 @@ Vector3 = { new = vec }
 CFrame = {
     new = function(x, y, z)
         local p = y and vec(x, y, z) or x or vec(0, 0, 0)
-        return setmetatable({ Position = p }, { __mul = function(a) return a end })
+        return setmetatable({ Position = p }, { __mul = function(a) return a end, __sub = function(a) return a end, __add = function(a) return a end })
     end,
     lookAt = function(p) return { Position = p } end,
     Angles = function() return any end,
@@ -138,6 +139,7 @@ function methods:Clone()
     return c
 end
 function methods:ScaleTo() end
+function methods:GetScale() return 1 end
 function methods:SetNetworkOwner() end
 function methods:GetBoundingBox() return { Position = vec(0, 0, 0) }, vec(2, 2, 2) end
 function methods:GetPivot() return self._p.Pivot or any end
@@ -240,7 +242,7 @@ local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
 for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DishModel", "EmployeeRules", "EmployeeService", "FurnitureService", "IngredientCatalog", "KitchenRules", "KitchenService", "NameFilter", "Npc", "PartModels",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RestaurantManagementService",
-    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService" }) do
+    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "StandardMenu" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
 local templates = new("Folder", "Templates")
@@ -347,6 +349,12 @@ local ink = join("Ink", 1)
 claim(ink, 3)
 assert(model(ink), "claiming builds a restaurant")
 local id = data(ink).RestaurantId
+
+-- Every restaurant starts with one easy dish
+local menu = data(ink).Menu
+assert(#menu == 1 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
+assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = menu[1].RecipeId }))
+assert(#data(ink).Menu == 0 and not data(ink).HasLessons, "deleting the lesson dish ends the lessons")
 
 -- Menu
 math.randomseed(tonumber(arg and arg[1]) or 1)
@@ -565,6 +573,10 @@ for _, bad in ipairs({ { Edges = { { X = 14, Z = 1, Side = "N" } }, Kind = "Wall
     assert(not edit("BuildWalls", bad), "bad wall accepted")
 end
 
+assert(edit("BuildRoof", { Cells = { { X = 18, Z = 9 } }, Id = "Straw" }) and data(ink).Building.Roofs["18,9"] == "Straw")
+assert(not edit("BuildRoof", { Cells = { { X = 18, Z = 9 } }, Id = "Oak" }), "a floor is not a roof")
+assert(edit("BuildRoof", { Cells = { { X = 18, Z = 9 } } }) and not data(ink).Building.Roofs["18,9"])
+
 -- Growing: from level 3 customers order at the table and bills are printed
 local PlayerProfiles = require(folder.PlayerProfileService)
 PlayerProfiles:GetProfile(ink).Economy.Cash = 100
@@ -652,7 +664,7 @@ for _, entry in ipairs(default.Furniture) do
     assert(Layout.FindPath(default, entry), "cannot walk to: " .. entry.Id)
 end
 assert(not Layout.GetProblem(default) and not next(Layout.GetIndoor(default, 1)), "the stand is open air")
-local walled = { Level = 4, Storeys = 1, Floors = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
+local walled = { Level = 4, Storeys = 1, Floors = {}, Roofs = {}, Walls = {}, Furniture = { { Uid = 1, Id = "CafeTable", X = 10, Z = 10, R = 0 } } }
 local function wall(id, kind) walled.Walls[id] = kind and { Kind = kind, Paper = "Cream" } end
 for x = 9, 14 do wall(x .. ",9,N", "Wall") wall(x .. ",15,N", "Window") end
 for z = 9, 14 do wall("9," .. z .. ",W", "Wall") wall("15," .. z .. ",W", "Wall") end
@@ -706,7 +718,7 @@ q, why2 = Kitchen.Judge(recipe, {}) assert(q == 0 and why2:find("Where"))
 
 -- Stairs in every direction lead up and down
 for rotation = 0, 3 do
-    local b = { Level = 4, Storeys = 2, Floors = {}, Walls = {}, Furniture = {
+    local b = { Level = 4, Storeys = 2, Floors = {}, Roofs = {}, Walls = {}, Furniture = {
         { Uid = 1, Id = "Stairs", X = 12, Z = 12, R = rotation }, { Uid = 2, Id = "Plant", X = 5, Z = 125, R = 0 },
         { Uid = 3, Id = "Plant", X = 25, Z = 25, R = 0 } } }
     for x = 1, 28 do for z = 101, 128 do b.Floors[x .. "," .. z] = "Oak" end end
@@ -716,6 +728,25 @@ for rotation = 0, 3 do
     local down = assert(Layout.FindPath(b, b.Furniture[3], nil, nil, top.X, top.Z, top.Y + 3.6))
     assert(down[1].Y == Layout.STOREY_HEIGHT and down[#down].Y == 0, "and down again")
 end
+
+-- The standard menu unlocks one dish at a time, and every dish is worth serving
+local Standard = require(folder.StandardMenu)
+local lessons = { Menu = { Items = {} } }
+Standard.Start(lessons)
+Standard.Start(lessons)
+assert(#lessons.Menu.Items == 1)
+assert(not Standard.OnServed(lessons, lessons.Menu.Items[1], 0.2), "badly cooked food teaches nothing")
+while not Standard.IsFinished(lessons) do
+    local newest = lessons.Menu.Items[#lessons.Menu.Items]
+    assert(Standard.GetTip(lessons, newest))
+    assert(require(folder.CookingRules).GetTaste(newest) >= 2.8, newest.Name)
+    Standard.OnServed(lessons, newest, 1)
+    assert(not Standard.OnServed(lessons, newest, 1), "a dish unlocks only one other")
+end
+assert(#lessons.Menu.Items == 10)
+local skipped = { Menu = { Items = {} } }
+Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
+assert(#skipped.Menu.Items == 10 and Standard.IsFinished(skipped))
 
 -- Taste
 local Rules = require(folder.CookingRules)

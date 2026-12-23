@@ -1,5 +1,5 @@
 
--- Floors, walls and wallpaper that players can build with. Prices are per piece.
+-- Floors, roofs, walls and wallpaper that players can build with. Prices are per piece.
 local BuildCatalog = {
     Floors = {
         { Id = "Oak", Name = "Oak planks", Price = 5, Color = { 168, 124, 82 }, Material = "WoodPlanks" },
@@ -10,6 +10,14 @@ local BuildCatalog = {
         { Id = "Marble", Name = "Marble", Price = 12, Color = { 236, 232, 226 }, Material = "Marble" },
         { Id = "RedCarpet", Name = "Red carpet", Price = 8, Color = { 146, 44, 48 }, Material = "Fabric" },
         { Id = "GreenCarpet", Name = "Green carpet", Price = 8, Color = { 52, 92, 74 }, Material = "Fabric" },
+    },
+
+    Roofs = {
+        { Id = "Slate", Name = "Slate roof", Price = 8, Color = { 92, 66, 56 }, Material = "Slate" },
+        { Id = "RedTile", Name = "Red roof", Price = 8, Color = { 170, 72, 54 }, Material = "Brick" },
+        { Id = "GreenTile", Name = "Green roof", Price = 8, Color = { 70, 112, 84 }, Material = "Slate" },
+        { Id = "Wood", Name = "Wooden roof", Price = 8, Color = { 150, 108, 70 }, Material = "WoodPlanks" },
+        { Id = "Straw", Name = "Straw roof", Price = 6, Color = { 208, 176, 106 }, Material = "Grass" },
     },
 
     -- Blocks: nobody can walk through. Closes: counts as a side of a room.
@@ -42,7 +50,7 @@ for group, list in pairs(BuildCatalog) do
     end
 end
 
--- group is "Floors", "Walls" or "Papers"
+-- group is "Floors", "Roofs", "Walls" or "Papers"
 function BuildCatalog.Get(group, id)
     return byId[group][id]
 end

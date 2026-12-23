@@ -1,10 +1,11 @@
 
 -- The building grid of a plot. The server and the layout editor use the same rules.
 --
--- A building is { Level, Storeys, Furniture, Floors, Walls }:
+-- A building is { Level, Storeys, Furniture, Floors, Roofs, Walls }:
 --   Furniture  list of { Uid, Id, X, Z, R }. X and Z are the lowest cell the item
 --              covers, R is the number of quarter turns.
 --   Floors     ["x,z"] = floor id
+--   Roofs      ["x,z"] = roof id. Closed rooms get a roof without this.
 --   Walls      ["x,z,N"] or ["x,z,W"] = { Kind, Paper }. N is the edge at the front
 --              of a cell (towards the street), W the edge at its low-X side.
 -- X = 1, Z = 1 is a front corner of the plot. Smaller levels use the front middle of it.
@@ -14,13 +15,17 @@
 local BuildCatalog = require(script.Parent.BuildCatalog)
 local FurnitureCatalog = require(script.Parent.FurnitureCatalog)
 
+-- Furniture and walls are designed for 2-stud cells and enlarged by this.
+local SCALE = 1.25
+
 local LayoutRules = {
-    CELL = 2,
+    SCALE = SCALE,
+    CELL = 2 * SCALE,
     COLUMNS = 28,
     ROWS = 28,
     FLOOR_HEIGHT = 0.6, -- above the middle of the plot
     MAX_ITEMS = 250,
-    STOREY_HEIGHT = 9.6,
+    STOREY_HEIGHT = 9.6 * SCALE,
     STOREY_STEP = 100, -- added to Z per storey
     STOREY_LEVEL = 2, -- from here more storeys can be bought
     STOREY_PRICES = { 0, 25000, 300000 },
@@ -32,6 +37,9 @@ local LayoutRules = {
         { Name = "Big restaurant", Columns = 28, Rows = 28, Price = 15000 },
     },
 }
+
+-- Where customers appear, in studs from the middle of the plot
+LayoutRules.STREET_Z = -(LayoutRules.ROWS * LayoutRules.CELL / 2 + 3)
 
 local COLUMNS, ROWS, CELL = LayoutRules.COLUMNS, LayoutRules.ROWS, LayoutRules.CELL
 local STEP = LayoutRules.STOREY_STEP

@@ -430,4 +430,24 @@ food("basil", function(m)
     end
 end)
 
+food("water", function(m)
+    disc(m, 0.7, 0.3, { 0, 0.15, 0 }, Color3.fromRGB(150, 205, 235), Material.Glass).Transparency = 0.35
+end)
+
+food("tea", function(m)
+    disc(m, 0.7, 0.3, { 0, 0.15, 0 }, Color3.fromRGB(206, 104, 40))
+end)
+
+food("ice", function(m)
+    for index = 0, 2 do
+        add(m, { 0.26, 0.26, 0.26 }, { math.cos(index * 2.1) * 0.17, 0.14, math.sin(index * 2.1) * 0.17 },
+            Color3.fromRGB(222, 240, 250), Material.Ice, { 10, index * 40, 15 })
+    end
+end)
+
+food("lime", function(m)
+    disc(m, 0.5, 0.09, { 0, 0.05, 0 }, Color3.fromRGB(92, 158, 62))
+    disc(m, 0.4, 0.11, { 0, 0.05, 0 }, Color3.fromRGB(206, 226, 140))
+end)
+
 return PartModels

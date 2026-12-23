@@ -161,7 +161,8 @@ end
 
 local function work(model, profile, employee, index)
     -- Chefs start in a row at the entrance.
-    local start = model:GetAttribute("Center") + Vector3.new(1, STANDING_HEIGHT, -28 + index * 2)
+    local x, z = LayoutRules.GetCellCenter(15, index)
+    local start = model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z)
     local npc, humanoid = Npc.Create(
         model, "Chef", start, WALK_SPEED * EmployeeRules.GetStats(employee).Speed,
         Color3.fromRGB(245, 245, 242), Color3.fromRGB(50, 52, 60)

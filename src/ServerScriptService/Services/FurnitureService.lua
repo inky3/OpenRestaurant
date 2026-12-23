@@ -53,6 +53,7 @@ local function buildItem(item)
     end
 
     built.WorldPivot = CFrame.new()
+    built:ScaleTo(built:GetScale() * LayoutRules.SCALE)
 
     return built
 end
@@ -75,7 +76,7 @@ local function addToRestaurant(model, entry)
         local station = Instance.new("Part")
         station.Name = "Station"
         station.Size = Vector3.new(1, 1, 1)
-        station.CFrame = CFrame.new(0, 3, 0)
+        station.CFrame = CFrame.new(0, 3 * LayoutRules.SCALE, 0)
         station.Transparency = 1
         station.CanCollide = false
         station.Anchored = true

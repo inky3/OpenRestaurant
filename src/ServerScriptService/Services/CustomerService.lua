@@ -7,6 +7,7 @@ local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local StandardMenu = require(script.Parent.StandardMenu)
 
 local CustomerService = {
     -- KitchenService sets these.
@@ -16,13 +17,14 @@ local CustomerService = {
     OnNoSeat = nil, -- (model)
 }
 
-local WALK_SPEED = 10
+local WALK_SPEED = 12
 local EATING_SECONDS = 6
 local MAX_SALES_HISTORY = 50
+local LESSON_CHANCE = 0.7 -- how often a customer picks the dish the player is learning
 local SEAT_PATIENCE_SECONDS = 20
 local SIT_ANIMATION = "rbxassetid://2506281703"
 
-local OUTSIDE = Vector3.new(1, 3.5, -30.5)
+local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
 
@@ -55,13 +57,16 @@ local function getState(model)
     return state
 end
 
-local function chooseDish(menu)
+local function chooseDish(profile)
     local affordable = {}
 
-    for _, recipe in ipairs(menu) do
+    for _, recipe in ipairs(profile.Menu.Items) do
         local budget = CookingRules.GetFairPrice(recipe) * (1 + math.random() * 0.6)
 
-        if recipe.Price <= budget then
+        if recipe.Price <= budget and StandardMenu.GetTip(profile, recipe)
+            and math.random() < LESSON_CHANCE then
+            return recipe
+        elseif recipe.Price <= budget then
             table.insert(affordable, recipe)
         end
     end
@@ -109,7 +114,7 @@ local function waitForFood(npc, order)
     prompt.ActionText = "Serve"
     prompt.ObjectText = order.Recipe.Name
     prompt.RequiresLineOfSight = false
-    prompt.MaxActivationDistance = 9
+    prompt.MaxActivationDistance = 11
     prompt.Parent = npc.HumanoidRootPart
 
     prompt.Triggered:Connect(function(player)
@@ -184,7 +189,7 @@ local function findCashierPath(building)
             local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
             local angle = math.rad(entry.R * 90)
             local path = LayoutRules.FindPath(
-                building, entry, x - math.sin(angle) * 2, z - math.cos(angle) * 2
+                building, entry, x - math.sin(angle) * LayoutRules.CELL, z - math.cos(angle) * LayoutRules.CELL
             )
 
             if path then
@@ -328,7 +333,7 @@ local function visit(model, profile, visitor)
 
     local seatOffset = seat.Position - center
 
-    local recipe = chooseDish(profile.Menu.Items)
+    local recipe = chooseDish(profile)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
     local order
 
@@ -578,6 +583,14 @@ function CustomerService:Init()
             end
 
             for _, model in ipairs(Workspace.Restaurants:GetChildren()) do
+                local profile = RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId"))
+
+                -- For the money and stars on the player's screen
+                if profile then
+                    model:SetAttribute("Stars", profile.Ratings.Stars)
+                    model:SetAttribute("Balance", profile.Business.Balance)
+                end
+
                 if model:GetAttribute("IsOpen") then
                     trySpawn(model)
                 end

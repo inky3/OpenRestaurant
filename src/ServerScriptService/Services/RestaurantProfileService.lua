@@ -6,6 +6,7 @@ local RestaurantProfileTemplate = require(
 )
 
 local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
+local StandardMenu = require(script.Parent:WaitForChild("StandardMenu"))
 
 local RestaurantProfileService = {}
 
@@ -46,6 +47,9 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile)
     end
 
     profile.Building.Storeys = profile.Building.Storeys or 1
+    profile.Building.Roofs = profile.Building.Roofs
+        or profile.Building.Level == 1 and deepCopy(RestaurantProfileTemplate.Building.Roofs) or {}
+    StandardMenu.Start(profile)
     profile.Ratings.Stars = profile.Ratings.Stars or 0
 
     local restaurantId = profile.Identity.RestaurantId

@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 
 local PlotService = {}
 
@@ -12,8 +13,8 @@ local RestaurantService = require(
 )
 
 local PLOT_COUNT = GameConfig.MAX_PLAYERS
-local PLOT_SIZE = 64
-local PLOT_SPACING = 90
+local PLOT_SIZE = 80
+local PLOT_SPACING = 110
 local COLUMNS = 5
 
 local claimedPlots = {}
@@ -44,7 +45,7 @@ local function createPlot(plotId)
     sign.Name = "PlotSign"
     sign.Size = UDim2.fromOffset(120, 34)
     sign.StudsOffset = Vector3.new(0, 4, 0)
-    sign.MaxDistance = 55
+    sign.MaxDistance = 90
     sign.AlwaysOnTop = false
     sign.Adornee = plot
     sign.Parent = plot
@@ -67,7 +68,7 @@ local function createPlot(plotId)
     prompt.ObjectText = "Restaurant Plot " .. plotId
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.HoldDuration = 1
-    prompt.MaxActivationDistance = 12
+    prompt.MaxActivationDistance = 25
     prompt.Parent = plot
 
     prompt.Triggered:Connect(function(player)
@@ -102,7 +103,7 @@ local function createPlot(plotId)
 
         -- The building appears around the player, so move them to the entrance.
         if player.Character then
-            local door = plot.Position + Vector3.new(0, 4, -30)
+            local door = plot.Position + Vector3.new(0, 4, LayoutRules.STREET_Z)
             player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
         end
 

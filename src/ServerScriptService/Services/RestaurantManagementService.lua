@@ -54,6 +54,10 @@ local LayoutRules = require(
     ReplicatedStorage.Shared.LayoutRules
 )
 
+local StandardMenu = require(
+    Services:WaitForChild("StandardMenu")
+)
+
 local NameFilter = require(
     Services:WaitForChild("NameFilter")
 )
@@ -76,6 +80,7 @@ local BUILD_ACTIONS = {
     MoveFurniture = true,
     SellFurniture = true,
     BuildFloor = true,
+    BuildRoof = true,
     BuildWalls = true,
     Upgrade = true,
     BuyStorey = true,
@@ -130,6 +135,7 @@ local function getRestaurantData(player)
             PlayerCash = playerCash,
 
             Menu = profile.Menu.Items,
+            HasLessons = not StandardMenu.IsFinished(profile),
             Building = profile.Building,
             Inventory = displayedInventory,
             SalesHistory = profile.SalesHistory,
@@ -298,8 +304,12 @@ function RestaurantManagementService:Init()
             elseif action == "SellFurniture" then
                 success, problem = FurnitureService:Sell(model, building, playerProfile, data.Uid)
             elseif action == "BuildFloor" then
-                success, problem = BuildingService:BuildFloor(
-                    model, building, playerProfile, data.Cells, data.Id
+                success, problem = BuildingService:BuildCells(
+                    model, building, playerProfile, "Floors", data.Cells, data.Id
+                )
+            elseif action == "BuildRoof" then
+                success, problem = BuildingService:BuildCells(
+                    model, building, playerProfile, "Roofs", data.Cells, data.Id
                 )
             elseif action == "BuildWalls" then
                 success, problem = BuildingService:BuildWalls(
@@ -497,13 +507,20 @@ function RestaurantManagementService:Init()
         end
 
         if action == "DeleteRecipe" then
-            local _, index = findRecipe(profile, data.RecipeId)
+            local recipe, index = findRecipe(profile, data.RecipeId)
 
             if not index then
                 return false, "Recipe not found"
             end
 
             table.remove(profile.Menu.Items, index)
+            StandardMenu.OnDeleted(profile, recipe)
+            updateMenuSize(player, profile)
+            return true, getRestaurantData(player)
+        end
+
+        if action == "SkipLessons" then
+            StandardMenu.Skip(profile)
             updateMenuSize(player, profile)
             return true, getRestaurantData(player)
         end

@@ -1,5 +1,5 @@
 -- A new restaurant is a food stand: a covered counter with tables outside.
-local floors, walls = {}, {}
+local floors, roofs, walls = {}, {}, {}
 
 for x = 9, 20 do
     for z = 1, 7 do
@@ -10,12 +10,13 @@ end
 for x = 9, 16 do
     for z = 6, 10 do
         floors[x .. "," .. z] = "Oak"
+        roofs[x .. "," .. z] = "Slate"
     end
 
     walls[x .. ",11,N"] = { Kind = "Wall", Paper = "Sage" }
 end
 
-for x = 10, 15 do
+for x = 9, 16 do
     walls[x .. ",6,N"] = { Kind = "Awning", Paper = "Sage" }
 end
 
@@ -68,6 +69,7 @@ local RestaurantProfileTemplate = {
         Level = 1,
         Storeys = 1,
         Floors = floors,
+        Roofs = roofs,
         Walls = walls,
         Furniture = {
             { Uid = 1, Id = "Fridge", X = 9, Z = 9, R = 0 },

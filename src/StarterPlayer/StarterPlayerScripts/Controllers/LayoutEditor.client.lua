@@ -32,9 +32,10 @@ local ghost, arrow
 -- What the ghost shows: { Id, X, Z, R, Uid }. Uid is set when moving placed furniture.
 local selection
 
--- "Furniture", "Floors" or "Walls"
+-- "Furniture", "Floors", "Roofs" or "Walls"
 local tab = "Furniture"
 local floorBrush = "Oak" -- nil removes
+local roofBrush = "Slate" -- nil removes
 local wallBrush = "Wall" -- nil removes
 local paperBrush = "Cream"
 local storey = 1 -- the one being edited
@@ -146,6 +147,10 @@ local function showHelp(problem)
     elseif tab == "Floors" then
         status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag over the ground to "
             .. (floorBrush and "lay " .. BuildCatalog.Get("Floors", floorBrush).Name:lower() or "remove the floor")
+    elseif tab == "Roofs" then
+        status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag to "
+            .. (roofBrush and "lay a " .. BuildCatalog.Get("Roofs", roofBrush).Name:lower() or "remove the roof")
+            .. ". You see it when you are done."
     elseif tab == "Walls" then
         status.Text = "Wallet ฿" .. restaurant.PlayerCash .. "  •  Drag along the grid lines to "
             .. (wallBrush and "build: " .. BuildCatalog.Get("Walls", wallBrush).Name:lower() .. ", "
@@ -439,13 +444,15 @@ local function showPreview()
 
     local floor = getFloor()
 
-    if tab == "Floors" then
+    if tab ~= "Walls" then
+        local brush = tab == "Roofs" and roofBrush or tab == "Floors" and floorBrush
+
         for _, cell in ipairs(getDragCells()) do
             local x, z = LayoutRules.GetCellCenter(cell.X, cell.Z)
             table.insert(previews, makeLocalPart({
                 Size = Vector3.new(LayoutRules.CELL - 0.1, 0.1, LayoutRules.CELL - 0.1),
                 Position = floor + Vector3.new(x, 0.1, z),
-                Color = floorBrush and GREEN or RED,
+                Color = brush and GREEN or RED,
                 Transparency = 0.4,
             }))
         end
@@ -470,7 +477,7 @@ local function finishDrag()
         return
     end
 
-    local cells = tab == "Floors" and getDragCells()
+    local cells = tab ~= "Walls" and getDragCells()
     local edges = tab == "Walls" and getDragEdges()
     dragFrom, dragTo = nil, nil
     clearPreview()
@@ -478,7 +485,8 @@ local function finishDrag()
     local success
 
     if cells then
-        success = request("BuildFloor", { Cells = cells, Id = floorBrush })
+        success = tab == "Roofs" and request("BuildRoof", { Cells = cells, Id = roofBrush })
+            or tab == "Floors" and request("BuildFloor", { Cells = cells, Id = floorBrush })
     elseif edges and #edges > 0 then
         success = request("BuildWalls", { Edges = edges, Kind = wallBrush, Paper = paperBrush })
     end
@@ -490,6 +498,7 @@ end
 
 local function stopEditing()
     editing = false
+    player:SetAttribute("Editing", nil)
     selection = nil
     dragFrom, dragTo = nil, nil
     previews = {}
@@ -615,6 +624,7 @@ local function startEditing()
     end
 
     editing = true
+    player:SetAttribute("Editing", true)
     showStorey(1)
     openButton.Visible = false
     panel.Visible = true
@@ -669,6 +679,18 @@ showTab = function(name)
                 showHelp()
             end)
         end
+    elseif name == "Roofs" then
+        addShopButton("REMOVE", RED, function()
+            roofBrush = nil
+            showHelp()
+        end)
+
+        for _, roof in ipairs(BuildCatalog.Roofs) do
+            addShopButton(roof.Name .. "\n฿" .. roof.Price, toColor(roof.Color), function()
+                roofBrush = roof.Id
+                showHelp()
+            end)
+        end
     else
         addShopButton("REMOVE", RED, function()
             wallBrush = nil
@@ -692,9 +714,9 @@ showTab = function(name)
     end
 end
 
-local TAB_SIZE = UDim2.new(0.2, -7, 1, 0)
+local TAB_SIZE = UDim2.new(1 / 6, -7, 1, 0)
 
-for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { "WALLS", "Walls" } }) do
+for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { "WALLS", "Walls" }, { "ROOF", "Roofs" } }) do
     makeButton(entry[1], TAB_SIZE, UDim2.new(), PANEL, tabRow).Activated:Connect(function()
         showTab(entry[2])
     end)
