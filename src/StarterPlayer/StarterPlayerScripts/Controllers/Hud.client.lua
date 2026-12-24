@@ -16,22 +16,22 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
-local INK = Color3.fromRGB(45, 35, 75)
-local WHITE = Color3.fromRGB(255, 255, 255)
-local YELLOW = Color3.fromRGB(255, 206, 74)
-local GREEN = Color3.fromRGB(64, 196, 116)
-local RED = Color3.fromRGB(240, 92, 88)
+local INK = Look.INK
+local WHITE = Look.WHITE
+local YELLOW = Look.YELLOW
+local GREEN = Color3.fromRGB(176, 214, 148)
+local RED = Color3.fromRGB(242, 164, 148)
 
 local FONT = Enum.Font.FredokaOne
 
 -- Key is what does the same on a keyboard.
 local BUTTONS = {
-    { Id = "Build", Icon = "🔨", Key = "B", Color = Color3.fromRGB(255, 158, 74) },
-    { Id = "Recipes", Icon = "📖", Key = "R", Color = Color3.fromRGB(80, 160, 246) },
-    { Id = "Order", Icon = "🚚", Color = Color3.fromRGB(46, 184, 184) },
-    { Id = "Staff", Icon = "👩‍🍳", Color = Color3.fromRGB(162, 112, 236) },
-    { Id = "Goals", Icon = "🎯", Color = Color3.fromRGB(242, 104, 150) },
-    { Id = "Manage", Icon = "📋", Key = "M", Color = Color3.fromRGB(94, 104, 190) },
+    { Id = "Build", Icon = "🔨", Key = "B", Color = Color3.fromRGB(252, 204, 150) },
+    { Id = "Recipes", Icon = "📖", Key = "R", Color = Color3.fromRGB(176, 212, 232) },
+    { Id = "Order", Icon = "🚚", Color = Color3.fromRGB(168, 220, 204) },
+    { Id = "Staff", Icon = "👩‍🍳", Color = Color3.fromRGB(218, 194, 232) },
+    { Id = "Goals", Icon = "🎯", Color = Color3.fromRGB(250, 190, 202) },
+    { Id = "Manage", Icon = "📋", Key = "M", Color = Color3.fromRGB(250, 226, 160) },
 }
 
 local function create(class, properties, parent)
@@ -55,10 +55,10 @@ local gui = create("ScreenGui", { Name = "HudUI", ResetOnSpawn = false, DisplayO
 
 local bar = create("Frame", {
     Name = "Bar",
-    Size = UDim2.fromOffset(604, 80),
-    Position = UDim2.new(0.5, 0, 1, -12),
+    Size = UDim2.fromOffset(618, 100),
+    Position = UDim2.new(0.5, 0, 1, -8),
     AnchorPoint = Vector2.new(0.5, 1),
-    BackgroundTransparency = 1,
+    BackgroundColor3 = Look.WOOD, -- a tray
     Visible = false,
 }, gui)
 create("UIListLayout", {
@@ -67,6 +67,9 @@ create("UIListLayout", {
     Padding = UDim.new(0, 8),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, bar)
+create("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }, bar)
+round(bar, 24)
+Look.Stroke(bar, INK, 3)
 FitScreen(bar)
 
 local function addButton(name, icon, text, color, callback)
@@ -77,7 +80,6 @@ local function addButton(name, icon, text, color, callback)
         Text = "",
     }, bar)
     round(button, 16)
-    Look.Stroke(button, WHITE, 3)
     Look.Edge(button, 80)
 
     create("TextLabel", {
@@ -95,9 +97,7 @@ local function addButton(name, icon, text, color, callback)
         Position = UDim2.new(0, 0, 1, -28),
         BackgroundTransparency = 1,
         Text = text,
-        TextColor3 = WHITE,
-        TextStrokeColor3 = INK,
-        TextStrokeTransparency = 0.4,
+        TextColor3 = INK,
         TextSize = 16,
         Font = FONT,
     }, button)
@@ -105,7 +105,7 @@ local function addButton(name, icon, text, color, callback)
         Name = "Badge",
         Size = UDim2.fromOffset(34, 24),
         Position = UDim2.new(1, -22, 0, -8),
-        BackgroundColor3 = RED,
+        BackgroundColor3 = Look.RED,
         Text = "",
         TextColor3 = WHITE,
         TextSize = 15,
@@ -188,7 +188,7 @@ local function addPill(name, color, x, y, width)
         Font = FONT,
     }, money)
     round(pill, 18)
-    Look.Stroke(pill, WHITE, 3)
+    Look.Stroke(pill, Look.WOOD, 3)
 
     return pill
 end
@@ -196,7 +196,7 @@ end
 local walletPill = addPill("Wallet", YELLOW, 0, 0, 168)
 local starPill = addPill("Stars", WHITE, 178, 0, 90)
 local tillPill = addPill("Till", WHITE, 0, 44, 268)
-local deliveryPill = addPill("Delivery", Color3.fromRGB(150, 226, 226), 0, 88, 268)
+local deliveryPill = addPill("Delivery", Color3.fromRGB(186, 226, 214), 0, 88, 268)
 
 -- In first person the mouse only turns the camera.
 local mouseHint = create("TextLabel", {
@@ -295,7 +295,7 @@ local function update()
     openLabel.Text = isOpen and "Close" or "Open"
     walletPill.Text = "👛 " .. Money(player:GetAttribute("Cash") or 0)
     tillPill.Text = "💰 Till: " .. Money(balance)
-    tillPill.BackgroundColor3 = balance > 0 and Color3.fromRGB(150, 236, 176) or WHITE
+    tillPill.BackgroundColor3 = balance > 0 and Color3.fromRGB(196, 226, 168) or WHITE
     starPill.Text = string.format("⭐ %.1f", model:GetAttribute("Stars") or 0)
     deliveryPill.Text = deliveryText or ""
     deliveryPill.Visible = deliveryText ~= nil

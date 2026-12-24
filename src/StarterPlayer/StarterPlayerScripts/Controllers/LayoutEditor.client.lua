@@ -877,7 +877,7 @@ end
 -- text is under the name: the price or what is missing.
 local function addCard(parent, name, text, color, picture, callback, extra)
     local card = create("TextButton", {
-        Name = "Card_" .. name, BackgroundColor3 = callback and Look.WHITE or Color3.fromRGB(226, 218, 226), Text = "", AutoButtonColor = callback ~= nil,
+        Name = "Card_" .. name, BackgroundColor3 = callback and Look.WHITE or Look.SAND, Text = "", AutoButtonColor = callback ~= nil,
     }, parent)
     Look.Round(card, 14)
     Look.Stroke(card, Look.LINE, 2)

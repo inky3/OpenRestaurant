@@ -9,8 +9,9 @@ local SoundService = game:GetService("SoundService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local InviteFriends = require(Shared:WaitForChild("InviteFriends"))
+local Look = require(Shared:WaitForChild("Look"))
 
-local ON_COLOR, OFF_COLOR = Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 116, 136)
+local ON_COLOR, OFF_COLOR = Look.CREAM, Look.GRAY
 local VOLUME = 0.12
 local LOAD_SECONDS = 15
 
@@ -42,6 +43,8 @@ local function addButton(name, icon, x, onPressed)
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0.5, 0)
     corner.Parent = button
+
+    Look.Stroke(button, Look.WOOD, 3)
 
     button.Activated:Connect(function()
         onPressed(button)

@@ -18,20 +18,21 @@ local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
 local IngredientCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("IngredientCatalog"))
 local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
+local Look = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Look"))
 local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
 
 local TOAST_SECONDS = 4
 local MANY_DIRTY_SEATS = 3
 local RESULT_SECONDS = 0.8
 
-local BACKGROUND = Color3.fromRGB(45, 35, 75)
-local PANEL = Color3.fromRGB(88, 74, 138)
-local ACCENT = Color3.fromRGB(255, 196, 61)
-local TEXT = Color3.fromRGB(255, 255, 255)
-local GREEN = Color3.fromRGB(84, 214, 134)
-local RED = Color3.fromRGB(255, 120, 112)
-local PAPER = Color3.fromRGB(255, 252, 242)
-local INK = Color3.fromRGB(45, 35, 60)
+local BACKGROUND = Look.WOOD
+local PANEL = Look.SAND
+local ACCENT = Look.YELLOW
+local TEXT = Look.WHITE
+local GREEN = Color3.fromRGB(164, 210, 134)
+local RED = Color3.fromRGB(244, 148, 130)
+local PAPER = Look.WHITE
+local INK = Look.INK
 
 local STEP_NAMES = {
     Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter", Case = "display case",
@@ -68,7 +69,7 @@ local function makeLabel(properties, parent)
         TextColor3 = TEXT,
         TextSize = 15,
         TextWrapped = true,
-        Font = Enum.Font.GothamBold,
+        Font = Look.FONT,
     }, parent)
 
     for key, value in pairs(properties) do
@@ -83,12 +84,12 @@ local function makeButton(text, size, color, parent, callback)
         Size = size,
         BackgroundColor3 = color,
         Text = text,
-        TextColor3 = color == PANEL and TEXT or BACKGROUND,
+        TextColor3 = INK,
         TextSize = 14,
         TextWrapped = true,
-        Font = Enum.Font.GothamBold,
+        Font = Look.FONT,
     }, parent)
-    round(button, 8)
+    round(button, 12)
     button.Activated:Connect(callback)
 
     return button
@@ -101,9 +102,11 @@ local hint = makeLabel({
     TextSize = 18,
     Position = UDim2.new(0.5, 0, 0, 8),
     AnchorPoint = Vector2.new(0.5, 0),
-    Font = Enum.Font.FredokaOne,
+    BackgroundColor3 = PAPER,
+    TextColor3 = INK,
 }, gui)
-round(hint, 14)
+round(hint, 18)
+Look.Stroke(hint, BACKGROUND, 3)
 FitScreen(hint)
 
 local toastLabel = makeLabel({
@@ -112,11 +115,11 @@ local toastLabel = makeLabel({
     Position = UDim2.new(0.5, 0, 0, 68),
     AnchorPoint = Vector2.new(0.5, 0),
     BackgroundColor3 = ACCENT,
-    TextColor3 = BACKGROUND,
-    Font = Enum.Font.FredokaOne,
+    TextColor3 = INK,
     Visible = false,
 }, gui)
-round(toastLabel, 14)
+round(toastLabel, 18)
+Look.Stroke(toastLabel, BACKGROUND, 3)
 FitScreen(toastLabel)
 
 local bill = create("Frame", {
@@ -127,7 +130,8 @@ local bill = create("Frame", {
     BackgroundColor3 = PAPER,
     Visible = false,
 }, gui)
-round(bill, 6)
+round(bill, 14)
+Look.Stroke(bill, Look.LINE, 3)
 FitScreen(bill)
 create("UIPadding", {
     PaddingTop = UDim.new(0, 10),
@@ -151,7 +155,7 @@ local function addBillText(text, size, color, font)
         TextSize = size,
         TextColor3 = color or INK,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Font = font or Enum.Font.GothamMedium,
+        Font = font or Look.BODY,
     }, bill)
 end
 
@@ -180,7 +184,7 @@ local function showBill()
     for index, name in ipairs(data.Dishes) do
         local isNow = index == data.Position
         addBillText((isNow and "👉 " or index < data.Position and "✓ " or "    ") .. name, isNow and 18 or 14,
-            index < data.Position and Color3.fromRGB(60, 130, 80) or INK, Enum.Font.GothamBold)
+            index < data.Position and Color3.fromRGB(60, 130, 80) or INK, Look.FONT)
     end
 
     addBillText(data.Method == "Fresh" and "Serve fresh" or "Method: " .. data.Method, 13)
@@ -195,31 +199,33 @@ local function showBill()
     end
 
     addBillText("- - - - - - - - - - - -", 13)
-    addBillText("👉 " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+    addBillText("👉 " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Look.FONT)
 
     -- The other bills they picked
     for index, waiting in ipairs(status.Queue) do
         addBillText((index == 1 and "NEXT  " or "          ") .. (waiting.SecondsLeft and "#" .. waiting.Number .. " " or "") .. waiting.Dish,
-            13, Color3.fromRGB(120, 100, 130), Enum.Font.GothamBold)
+            13, Look.MUTED, Look.FONT)
     end
 
     if data.Tip then
-        addBillText("NEW: " .. data.Tip, 13, Color3.fromRGB(50, 105, 130), Enum.Font.GothamMedium)
+        addBillText("NEW: " .. data.Tip, 13, Color3.fromRGB(50, 105, 130), Look.BODY)
     end
 end
 
 ---------------------------------------------------------------- fridge and bill list
 
 local window = create("Frame", {
-    Size = UDim2.new(0.9, 0, 0.7, 0),
-    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.new(0.9, 0, 0.68, 0),
+    Position = UDim2.fromScale(0.5, 0.49),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = BACKGROUND,
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(600, 460) }, window)
 FitScreen(window)
-round(window, 12)
+round(window, 22)
+Look.Stroke(window, INK, 3)
+Look.Awning(window, Look.INDIGO, -21)
 
 local windowTitle = makeLabel({
     Size = UDim2.new(1, -70, 0, 40),
@@ -364,7 +370,7 @@ function showFridge()
 
     for name, button in pairs(fridgeTabs) do
         button.BackgroundColor3 = name == fridgeTab and ACCENT or PANEL
-        button.TextColor3 = name == fridgeTab and INK or TEXT
+        button.TextColor3 = INK
         button.Text = ({ Menu = "ON YOUR MENU", Other = "NOT USED", Locked = "🔒 LOCKED" })[name] .. " (" .. counts[name] .. ")"
     end
 end
@@ -394,7 +400,7 @@ local function addBillCard(data, order)
             BackgroundTransparency = 1,
             TextColor3 = INK,
             TextXAlignment = Enum.TextXAlignment.Left,
-            Font = font or Enum.Font.GothamBold,
+            Font = font or Look.FONT,
         }, card)
     end
 
@@ -410,7 +416,7 @@ local function addBillCard(data, order)
 
     addText(table.concat(data.Dishes, "\n+ "), #data.Dishes > 1 and 14 or 18, UDim2.fromOffset(68, 4), UDim2.new(1, -78, 0, 44))
     addText((data.Method == "Fresh" and "No cooking" or data.Method) .. "   " .. Money(data.Price), 14,
-        UDim2.fromOffset(12, 48), UDim2.new(1, -24, 0, 18), Enum.Font.GothamMedium)
+        UDim2.fromOffset(12, 48), UDim2.new(1, -24, 0, 18), Look.BODY)
 
     for index, id in ipairs(data.Ingredients) do
         if index <= 5 then
@@ -433,7 +439,7 @@ local function addBillCard(data, order)
 
     if data.Taken then
         local taken = addText(data.Place and (data.Place == 1 and "✓ YOURS  •  cook this first" or "✓ YOURS  •  number " .. data.Place) or "A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
-        taken.TextColor3 = Color3.fromRGB(130, 70, 170)
+        taken.TextColor3 = Look.PURPLE
     end
 end
 
@@ -680,7 +686,10 @@ local function refresh()
     end
 end
 
--- Hides a roof while the player is under it. Otherwise the camera has to stay below.
+-- A roof is a little see-through while the player is under it, and only for this player.
+-- From 0.25 on the camera goes through it.
+local UNDER_ROOF = 0.2
+
 local function updateRoofs()
     local character = player.Character
     local restaurants = Workspace:FindFirstChild("Restaurants")
@@ -704,7 +713,7 @@ local function updateRoofs()
         end
 
         for _, part in ipairs(parts) do
-            part.LocalTransparencyModifier = isUnder and 1 or 0
+            part.LocalTransparencyModifier = isUnder and UNDER_ROOF or 0
         end
     end
 end
@@ -792,6 +801,7 @@ local trailLabel = makeLabel({
     Position = UDim2.new(0.5, 0, 1, -252),
     AnchorPoint = Vector2.new(0.5, 0),
     RichText = true,
+    BackgroundColor3 = INK,
     TextSize = 18,
     Visible = false,
 }, gui)
@@ -889,13 +899,14 @@ local cookView = create("Frame", {
 local endFocus -- below
 local isAdding = false -- the cards are there
 
-local backButton = makeButton("‹ BACK", UDim2.fromOffset(120, 42), Color3.fromRGB(255, 255, 255), cookView, function()
+local backButton = makeButton("‹ BACK", UDim2.fromOffset(120, 42), PAPER, cookView, function()
     endFocus()
 end)
 backButton.Name = "Back"
 backButton.Modal = true -- frees the mouse in first person
 backButton.TextColor3 = INK
 backButton.Position = UDim2.new(0, 14, 0.5, -164)
+Look.Stroke(backButton, BACKGROUND, 3)
 FitScreen(backButton)
 
 local cards = create("Frame", {
@@ -923,13 +934,12 @@ local function addCard(line, order)
     local id = line.Id
     local ingredient = ingredientsById[id]
     local isNext = isNextHere(line)
-    local card = makeButton(ingredient.Name, UDim2.new(), isNext and Color3.fromRGB(255, 246, 226) or Color3.fromRGB(120, 112, 140), cards, function()
+    local card = makeButton(ingredient.Name, UDim2.new(), isNext and Color3.fromRGB(255, 246, 226) or Look.SAND, cards, function()
         event:FireServer("AddItem", id)
     end)
 
     card.Name = "Card_" .. id
     card.LayoutOrder = order
-    card.TextColor3 = isNext and INK or TEXT
     card.TextSize = 13
     card.TextWrapped = true
     card.TextYAlignment = Enum.TextYAlignment.Bottom

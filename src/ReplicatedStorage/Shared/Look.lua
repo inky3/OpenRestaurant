@@ -6,27 +6,30 @@ local Look = {
     FONT = Enum.Font.FredokaOne, -- titles, numbers and buttons
     BODY = Enum.Font.GothamMedium,
 
-    WHITE = Color3.fromRGB(255, 255, 255),
-    CREAM = Color3.fromRGB(255, 247, 232),
-    SAND = Color3.fromRGB(246, 226, 198), -- a button that is off
-    LINE = Color3.fromRGB(232, 216, 194),
-    INK = Color3.fromRGB(58, 42, 82),
-    MUTED = Color3.fromRGB(122, 106, 138),
-    GREEN = Color3.fromRGB(46, 174, 96),
-    RED = Color3.fromRGB(226, 74, 74),
-    ORANGE = Color3.fromRGB(240, 128, 40),
-    YELLOW = Color3.fromRGB(255, 200, 64),
-    BLUE = Color3.fromRGB(52, 132, 226),
-    TEAL = Color3.fromRGB(20, 152, 160),
-    PINK = Color3.fromRGB(226, 78, 132),
-    PURPLE = Color3.fromRGB(142, 88, 208),
-    INDIGO = Color3.fromRGB(86, 96, 204),
-    GRAY = Color3.fromRGB(112, 110, 140),
+    -- The same warm colors as the smooth models: cream, wood, and soft shop-front colors
+    WHITE = Color3.fromRGB(255, 253, 246),
+    CREAM = Color3.fromRGB(255, 244, 224),
+    SAND = Color3.fromRGB(245, 222, 186), -- a button that is off
+    LINE = Color3.fromRGB(230, 204, 166),
+    INK = Color3.fromRGB(84, 52, 40),
+    MUTED = Color3.fromRGB(136, 102, 82),
+    WOOD = Color3.fromRGB(168, 112, 74), -- around windows
+    GREEN = Color3.fromRGB(98, 152, 78),
+    RED = Color3.fromRGB(204, 82, 70),
+    ORANGE = Color3.fromRGB(218, 120, 58),
+    YELLOW = Color3.fromRGB(255, 210, 112),
+    BLUE = Color3.fromRGB(84, 138, 176),
+    TEAL = Color3.fromRGB(64, 144, 132),
+    PINK = Color3.fromRGB(210, 98, 118),
+    PURPLE = Color3.fromRGB(148, 108, 160),
+    INDIGO = Color3.fromRGB(196, 92, 72), -- the first page
+    GRAY = Color3.fromRGB(138, 118, 106),
 }
 
 local EDGE = 5 -- pixels of the darker line under a button
-local HEADER = 58
+local HEADER = 64
 local RAIL = 88
+local STRIPES = 20 -- of an awning
 
 function Look.Create(class, properties, parent)
     local object = Instance.new(class)
@@ -86,7 +89,7 @@ end
 -- The darker line at the bottom that makes a button look thick
 function Look.Edge(object, height)
     local from = 1 - EDGE / height
-    local shade = Color3.fromRGB(200, 200, 208)
+    local shade = Color3.fromRGB(214, 196, 184)
 
     create("UIGradient", {
         Rotation = 90,
@@ -100,6 +103,30 @@ end
 -- White or dark, whatever can be read on the color
 function Look.GetTextColor(color)
     return (color == Look.SAND or color == Look.WHITE or color == Look.YELLOW or color == Look.CREAM) and Look.INK or Look.WHITE
+end
+
+-- A striped awning over the top edge, like on a shop, 26 high. Returns the stripes that have the color.
+function Look.Awning(parent, color, y)
+    local awning = create("Frame", {
+        Name = "Awning", Position = UDim2.fromOffset(-8, y), Size = UDim2.new(1, 16, 0, 26), BackgroundTransparency = 1,
+        ClipsDescendants = true,
+    }, parent)
+    local colored = {}
+
+    for index = 1, STRIPES do
+        -- Only the lower corners are round: the upper ones are cut off.
+        local stripe = create("Frame", {
+            Position = UDim2.new((index - 1) / STRIPES, 0, 0, -14), Size = UDim2.new(1 / STRIPES, 0, 1, 14),
+            BackgroundColor3 = index % 2 == 0 and Look.WHITE or color, BorderSizePixel = 0,
+        }, awning)
+        Look.Round(stripe, 11)
+
+        if index % 2 == 1 then
+            table.insert(colored, stripe)
+        end
+    end
+
+    return colored
 end
 
 -- height: only needed when Size in properties has none in pixels.
@@ -130,26 +157,27 @@ function Look.Window(gui, name, size, maxSize, tabs, onTab)
     local frame = create("Frame", {
         Name = name,
         Size = size,
-        Position = UDim2.fromScale(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 5), -- room for the awning
         AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundColor3 = Look.INDIGO,
+        BackgroundColor3 = Look.WOOD,
         Active = true, -- clicks do not go through it
         Visible = false,
     }, gui)
     create("UISizeConstraint", { MaxSize = maxSize }, frame)
     FitScreen(frame)
     Look.Round(frame, 24)
-    Look.Stroke(frame, Look.WHITE, 4)
+    Look.Stroke(frame, Look.INK, 3)
 
     local window = { Frame = frame, Tabs = {} }
+    local stripes = Look.Awning(frame, Look.INDIGO, -13)
 
     window.Title = Look.Text(frame, "", 28, Look.WHITE, {
-        Name = "Title", Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -300, 0, HEADER),
+        Name = "Title", Position = UDim2.fromOffset(22, 13), Size = UDim2.new(1, -300, 0, HEADER - 13),
     })
 
     window.Wallet = Look.Text(frame, "", 19, Look.INK, {
         Name = "Wallet",
-        Position = UDim2.new(1, -70, 0, 11),
+        Position = UDim2.new(1, -70, 0, 20),
         AnchorPoint = Vector2.new(1, 0),
         Size = UDim2.fromOffset(170, 38),
         BackgroundTransparency = 0,
@@ -159,7 +187,7 @@ function Look.Window(gui, name, size, maxSize, tabs, onTab)
     Look.Round(window.Wallet, 19)
 
     window.Close = Look.Button(frame, "X", Look.RED, {
-        Name = "Close", Size = UDim2.fromOffset(44, 42), Position = UDim2.new(1, -56, 0, 9), TextSize = 22,
+        Name = "Close", Size = UDim2.fromOffset(44, 42), Position = UDim2.new(1, -56, 0, 17), TextSize = 22,
         Modal = true, -- frees the mouse in first person while it is on screen
     }, function() end)
 
@@ -213,10 +241,12 @@ function Look.Window(gui, name, size, maxSize, tabs, onTab)
 
     -- Colors the window, and marks the open tab.
     function window.Show(openTab, color)
-        frame.BackgroundColor3 = color
+        for _, stripe in ipairs(stripes) do
+            stripe.BackgroundColor3 = color
+        end
 
         for tabName, button in pairs(window.Tabs) do
-            button.BackgroundColor3 = tabName == openTab and Look.CREAM or color:Lerp(Look.INK, 0.25)
+            button.BackgroundColor3 = tabName == openTab and Look.CREAM or Look.WOOD:Lerp(Look.INK, 0.35)
             button.Label.TextColor3 = tabName == openTab and Look.INK or Look.WHITE
         end
     end

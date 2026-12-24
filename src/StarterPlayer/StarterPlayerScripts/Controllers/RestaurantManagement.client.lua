@@ -379,7 +379,7 @@ local function renderHome()
 
     Look.Round(addLabel(body, "💡  " .. tip, 17, nil, {
         Size = UDim2.new(1, 0, 0, 44), TextWrapped = true, TextXAlignment = CENTER,
-        BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(255, 232, 160),
+        BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(255, 230, 170),
     }), 12)
     renderRankings()
 end
@@ -750,7 +750,7 @@ local function renderStaff()
 
     for _, place in ipairs(HiringRules.PLACES) do
         if not isPlaceOpen(place) then
-            local card = create("Frame", { Name = "Locked", BackgroundColor3 = Color3.fromRGB(222, 214, 226) }, grid)
+            local card = create("Frame", { Name = "Locked", BackgroundColor3 = Look.SAND }, grid)
             Look.Round(card, 14)
             addLabel(card, "🔒", 36, nil, { Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 50), TextXAlignment = CENTER })
             addLabel(card, table.concat(getMissing(place), "\n"), 16, nil, {

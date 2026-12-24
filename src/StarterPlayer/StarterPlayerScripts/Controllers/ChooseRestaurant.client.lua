@@ -40,7 +40,7 @@ window.Show(nil, Look.INDIGO)
 window.Frame.Visible = true -- the whole gui is turned on and off instead
 
 local back = Look.Button(window.Frame, "← BACK", Look.SAND, {
-    Name = "Back", Size = UDim2.fromOffset(110, 42), Position = UDim2.new(1, -176, 0, 9), Visible = false,
+    Name = "Back", Size = UDim2.fromOffset(110, 42), Position = UDim2.new(1, -176, 0, 17), Visible = false,
 }, function() end)
 
 local busy = false
