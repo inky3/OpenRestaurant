@@ -119,7 +119,8 @@ local function fly(data, item, wait)
         return -- too far away to be here
     end
 
-    local model = PartModels.Food[item.Id]()
+    -- Untouched food still looks like it does in the fridge.
+    local model = (item.Chopped or item.Heat > 0) and PartModels.Food[item.Id]() or PartModels.Raw[item.Id]()
     local start = data.From.Position + Vector3.new(0, 0.8, 0)
     local time = 0
 

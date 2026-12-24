@@ -38,7 +38,7 @@ local LATE_SECONDS = 0.4 -- a press at the last moment still has to reach the se
 local MAX_PAPERS = 3
 local MAX_LAG_SECONDS = 1
 local DRAWER_SECONDS = 1.5
-local FILL_SECONDS = 4 -- the heat waits this long for the next ingredient
+local FILL_SECONDS = 8 -- the heat waits this long for the next ingredient
 local CUT_ANIMATION = "rbxassetid://522635514"
 
 
@@ -221,8 +221,8 @@ local function sendStatus(player)
     local status = { Holding = #cook.Items > 0 or cook.Plate ~= nil }
     local order = cook.Order
 
-    -- For the fridge window
-    if cook.Station and cook.Station:GetAttribute("Step") == "Storage" and cook.Station:IsDescendantOf(Workspace) then
+    -- For the fridge window, and for the cards in the close-up view
+    if cook.Station and cook.Station:IsDescendantOf(Workspace) then
         local profile = getProfile(getModel(cook.Station))
         status.Stock = Stock.Of(profile)
         status.OnMenu = {}
@@ -256,6 +256,7 @@ local function sendStatus(player)
             Number = order.Number,
             Dish = order.Recipe.Name,
             Method = order.Recipe.Method,
+            Ingredients = order.Recipe.Ingredients,
             Lines = lines,
             Step = step,
             Special = special,
@@ -469,13 +470,6 @@ local function takeIngredient(player, id)
         return
     end
 
-    local special = IngredientCatalog.Get(id).Special
-
-    if special == "DisplayCase" and getSpecials(getModel(getCook(player).Station))[special] then
-        toast(player, "Take that from the cake cabinet")
-        return
-    end
-
     local problem = addToHands(getCook(player), id)
 
     if problem then
@@ -499,11 +493,12 @@ local function takeAll(player)
     end
 
     local _, _, lines = getGuide(player)
+    local special = cook.Station:GetAttribute("Special")
     local count = 0
     local problem
 
     for _, line in ipairs(lines) do
-        if line.IsMissing and line.Special == cook.Station:GetAttribute("Special") then
+        if line.IsMissing and (not special or IngredientCatalog.Get(line.Id).Special == special) then
             local lineProblem = addToHands(cook, line.Id)
 
             problem = problem or lineProblem
@@ -597,7 +592,21 @@ end
 
 -- Puts the next uncut food on the board. If there is only food for another station, it
 -- returns the name of that one.
-local function fillBoard(player, station)
+-- Does the player's bill need something at this station now?
+local function isWanted(player, station)
+    local order = getCook(player).Order
+
+    if not order or order.Model ~= getModel(station) then
+        return false
+    end
+
+    local step, _, _, special = getGuide(player)
+
+    return step == station:GetAttribute("Step") and special == station:GetAttribute("Special")
+end
+
+-- id: only this ingredient, or nil for the first one that fits
+local function fillBoard(player, station, id)
     local cook = getCook(player)
     local specials = getSpecials(getModel(station))
     local other
@@ -606,7 +615,7 @@ local function fillBoard(player, station)
         local ingredient = IngredientCatalog.Get(item.Id)
         local special = specials[ingredient.Special or ""] and ingredient.Special or nil
 
-        local needsPrep = KitchenRules.NeedsPrep(item.Id, specials) and not item.Chopped
+        local needsPrep = KitchenRules.NeedsPrep(item.Id, specials) and not item.Chopped and (not id or item.Id == id)
 
         if needsPrep and special ~= station:GetAttribute("Special") then
             other = FurnitureCatalog.Get(special or "PrepCounter").Name:lower()
@@ -626,17 +635,17 @@ local function fillBoard(player, station)
 end
 
 -- Every cut is a skill check. pressedAt is nil for the first press at the station.
-local function chop(player, station, pressedAt)
+local function chop(player, station, pressedAt, id)
     local cook = getCook(player)
     local board = boards[station]
 
     if not board then
-        local other = fillBoard(player, station)
+        local other = fillBoard(player, station, id)
 
         if boards[station] then
             Sounds.Play(station, "PickUp")
             updateHands(player)
-        else
+        elseif other or not isWanted(player, station) then
             toast(player, other and "Use the " .. other .. " for that" or "You have nothing to cut")
         end
 
@@ -740,7 +749,9 @@ local function updateChecks(station)
         secondsLeft = math.max(secondsLeft, (KitchenRules.READY - getHeat(entry)) * entry.Seconds)
     end
 
-    local gap = SkillCheck.MIN_GAP + math.random() * (SkillCheck.MAX_GAP - SkillCheck.MIN_GAP)
+    -- Spread over the time that is left
+    local free = secondsLeft - pan.ChecksLeft * SkillCheck.OPEN_SECONDS
+    local gap = math.max(SkillCheck.MIN_GAP, free / (pan.ChecksLeft + 0.5) * (0.6 + math.random() * 0.6))
 
     if pan.ChecksLeft > 0 and gap + SkillCheck.OPEN_SECONDS <= secondsLeft then
         pan.ChecksLeft -= 1
@@ -859,7 +870,7 @@ local function stir(station)
 end
 
 -- One key does the next sensible thing: add the food, a skill check, or take it off.
-local function useStove(player, station, pressedAt)
+local function useStove(player, station, pressedAt, id)
     local cook = getCook(player)
     local recipe = cook.Order and cook.Order.Recipe
     local method = recipe and recipe.Method
@@ -897,6 +908,10 @@ local function useStove(player, station, pressedAt)
         local item = toCook[1]
         local now = os.clock()
 
+        for _, other in ipairs(toCook) do
+            item = other.Id == id and other or item
+        end
+
         table.remove(cook.Items, table.find(cook.Items, item))
         table.insert(pan.Entries, {
             Item = item, Heat = item.Heat, From = now,
@@ -904,9 +919,16 @@ local function useStove(player, station, pressedAt)
         })
         fly({ item }, getRoot(player), station, getPanOffset(station).Position)
 
+        local isComplete = true
+        local _, _, lines = getGuide(player)
+
+        for _, line in ipairs(lines) do
+            isComplete = isComplete and not (line.Heat and line.Place)
+        end
+
         for _, entry in ipairs(pan.Entries) do
             if entry.Item == item or entry.From > now then
-                entry.From = #toCook > 1 and now + FILL_SECONDS or now
+                entry.From = isComplete and now or now + FILL_SECONDS
             end
         end
 
@@ -940,7 +962,7 @@ local function useStove(player, station, pressedAt)
         toast(player, "This dish is served fresh, without cooking")
     elseif unchopped then
         toast(player, (unchopped.Id == "flour" and "Mix the " or "Chop the ") .. IngredientCatalog.Get(unchopped.Id).Name:lower() .. " first")
-    else
+    elseif not isWanted(player, station) then
         toast(player, "You have nothing to cook")
     end
 end
@@ -1070,6 +1092,17 @@ local function showFirstTime(player)
     end
 end
 
+-- While something is still missing on the plate, it stands on the counter.
+local function showPlate(player, station)
+    local cook = getCook(player)
+
+    DishModel.ShowOn(station, {}, getPanOffset(station))
+
+    if cook.Plate and isWanted(player, station) then
+        DishModel.PutDown(station.Food, cook.Plate, nil, station.CFrame * getPanOffset(station), SCALE * 0.7)
+    end
+end
+
 local function putOnPlate(player, station)
     local cook = getCook(player)
     local recipe = cook.Order and cook.Order.Recipe
@@ -1086,7 +1119,9 @@ local function putOnPlate(player, station)
         table.insert(isWanted and (not recipe or KitchenRules.IsPrepared(recipe, item)) and plate or left, item)
     end
 
-    if #left == #cook.Items then
+    if #left == #cook.Items and isWanted(player, station) then
+        return -- they pick from the cards
+    elseif #left == #cook.Items then
         local _, text = nil, "You have no food to put on a plate"
 
         if recipe then
@@ -1103,6 +1138,7 @@ local function putOnPlate(player, station)
     Sounds.Play(station, "Plate")
     updateHands(player)
     showFirstTime(player)
+    showPlate(player, station)
     handToWaiter(player, station)
 end
 
@@ -1257,9 +1293,56 @@ local function onStation(player, station, pressedAt)
     sendStatusToKitchen(model)
     sendStatus(player)
 
-    if boards[station] or pans[station] then
+    if boards[station] or pans[station] or isWanted(player, station) then
         event:FireClient(player, "Focus", station)
     end
+end
+
+-- A card in the close-up view: from the hands or the fridge into the pan, on the board or
+-- on the plate.
+local function addItem(player, id)
+    local cook = getCook(player)
+    local station = cook.Station
+    local model = station and station:IsDescendantOf(Workspace) and getModel(station)
+
+    if type(id) ~= "string" or not model or not isNear(player, station) or not canCook(player, model)
+        or not cook.Order or cook.Order.Model ~= model or boards[station] then
+        return
+    end
+
+    local step = station:GetAttribute("Step")
+    local _, _, lines = getGuide(player)
+    local line
+
+    for _, other in ipairs(lines) do
+        line = line or other.Id == id and other
+    end
+
+    if not line then
+        toast(player, "That is not in this dish")
+        return
+    elseif line.Place ~= step or not isWanted(player, station) then
+        toast(player, line.Place and "First " .. line.State or "That is already done")
+        return
+    end
+
+    local problem = line.IsMissing and addToHands(cook, id)
+
+    if problem then
+        toast(player, problem)
+        return
+    end
+
+    if step == "Prep" then
+        chop(player, station, nil, id)
+    elseif step == "Stove" then
+        useStove(player, station, nil, id)
+    else
+        putOnPlate(player, station)
+    end
+
+    sendStatusToKitchen(model)
+    sendStatus(player)
 end
 
 local function onOrderCancelled(order)
@@ -1388,8 +1471,8 @@ local function setUpStation(station)
 
         local light = Instance.new("PointLight")
         light.Color = Color3.fromRGB(255, 150, 70)
-        light.Range = 9
-        light.Brightness = 2
+        light.Range = 6
+        light.Brightness = 0.5
         light.Enabled = false
         light.Parent = spot
         spot.Parent = station
@@ -1455,6 +1538,8 @@ function KitchenService:Init()
             takeBill(player, value)
         elseif action == "TakeIngredient" then
             takeIngredient(player, value)
+        elseif action == "AddItem" then
+            addItem(player, value)
         elseif action == "TakeAll" then
             takeAll(player)
         elseif action == "CookForCase" then
@@ -1475,6 +1560,10 @@ function KitchenService:Init()
             cook.Plate = nil
             updateHands(player)
             sendStatus(player)
+
+            if cook.Station and cook.Station:GetAttribute("Step") == "Plate" and cook.Station:IsDescendantOf(Workspace) then
+                showPlate(player, cook.Station)
+            end
         end
     end)
 

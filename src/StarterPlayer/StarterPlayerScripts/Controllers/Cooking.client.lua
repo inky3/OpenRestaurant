@@ -17,6 +17,7 @@ local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 
 local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
 local IngredientCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("IngredientCatalog"))
+local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 local SkillCheck = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("SkillCheck"))
 
 local TOAST_SECONDS = 4
@@ -178,7 +179,7 @@ local function showBill()
     -- What this customer ordered, and which dish is next
     for index, name in ipairs(data.Dishes) do
         local isNow = index == data.Position
-        addBillText((isNow and "➜ " or index < data.Position and "✓ " or "    ") .. name, isNow and 18 or 14,
+        addBillText((isNow and "👉 " or index < data.Position and "✓ " or "    ") .. name, isNow and 18 or 14,
             index < data.Position and Color3.fromRGB(60, 130, 80) or INK, Enum.Font.GothamBold)
     end
 
@@ -194,7 +195,7 @@ local function showBill()
     end
 
     addBillText("- - - - - - - - - - - -", 13)
-    addBillText("➜ " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+    addBillText("👉 " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
 
     -- The other bills they picked
     for index, waiting in ipairs(status.Queue) do
@@ -264,7 +265,7 @@ tillButton.Name = "CollectTill"
 tillButton.Position = UDim2.new(1, -244, 0, 8)
 
 -- After picking one or more bills
-local startButton = makeButton("▶ COOK", UDim2.fromOffset(100, 36), ACCENT, window, closeWindow)
+local startButton = makeButton("COOK", UDim2.fromOffset(100, 36), ACCENT, window, closeWindow)
 startButton.Position = UDim2.new(1, -352, 0, 8)
 startButton.Name = "StartCooking"
 
@@ -814,7 +815,7 @@ local function updateTrail()
     for name in trail:gmatch("[^,]+") do
         for _, zone in ipairs({ SkillCheck.MISS, table.unpack(SkillCheck.ZONES) }) do
             if zone.Name == name then
-                local dot = zone == SkillCheck.MISS and "✖ "
+                local dot = zone == SkillCheck.MISS and "❌ "
                     or string.format('<font color="#%s">●</font> ', zone.Color:ToHex())
                 text = text .. dot
                 points += zone.Points
@@ -871,11 +872,161 @@ useButton.Modal = true
 FitScreen(useButton)
 useButton.Visible = false
 
+-- The cards on the left: what goes in here next, and the rest of the menu. They fall into
+-- the pan, on the board or on the plate. The slots at the bottom show what is in already.
+local CARD, CARD_GAP, MAX_CARDS = 84, 8, 9
+local SLOT = 56
+local KEYS = { Prep = "Prep", Stove = "Heat" } -- of the lines that belong to a step
+local ingredientsById = {}
+
+for _, ingredient in ipairs(IngredientCatalog.All) do
+    ingredientsById[ingredient.Id] = ingredient
+end
+
+local cookView = create("Frame", {
+    Name = "CookView", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
+}, gui)
+local endFocus -- below
+local isAdding = false -- the cards are there
+
+local backButton = makeButton("‹ BACK", UDim2.fromOffset(120, 42), Color3.fromRGB(255, 255, 255), cookView, function()
+    endFocus()
+end)
+backButton.Name = "Back"
+backButton.Modal = true -- frees the mouse in first person
+backButton.TextColor3 = INK
+backButton.Position = UDim2.new(0, 14, 0.5, -164)
+FitScreen(backButton)
+
+local cards = create("Frame", {
+    Name = "Cards", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 20),
+    Size = UDim2.fromOffset(CARD * 3 + CARD_GAP * 2, CARD * 3 + CARD_GAP * 2), BackgroundTransparency = 1,
+}, cookView)
+create("UIGridLayout", {
+    CellSize = UDim2.fromOffset(CARD, CARD), CellPadding = UDim2.fromOffset(CARD_GAP, CARD_GAP), SortOrder = Enum.SortOrder.LayoutOrder,
+}, cards)
+FitScreen(cards)
+
+local slots = create("Frame", {
+    Name = "Slots", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -16), Size = UDim2.fromOffset(300, 84),
+    BackgroundColor3 = Color3.fromRGB(150, 206, 150),
+}, cookView)
+round(slots, 14)
+create("UIStroke", { Color = Color3.fromRGB(104, 164, 108), Thickness = 3 }, slots)
+FitScreen(slots)
+
+local function addCard(id, line, order)
+    local ingredient = ingredientsById[id]
+    local left = status.Stock and status.Stock[id] or 0
+    local isNext = line ~= nil and line.Place == focus:GetAttribute("Step")
+    local card = makeButton(ingredient.Name, UDim2.new(), isNext and Color3.fromRGB(255, 246, 226) or Color3.fromRGB(120, 112, 140), cards, function()
+        event:FireServer("AddItem", id)
+    end)
+
+    card.Name = "Card_" .. id
+    card.LayoutOrder = order
+    card.TextColor3 = isNext and INK or TEXT
+    card.TextSize = 13
+    card.TextWrapped = true
+    card.TextYAlignment = Enum.TextYAlignment.Bottom
+
+    if isNext then
+        create("UIStroke", { Color = ACCENT, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, card)
+    end
+
+    FoodPicture(card, id, UDim2.new(1, -8, 1, -20), UDim2.fromOffset(4, 0))
+
+    local badge = makeLabel({
+        Name = "Count", Text = line and line.Place and not line.IsMissing and "✋" or tostring(left), TextSize = 14,
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(38, 24),
+        BackgroundColor3 = left == 0 and RED or Color3.fromRGB(176, 104, 66), ZIndex = 3,
+    }, card)
+    round(badge, 12)
+end
+
+local function clear(frame)
+    for _, child in ipairs(frame:GetChildren()) do
+        if child:IsA("GuiObject") then
+            child:Destroy()
+        end
+    end
+end
+
+local function showCookView()
+    local data = status.Bill
+    local step = focus and focus:GetAttribute("Step")
+    local todo, rest, mine = {}, {}, {}
+    local isOnBill = {}
+    local isCutting = false
+
+    clear(cards)
+    clear(slots)
+
+    for _, line in ipairs(data and data.Lines or {}) do
+        isOnBill[line.Id] = true
+        isCutting = isCutting or line.OnBoard
+
+        if line.Place == step then
+            table.insert(todo, line)
+        end
+
+        if step == "Plate" or line[KEYS[step]] then
+            table.insert(mine, line)
+        end
+    end
+
+    -- While a skill check is on, there is only the board or the pan.
+    isAdding = focus ~= nil and #todo > 0 and data.Step == step and data.Special == focus:GetAttribute("Special")
+        and not isCutting
+    cookView.Visible = isAdding
+    throwButton.Visible = status.Holding and not isAdding -- it is in the same place
+
+    if not isAdding then
+        return
+    end
+
+    for index, line in ipairs(todo) do
+        addCard(line.Id, line, index)
+    end
+
+    for _, ingredient in ipairs(IngredientCatalog.All) do
+        if status.OnMenu and status.OnMenu[ingredient.Id] and not isOnBill[ingredient.Id] and #todo + #rest < MAX_CARDS then
+            table.insert(rest, ingredient.Id)
+            addCard(ingredient.Id, nil, #todo + #rest)
+        end
+    end
+
+    local width = #mine * (SLOT + 8) + 60 + 84
+
+    slots.Size = UDim2.fromOffset(width, 84)
+
+    for index, line in ipairs(mine) do
+        local isIn = step == "Plate" and line.Done or step == "Stove" and line.Place ~= "Stove" and line.Place ~= "Prep"
+            or step == "Prep" and line.Place ~= "Prep"
+        local slot = create("Frame", {
+            Name = "Slot_" .. line.Id, Position = UDim2.fromOffset(12 + (index - 1) * (SLOT + 8), 14), Size = UDim2.fromOffset(SLOT, SLOT),
+            BackgroundColor3 = isIn and Color3.fromRGB(255, 246, 226) or Color3.fromRGB(120, 176, 124),
+        }, slots)
+        round(slot, 10)
+
+        local picture = FoodPicture(slot, line.Id, UDim2.new(1, -6, 1, -6), UDim2.fromOffset(3, 3))
+        picture.ImageColor3 = isIn and Color3.new(1, 1, 1) or Color3.new(0, 0, 0)
+        picture.ImageTransparency = isIn and 0 or 0.6
+    end
+
+    makeLabel({
+        Text = "→", TextSize = 30, BackgroundTransparency = 1, TextColor3 = INK,
+        Position = UDim2.fromOffset(12 + #mine * (SLOT + 8), 14), Size = UDim2.fromOffset(40, SLOT),
+    }, slots)
+    DishPhoto(slots, { Name = data.Dish, Method = data.Method, Ingredients = data.Ingredients }, UDim2.fromOffset(80, 80), UDim2.new(1, -86, 0, 2))
+end
+
 local function updateSlider()
     local from = focus:GetAttribute("CheckFrom")
     local now = Workspace:GetServerTimeNow()
     local isOpen = from ~= nil and from ~= pressedFor and now >= from and now <= focus:GetAttribute("CheckUntil")
     slider.Visible = isOpen
+    useButton.Visible = isOpen or not isAdding
     updateTrail()
 
     if focus:GetAttribute("Step") == "Prep" then
@@ -920,8 +1071,11 @@ local function setCloseUp(isCloseUp)
     gui.DisplayOrder = isCloseUp and 3 or 0
 end
 
-local function endFocus()
+function endFocus()
     if focus then
+        isAdding = false
+        cookView.Visible = false
+        throwButton.Visible = status.Holding
         setCloseUp(false)
         focus = nil
         useButton.Visible = false
@@ -940,14 +1094,16 @@ local function startFocus(station)
     endFocus()
     focus = station
     focusAt = os.clock()
+    closeWindow()
     setCloseUp(true)
-    useButton.Visible = true
+    showCookView()
 
     local camera = Workspace.CurrentCamera
-    local target = station.Position
+    local pan = (station:GetAttribute("Pan") or Vector3.new(0, 0, 0)) * LayoutRules.SCALE
+    local target = (station.CFrame * CFrame.new(pan)).Position
     camera.CameraType = Enum.CameraType.Scriptable
     TweenService:Create(camera, TweenInfo.new(0.35), {
-        CFrame = CFrame.lookAt((station.CFrame * CFrame.new(0, 5.2, -3.4)).Position, target),
+        CFrame = CFrame.lookAt((station.CFrame * CFrame.new(pan.X, 5, pan.Z - 3)).Position, target),
     }):Play()
 
     task.spawn(function()
@@ -960,7 +1116,7 @@ end
 
 -- E or a click anywhere works the food, like the button.
 UserInputService.InputBegan:Connect(function(input, handled)
-    if focus and not handled and (input.UserInputType == Enum.UserInputType.MouseButton1
+    if focus and (slider.Visible or not isAdding) and not handled and (input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch
         or input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.ButtonX) then
         useFocus()
@@ -995,9 +1151,19 @@ event.OnClientEvent:Connect(function(kind, data)
         showBill()
         refresh()
 
+        if focus then
+            showCookView()
+        end
+
         if window.Visible and openWindow == "Fridge" then
             -- Close by itself when everything on the bill is taken.
-            if data.Bill and (data.Bill.Step ~= "Storage" or data.Bill.Special) then
+            local isMissing = false
+
+            for _, line in ipairs(data.Bill and data.Bill.Lines or {}) do
+                isMissing = isMissing or line.IsMissing
+            end
+
+            if data.Bill and not isMissing then
                 closeWindow()
             else
                 showFridge()

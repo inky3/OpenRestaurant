@@ -121,6 +121,12 @@ local function visit(model, profile, person)
     end
 
     Npc.Face(npc, LayoutRules.ToDirection(model, 0, 1))
+
+    -- The restaurant may have closed for good while they turned around.
+    if not npc:IsDescendantOf(Workspace) then
+        return
+    end
+
     Npc.ShowMood(npc, "👋", ICON_COLOR)
 
     local wave = Npc.LoadAnimation(humanoid, WAVE_ANIMATION)

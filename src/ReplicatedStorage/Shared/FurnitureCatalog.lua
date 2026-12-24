@@ -43,7 +43,7 @@ local FurnitureCatalog = {
     { Id = "DisplayCase", Name = "Cake cabinet", Category = "Kitchen", Price = 320, Size = { 2, 1 },
         Station = "Storage", Special = true },
     { Id = "PlateCounter", Name = "Plate counter", Category = "Kitchen", Price = 200, Size = { 2, 1 },
-        Station = "Plate" },
+        Station = "Plate", Pan = { 0.55, 0.12, -0.45 } },
     { Id = "Sink", Name = "Sink", Category = "Kitchen", Price = 250, Size = { 2, 1 } },
     { Id = "Counter", Name = "Counter", Category = "Kitchen", Price = 150, Size = { 2, 1 } },
     { Id = "RiceCounter", Name = "Rice cooker", Category = "Kitchen", Price = 350, Size = { 2, 1 },

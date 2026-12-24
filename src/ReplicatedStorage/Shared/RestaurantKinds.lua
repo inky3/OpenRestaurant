@@ -180,8 +180,8 @@ end
 
 -- What the first dishes teach, for all kinds
 local TIPS = {
-    Drink = "Take both from the fridge, put them together at the plate counter, then serve.",
-    Heat = "Put the food on the heat. Press E when the marker is in the gold or green zone, and take it off when READY.",
+    Drink = "Tap both at the plate counter, then serve.",
+    Heat = "Tap the food to put it on the heat. Press E when the marker is in the gold or green zone, and take it off when READY.",
     Cut = "Some food has to be cut. Every cut is a skill check: press E in the gold or green zone.",
     Red = "Watch out for red: too many red hits overcook the food, however good the rest was.",
     Hard = "Harder dishes cook longer and have more skill checks.",
@@ -202,9 +202,9 @@ RestaurantKinds.All = {
         Popular = { Text = "rice and noodle dishes", Ingredients = { "rice", "noodle" } },
         Dishes = {
             { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" },
-                Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
+                Tip = "Tap both at the plate counter, then serve." },
             { Name = "Fried Egg on Rice", Method = "Fry", Ingredients = { "egg", "rice" },
-                Tip = "Put the food on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
+                Tip = "Tap the food to put it on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
             { Name = "Thai Iced Tea", Method = "Fresh", Ingredients = { "tea", "milk", "ice" },
                 Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
             { Name = "Tomato Cheese Salad", Method = "Fresh", Ingredients = { "tomato", "cheese", "onion", "basil" },
@@ -231,7 +231,7 @@ RestaurantKinds.All = {
             { Name = "Iced Green Tea", Method = "Fresh", Ingredients = { "tea", "water", "ice" },
                 Tip = "Take everything from the fridge, put it together at the plate counter, then serve." },
             { Name = "Simple Ramen", Method = "Boil", Ingredients = { "noodle", "egg" },
-                Tip = "Put the food on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
+                Tip = "Tap the food to put it on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
             { Name = "Seaweed Ramen", Method = "Boil", Ingredients = { "noodle", "seaweed", "egg" },
                 Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
             { Name = "Pork Ramen", Method = "Boil", Ingredients = { "pork", "noodle", "egg", "garlic" },
@@ -384,11 +384,11 @@ RestaurantKinds.All = {
         Popular = { Text = "drinks, cake and other bakery (with flour)", Ingredients = { "cake", "flour" }, Drinks = true },
         Dishes = {
             { Name = "Iced Milk", Method = "Fresh", Ingredients = { "milk", "ice" },
-                Tip = "Take both from the fridge, put them together at the plate counter, then serve." },
+                Tip = "Tap both at the plate counter, then serve." },
             { Name = "Slice of Cake", Method = "Fresh", Ingredients = { "cake" },
                 Tip = "The cake is ready: take it from the cake display, put it on a plate, and serve." },
             { Name = "Egg Toast", Method = "Fry", Ingredients = { "flour", "egg" },
-                Tip = "Put the food on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
+                Tip = "Tap the food to put it on the heat. Press E when the marker is in the gold or green zone, and take it off when READY." },
             { Name = "Iced Coffee", Method = "Brew", Ingredients = { "coffee", "milk", "ice" },
                 Tip = "Grind the beans, then brew them in the espresso machine. Milk and ice are added on the plate." },
             { Name = "Strawberry Milk", Method = "Fresh", Ingredients = { "strawberry", "milk", "ice" },

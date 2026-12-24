@@ -11,7 +11,8 @@ local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 
 local KitchenRules = {
     CUTS = 1,
-    HARD = 4, -- dishes from this difficulty on have a second skill check
+    MIN_CHECKS = 3,
+    MAX_CHECKS = 5,
     READY = 1,
     BURNING = 2,
     BURNT = 3,
@@ -47,9 +48,16 @@ function KitchenRules.GetDifficulty(recipe)
     return math.clamp(#recipe.Ingredients - (recipe.Method == "Fresh" and 2 or 1), 1, MAX_DIFFICULTY)
 end
 
--- How many skill checks there are while it cooks
+-- How many skill checks there are while it cooks. Together with the cuts (one each) a cooked
+-- dish has 3 to 5.
 function KitchenRules.GetChecks(recipe)
-    return KitchenRules.GetDifficulty(recipe) >= KitchenRules.HARD and 2 or 1
+    local cuts = 0
+
+    for _, item in ipairs(recipe.Ingredients) do
+        cuts = cuts + (IngredientCatalog.Get(item.IngredientId).Chop and 1 or 0)
+    end
+
+    return math.max(1, math.clamp(#recipe.Ingredients + 1, KitchenRules.MIN_CHECKS, KitchenRules.MAX_CHECKS) - cuts)
 end
 
 -- 0 to 3, for the first time that a player makes a dish. The arguments are from Judge.
@@ -245,10 +253,13 @@ end
 
 -- What to do next for a bill. places: { Hands, Plate, Board, Pan, Friends }, each a list
 -- of items. has: { [special station] = true } for those in this restaurant.
--- Returns the step, a sentence, one { Id, Name, State, Done, IsMissing, Special } per
--- ingredient, and the special station for the step, or nil for the ordinary one.
+-- Returns the step, a sentence, one line per ingredient, and the special station for the
+-- step, or nil for the ordinary one. A line is { Id, Name, State, Done, IsMissing, Prep, Heat,
+-- Place, OnBoard }: Prep and Heat are if it has to be cut and cooked at all, and Place is the step
+-- where it goes in next, or nil while it is there. Nobody has to walk to the fridge: at a
+-- station they add what is in their hands, and also what is still in the fridge.
 function KitchenRules.GetGuide(recipe, places, has)
-    local todo = { Take = {}, Chop = {}, Heat = {}, Plate = {} }
+    local todo = { Chop = {}, Heat = {}, Plate = {} }
     local lines = {}
     local onBoard, inPan, withFriend, isBurnt
     local cooker = KitchenRules.GetSpecial(recipe, "Stove")
@@ -258,36 +269,34 @@ function KitchenRules.GetGuide(recipe, places, has)
         local id = wanted.IngredientId
         local ingredient = IngredientCatalog.Get(id)
         local item = find(places.Hands, id)
-        local line = { Id = id, Name = wanted.Name .. " x" .. wanted.Quantity, Done = false }
+        local line = {
+            Id = id, Name = wanted.Name .. " x" .. wanted.Quantity, Done = false,
+            Prep = KitchenRules.NeedsPrep(id, has), Heat = KitchenRules.NeedsHeat(recipe, id),
+        }
         local job = { Name = wanted.Name, Id = id, Special = has[ingredient.Special or ""] and ingredient.Special or nil }
 
         if find(places.Plate, id) then
             line.State, line.Done = "on the plate", true
-        elseif item then
-            isBurnt = isBurnt or item.Heat >= BURNT
-
-            if KitchenRules.NeedsPrep(id, has) and not item.Chopped then
-                line.State = getCutVerb(id, 1) .. " it"
-                table.insert(todo.Chop, job)
-            elseif KitchenRules.NeedsHeat(recipe, id) and item.Heat < READY then
-                line.State = recipe.Method:lower() .. " it"
-                table.insert(todo.Heat, job)
-            else
-                line.State = "put it on a plate"
-                table.insert(todo.Plate, job)
-            end
-        elseif find(places.Board, id) then
-            line.State, onBoard = "being " .. getCutVerb(id, 2), job
-        elseif find(places.Pan, id) then
+        elseif not item and find(places.Board, id) then
+            line.State, line.OnBoard, onBoard = "being " .. getCutVerb(id, 2), true, job
+        elseif not item and find(places.Pan, id) then
             line.State, inPan = "cooking", true
-        elseif find(places.Friends, id) then
+        elseif not item and find(places.Friends, id) then
             line.State, withFriend = "a friend has it", true
         else
-            -- Beans and flour come from the fridge; their special station is for later.
-            job.Special = not ingredient.Chop and not ingredient.Mix and job.Special or nil
-            line.IsMissing, line.Special = true, job.Special
-            line.State = job.Special and "take it from the cake cabinet" or "take it from the fridge"
-            table.insert(todo.Take, job)
+            isBurnt = isBurnt or item ~= nil and item.Heat >= BURNT
+            line.IsMissing = item == nil
+
+            if line.Prep and not (item and item.Chopped) then
+                line.State, line.Place = getCutVerb(id, 1) .. " it", "Prep"
+                table.insert(todo.Chop, job)
+            elseif line.Heat and not (item and item.Heat >= READY) then
+                line.State, line.Place = recipe.Method:lower() .. " it", "Stove"
+                table.insert(todo.Heat, job)
+            else
+                line.State, line.Place = "put it on a plate", "Plate"
+                table.insert(todo.Plate, job)
+            end
         end
 
         table.insert(lines, line)
@@ -308,9 +317,6 @@ function KitchenRules.GetGuide(recipe, places, has)
 
     if isBurnt then
         return nil, "It is burnt! THROW IT AWAY and start again, or plate it for half the price", lines
-    elseif #todo.Take > 0 then
-        local names, special = getJobs(todo.Take)
-        return "Storage", "Take: " .. names, lines, special
     elseif onBoard then
         return "Prep", "Hit the gold or the green zone: " .. onBoard.Name, lines, onBoard.Special
     elseif #todo.Chop > 0 then
@@ -335,7 +341,7 @@ end
 
 -- How to make a dish, for the recipe book: a list of sentences. See GetGuide for has.
 function KitchenRules.Describe(recipe, has)
-    local take, cut, heat = {}, {}, {}
+    local cut, heat = {}, {}
     local steps = {}
 
     local function add(list, key, item)
@@ -347,8 +353,6 @@ function KitchenRules.Describe(recipe, has)
         local ingredient = IngredientCatalog.Get(item.IngredientId)
         local special = has[ingredient.Special or ""] and ingredient.Special or nil
 
-        add(take, not ingredient.Chop and not ingredient.Mix and special or "Fridge", item)
-
         if KitchenRules.NeedsPrep(item.IngredientId, has) then
             add(cut, special or "PrepCounter", item)
         end
@@ -359,7 +363,6 @@ function KitchenRules.Describe(recipe, has)
     end
 
     for _, step in ipairs({
-        { "Take from the ", take.Fridge, "Fridge" }, { "Take from the ", take.DisplayCase, "DisplayCase" },
         { "Cut at the ", cut.PrepCounter, "PrepCounter" }, { "Grind in the ", cut.Grinder, "Grinder" },
         { "Mix in the ", cut.Mixer, "Mixer" },
     }) do
