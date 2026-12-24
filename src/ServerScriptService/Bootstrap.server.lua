@@ -48,6 +48,10 @@ local HiringService = require(
     Services:WaitForChild("HiringService")
 )
 
+local RankingService = require(
+    Services:WaitForChild("RankingService")
+)
+
 local TruckService = require(
     Services:WaitForChild("TruckService")
 )
@@ -69,6 +73,7 @@ EmployeeService:Init()
 DeliveryService:Init()
 HiringService:Init()
 GoalService:Init()
+RankingService:Init()
 RestaurantManagementService:Init()
 
 -- Server startup message

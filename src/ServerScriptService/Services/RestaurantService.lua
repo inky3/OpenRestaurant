@@ -14,11 +14,11 @@ local RestaurantService = {}
 
 local restaurantsFolder
 
-local function createPart(model, name, size, position, color, material)
+local function createPart(model, name, size, cframe, color, material)
     local part = Instance.new("Part")
     part.Name = name
     part.Size = size
-    part.Position = position
+    part.CFrame = cframe
     part.Anchored = true
     part.Color = color
     part.Material = material or Enum.Material.SmoothPlastic
@@ -55,6 +55,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, slot, k
     model:SetAttribute("Slot", slot)
     model:SetAttribute("RestaurantName", restaurantName)
     model:SetAttribute("Center", plot.Position)
+    model:SetAttribute("Facing", plot:GetAttribute("Facing")) -- see LayoutRules.ToWorld
 
     -- Closed, so that the player can build first.
     model:SetAttribute("IsOpen", false)
@@ -64,12 +65,10 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, slot, k
     model:SetAttribute("WaitingOrders", 0)
     model:SetAttribute("KitchenBills", 0)
 
-    local center = plot.Position
-
     BuildingService:Build(model, restaurantProfile.Building)
 
     -- Where the voices of the guests come from, see Sounds
-    local ambience = createPart(model, "Ambience", Vector3.new(1, 1, 1), center + Vector3.new(0, 6, 0), Color3.new())
+    local ambience = createPart(model, "Ambience", Vector3.new(1, 1, 1), LayoutRules.GetFrame(model, 0, 6, 0), Color3.new())
     ambience.Transparency = 1
     ambience.CanCollide = false
     ambience.CanQuery = false
@@ -77,11 +76,11 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, slot, k
     -- Owner sign between the street and the lot.
     local darkWood = Color3.fromRGB(74, 45, 31)
     local sign = createPart(model, "OwnerSign", Vector3.new(16, 3, 0.4),
-        center + Vector3.new(-20, 5.5, -27.5), darkWood, Enum.Material.Wood)
+        LayoutRules.GetFrame(model, -20, 5.5, -27.5), darkWood, Enum.Material.Wood)
 
     for _, x in ipairs({ -27, -13 }) do
         createPart(model, "SignPost", Vector3.new(0.5, 6.5, 0.5),
-            center + Vector3.new(x, 3.7, -27.2), darkWood, Enum.Material.Wood)
+            LayoutRules.GetFrame(model, x, 3.7, -27.2), darkWood, Enum.Material.Wood)
     end
 
     local gui = Instance.new("SurfaceGui")

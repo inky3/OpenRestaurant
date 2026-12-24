@@ -155,12 +155,12 @@ end
 
 Npc.Move = move
 
--- A path of LayoutRules.FindPath, for Walk. center is the middle of the plot.
-function Npc.ToPoints(center, path)
+-- A path of LayoutRules.FindPath, for Walk. model is the restaurant.
+function Npc.ToPoints(model, path)
     local points = {}
 
     for _, corner in ipairs(path) do
-        table.insert(points, center + Vector3.new(corner.X, LayoutRules.FLOOR_HEIGHT + 3 + corner.Y, corner.Z))
+        table.insert(points, LayoutRules.ToWorld(model, corner.X, LayoutRules.FLOOR_HEIGHT + 3 + corner.Y, corner.Z))
     end
 
     return points

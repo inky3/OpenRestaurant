@@ -128,9 +128,7 @@ local function addToRestaurant(model, entry)
 
     local x, z = LayoutRules.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
     built:PivotTo(
-        CFrame.new(model:GetAttribute("Center") + Vector3.new(
-            x, LayoutRules.FLOOR_HEIGHT + LayoutRules.GetHeight(entry.Z), z
-        ))
+        LayoutRules.GetFrame(model, x, LayoutRules.FLOOR_HEIGHT + LayoutRules.GetHeight(entry.Z), z)
             * CFrame.Angles(0, math.rad(entry.R * 90), 0)
     )
     built:SetAttribute("Storey", (LayoutRules.SplitZ(entry.Z)))

@@ -1,11 +1,14 @@
 
--- Quiet background music, one track after the other, and the buttons for music and sounds.
+-- Quiet background music, one track after the other, and the round buttons at the top left:
+-- music, sounds and inviting friends.
 -- All are free APM tracks.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 
-local FitScreen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FitScreen"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FitScreen = require(Shared:WaitForChild("FitScreen"))
+local InviteFriends = require(Shared:WaitForChild("InviteFriends"))
 
 local ON_COLOR, OFF_COLOR = Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 116, 136)
 local VOLUME = 0.12
@@ -25,9 +28,7 @@ gui.Name = "MusicUI"
 gui.ResetOnSpawn = false
 gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
--- A round button that is grey while something is off. onChanged gets if it is on.
-local function addButton(name, icon, x, onChanged)
-    local isPressed = true
+local function addButton(name, icon, x, onPressed)
     local button = Instance.new("TextButton")
     button.Name = name
     button.Size = UDim2.fromOffset(40, 40)
@@ -43,16 +44,25 @@ local function addButton(name, icon, x, onChanged)
     corner.Parent = button
 
     button.Activated:Connect(function()
-        isPressed = not isPressed
-        button.BackgroundColor3 = isPressed and ON_COLOR or OFF_COLOR
-        button.TextTransparency = isPressed and 0 or 0.6
-        onChanged(isPressed)
+        onPressed(button)
     end)
 
     FitScreen(button)
 end
 
-addButton("Music", "🎵", 12, function(isPressed)
+-- Grey while something is off. onChanged gets if it is on.
+local function addSwitch(name, icon, x, onChanged)
+    local isOnNow = true
+
+    addButton(name, icon, x, function(button)
+        isOnNow = not isOnNow
+        button.BackgroundColor3 = isOnNow and ON_COLOR or OFF_COLOR
+        button.TextTransparency = isOnNow and 0 or 0.6
+        onChanged(isOnNow)
+    end)
+end
+
+addSwitch("Music", "🎵", 12, function(isPressed)
     isOn = isPressed
 
     if sound then
@@ -61,8 +71,12 @@ addButton("Music", "🎵", 12, function(isPressed)
 end)
 
 -- Cooking, guests and everything else, see Sounds on the server
-addButton("Sounds", "🔊", 60, function(isPressed)
+addSwitch("Sounds", "🔊", 60, function(isPressed)
     SoundService:WaitForChild("Effects").Volume = isPressed and 1 or 0
+end)
+
+addButton("Invite", "👥", 108, function()
+    InviteFriends()
 end)
 
 while true do

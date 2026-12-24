@@ -201,12 +201,11 @@ end
 
 -- The truck stands in front of the shop until this returns. truck is its root part.
 local function bring(model, profile, truck)
-    local center = model:GetAttribute("Center")
-
     Sounds.Play(truck, "Ready")
 
     -- The driver gets out on the side of the shop.
-    local door = Vector3.new(truck.Position.X, center.Y + 3, truck.Position.Z + 5)
+    local stop = LayoutRules.ToPlan(model, truck.Position)
+    local door = LayoutRules.ToWorld(model, stop.X, 3, stop.Z + 5)
     local npc, humanoid = Npc.Create(model, "Courier", door, WALK_SPEED, Looks.Courier())
 
     DeliveryService:Carry(npc)
@@ -218,9 +217,9 @@ local function bring(model, profile, truck)
     end
 
     local path = cashier and LayoutRules.FindPath(profile.Building, cashier)
-    local points = { center + Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z) }
+    local points = { LayoutRules.ToWorld(model, LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z) }
 
-    for _, point in ipairs(path and Npc.ToPoints(center, path) or {}) do
+    for _, point in ipairs(path and Npc.ToPoints(model, path) or {}) do
         table.insert(points, point)
     end
 

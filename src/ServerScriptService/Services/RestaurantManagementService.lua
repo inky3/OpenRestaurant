@@ -42,6 +42,7 @@ local GoalService = require(
     Services:WaitForChild("GoalService")
 )
 
+local Funnel = require(script.Parent.Funnel)
 local Ledger = require(script.Parent.Ledger)
 local HiringService = require(
     Services:WaitForChild("HiringService")
@@ -300,6 +301,7 @@ local function setOpen(player, profile, isOpen, dish)
         model:SetAttribute("IsOpen", isOpen)
 
         if isOpen then
+            Funnel.Reach(player, "Opened")
             CustomerService:InviteNow(model, dish)
         end
     end
@@ -631,6 +633,10 @@ function RestaurantManagementService:Init()
 
             if action == "Hire" then
                 success, problem = HiringService:Hire(model, profile, data.Id)
+
+                if success then
+                    Funnel.Reach(player, "Hired somebody")
+                end
             elseif action == "Decline" then
                 success, problem = HiringService:Decline(model, profile, data.Id)
             elseif action == "StartHiring" then
@@ -866,7 +872,7 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
-        if action == "SkipLessons" then
+        if action == "SkipLessons" and RunService:IsStudio() then
             StandardMenu.Skip(profile)
             updateMenuSize(player, profile)
             return true, getRestaurantData(player)

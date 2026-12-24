@@ -11,7 +11,7 @@ local BuildingService = {}
 
 local CELL = LayoutRules.CELL
 local SCALE = LayoutRules.SCALE
-local WALL_HEIGHT = 9 -- before scaling, like all sizes in drawWall
+local WALL_HEIGHT = LayoutRules.WALL_HEIGHT -- before scaling, like all sizes in drawWall
 local WALL_THICKNESS = 0.4
 local MAX_PIECES = LayoutRules.COLUMNS * LayoutRules.ROWS
 local LIGHT_EVERY = 5 -- cells
@@ -73,13 +73,13 @@ local function forEachRun(cells, storey, callback)
     end
 end
 
-local function getRunFrame(center, firstX, lastX, z, height)
+local function getRunFrame(model, firstX, lastX, z, height)
     local fromX, cellZ = LayoutRules.GetCellCenter(firstX, z)
     local toX = LayoutRules.GetCellCenter(lastX, z)
 
-    return CFrame.new(center + Vector3.new(
-        (fromX + toX) / 2, height + LayoutRules.GetHeight(z), cellZ
-    )), (lastX - firstX + 1) * CELL
+    return LayoutRules.GetFrame(
+        model, (fromX + toX) / 2, height + LayoutRules.GetHeight(z), cellZ
+    ), (lastX - firstX + 1) * CELL
 end
 
 -- ["x,z"] = true for every cell of the floor above that stairs come up through
@@ -103,8 +103,6 @@ end
 
 local function drawFloors(model, building)
     local folder = newFolder(model, "Floors")
-    local center = model:GetAttribute("Center")
-
     local holes = getStairHoles(building)
     local cells = {}
 
@@ -119,7 +117,7 @@ local function drawFloors(model, building)
         forEachRun(cells, storey, function(firstX, lastX, z, id)
             local floor = BuildCatalog.Get("Floors", id)
             local frame, length = getRunFrame(
-                center, firstX, lastX, z, LayoutRules.FLOOR_HEIGHT - thickness / 2
+                model, firstX, lastX, z, LayoutRules.FLOOR_HEIGHT - thickness / 2
             )
 
             addPart(folder, "Floor", Vector3.new(length, thickness, CELL), frame,
@@ -200,8 +198,9 @@ local DOORS = {
     end,
 }
 
--- ends: { left, right }, true where there is no wall of the same kind next to it
-local function drawWall(folder, base, wall, index, ends)
+-- ends: { left, right }, true where there is no wall of the same kind next to it. hasRoof: if
+-- there is a roof on one of its sides
+local function drawWall(folder, base, wall, index, ends, hasRoof)
     local paper = BuildCatalog.Get("Papers", wall.Paper)
     local color, material = toColor(paper.Color), Enum.Material[paper.Material]
 
@@ -283,6 +282,11 @@ local function drawWall(folder, base, wall, index, ends)
         -- Awning: stripes that slope towards the street
         local stripe = index % 2 == 0 and Color3.fromRGB(246, 242, 232) or color
         piece(7.7, 7.9, 0.2, TRIM, Enum.Material.Wood)
+
+        if hasRoof then
+            piece(7.9, WALL_HEIGHT, WALL_THICKNESS) -- up to the roof, or there is a gap
+        end
+
         addPart(folder, wall.Kind, Vector3.new(CELL, 0.12 * SCALE, 3.4 * SCALE),
             base * CFrame.new(0, 7.25 * SCALE, -1.5 * SCALE) * CFrame.Angles(math.rad(-18), 0, 0),
             stripe, Enum.Material.Fabric)
@@ -301,20 +305,40 @@ local function drawWall(folder, base, wall, index, ends)
     end
 end
 
+-- ["x,z"] = true for closed rooms, and for the roofs that players laid
+local function getRoofed(building, storey)
+    local roofed = LayoutRules.GetIndoor(building, storey)
+
+    for place in pairs(building.Roofs) do
+        if LayoutRules.SplitZ(tonumber(place:match(",(%d+)$"))) == storey then
+            roofed[place] = true
+        end
+    end
+
+    return roofed
+end
+
 local function drawWalls(model, building)
     local folder = newFolder(model, "Walls")
-    local center = model:GetAttribute("Center")
+
+    local roofs = {}
+
+    for storey = 1, building.Storeys do
+        for place in pairs(getRoofed(building, storey)) do
+            roofs[place] = true
+        end
+    end
 
     for id, wall in pairs(building.Walls) do
         local x, z, side = id:match("^(%d+),(%d+),(%a)$")
         x, z = tonumber(x), tonumber(z)
 
         local offsetX, offsetZ = LayoutRules.GetCellCenter(x, z)
-        local base = CFrame.new(center + Vector3.new(
+        local base = LayoutRules.GetFrame(model,
             offsetX - (side == "W" and CELL / 2 or 0),
             LayoutRules.FLOOR_HEIGHT + LayoutRules.GetHeight(z),
             offsetZ - (side == "N" and CELL / 2 or 0)
-        ))
+        )
 
         if side == "W" then
             base = base * CFrame.Angles(0, math.rad(90), 0)
@@ -332,7 +356,9 @@ local function drawWalls(model, building)
         piece:SetAttribute("Storey", (LayoutRules.SplitZ(z)))
         piece.Parent = folder
 
-        drawWall(piece, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) })
+        local hasRoof = roofs[x .. "," .. z] or roofs[side == "N" and x .. "," .. z - 1 or x - 1 .. "," .. z]
+
+        drawWall(piece, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) }, hasRoof)
     end
 
     Npc.LetThrough(folder)
@@ -342,22 +368,13 @@ end
 -- Closed rooms get a roof by themselves; players can lay more. The layout editor hides this folder.
 local function drawRoof(model, building)
     local folder = newFolder(model, "Roof")
-    local center = model:GetAttribute("Center")
     local height = LayoutRules.FLOOR_HEIGHT + WALL_HEIGHT * SCALE
 
     local holes = getStairHoles(building)
 
     for storey = 1, building.Storeys do
-        local indoor = LayoutRules.GetIndoor(building, storey)
+        local indoor = getRoofed(building, storey)
         local covered = {}
-
-        for place in pairs(building.Roofs) do
-            local z = tonumber(place:match(",(%d+)$"))
-
-            if LayoutRules.SplitZ(z) == storey then
-                indoor[place] = true
-            end
-        end
 
         for place in pairs(indoor) do
             local x, z = place:match("^(%d+),(%d+)$")
@@ -369,10 +386,25 @@ local function drawRoof(model, building)
                 and (building.Roofs[place] or DEFAULT_ROOF) or nil
         end
 
+        -- 1 if there is no roof at all in the row next to it, or 0
+        local function isEdge(firstX, lastX, z)
+            for x = firstX, lastX do
+                if covered[x .. "," .. z] then
+                    return 0
+                end
+            end
+
+            return 1
+        end
+
         forEachRun(covered, storey, function(firstX, lastX, z, id)
             local roof = BuildCatalog.Get("Roofs", id)
-            local frame, length = getRunFrame(center, firstX, lastX, z, height + 0.25)
-            addPart(folder, "RoofPart", Vector3.new(length + 1, 0.5, CELL), frame,
+            local frame, length = getRunFrame(model, firstX, lastX, z, height + 0.25)
+            local front, back = isEdge(firstX, lastX, z - 1), isEdge(firstX, lastX, z + 1)
+
+            -- It hangs over the walls on all sides.
+            addPart(folder, "RoofPart", Vector3.new(length + 1, 0.5, CELL + (front + back) * 0.5),
+                frame * CFrame.new(0, 0, (back - front) * 0.25),
                 toColor(roof.Color), Enum.Material[roof.Material]):SetAttribute("Storey", storey)
         end)
 
@@ -384,9 +416,9 @@ local function drawRoof(model, building)
                     and not holes[x .. "," .. z + LayoutRules.STOREY_STEP] then
                     local lampX, lampZ = LayoutRules.GetCellCenter(x, z)
                     local lamp = addPart(folder, "Lamp", Vector3.new(1.6, 0.25, 1.6),
-                        CFrame.new(center + Vector3.new(
+                        LayoutRules.GetFrame(model,
                             lampX, height - 0.12 + LayoutRules.GetHeight(z), lampZ
-                        )), Color3.fromRGB(255, 226, 176), Enum.Material.Neon)
+                        ), Color3.fromRGB(255, 226, 176), Enum.Material.Neon)
                     lamp:SetAttribute("Storey", storey)
 
                     local light = Instance.new("PointLight")
@@ -441,6 +473,7 @@ function BuildingService:BuildCells(model, building, group, cells, id)
     end
 
     drawFloors(model, building)
+    drawWalls(model, building) -- what is above an awning
     drawRoof(model, building)
 
     return true

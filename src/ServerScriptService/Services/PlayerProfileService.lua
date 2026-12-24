@@ -5,6 +5,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
+local Funnel = require(script.Parent.Funnel)
 local PlayerProfileTemplate = require(script.Parent.PlayerProfileTemplate)
 
 local PlayerProfileService = {}
@@ -169,6 +170,7 @@ function PlayerProfileService:LoadProfile(player)
     end
 
     Profiles[player] = profile
+    Funnel.Reach(player, "Joined")
     print("[PlayerProfile] Loaded:", player.Name)
 end
 

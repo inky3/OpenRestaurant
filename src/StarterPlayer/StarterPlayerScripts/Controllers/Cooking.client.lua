@@ -592,9 +592,9 @@ local function updateRoofs()
         local isUnder = false
 
         for _, part in ipairs(parts) do
-            local offset = part.Position - position
+            local offset = part.CFrame:PointToObjectSpace(position)
 
-            isUnder = isUnder or part.Name == "RoofPart" and offset.Y > 0
+            isUnder = isUnder or part.Name == "RoofPart" and offset.Y < 0
                 and math.abs(offset.X) < part.Size.X / 2 and math.abs(offset.Z) < part.Size.Z / 2
         end
 

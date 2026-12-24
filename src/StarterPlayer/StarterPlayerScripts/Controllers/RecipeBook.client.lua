@@ -3,6 +3,7 @@
 -- recipes to buy. The attribute BookOpen of the player opens it.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -514,7 +515,7 @@ render = function()
     window.Title.Text = tab == "Shop" and "🛒  Buy recipes" or "📖  My menu (" .. #restaurant.Menu .. ")"
     window.Wallet.Text = "👛 " .. Money(restaurant.PlayerCash)
     window.Show(draft and not draft.RecipeId and "NewDish" or tab .. "Tab", COVER)
-    unlockButton.Visible = restaurant.HasLessons
+    unlockButton.Visible = restaurant.HasLessons and RunService:IsStudio() -- only for testing
 
     clear(list)
     clear(page)

@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 
+local Funnel = require(script.Parent.Funnel)
 local WorldService = require(script.Parent.WorldService)
 
 local PlotService = {}
@@ -16,6 +17,7 @@ local RestaurantService = require(
 local PLOT_SIZE = 60
 
 local claimedPlots = {}
+local facings = setmetatable({}, { __mode = "k" }) -- [player], see LayoutRules.GetFacing
 
 local plotsFolder
 
@@ -76,7 +78,7 @@ local function createPlot(plotId, block)
 
     local prompt = Instance.new("ProximityPrompt")
     prompt.Name = "ClaimPrompt"
-    prompt.ActionText = "Open here"
+    prompt.ActionText = "Open here, facing you"
     prompt.ObjectText = "Restaurant Plot " .. plotId
     prompt.KeyboardKeyCode = Enum.KeyCode.E
     prompt.HoldDuration = 1
@@ -100,6 +102,10 @@ local function createPlot(plotId, block)
             return
         end
 
+        -- The front will be on the side where the player stands now.
+        facings[player] = player.Character
+            and LayoutRules.GetFacing(plot.Position, player.Character:GetPivot().Position) or 0
+
         -- Now the player chooses what to open, see Claim.
         player:SetAttribute("ClaimingPlot", plotId)
     end)
@@ -109,12 +115,12 @@ end
 
 -- Places the player's save in this slot on their plot, or a new one of this kind.
 local function open(player, plot, profile, slot, kind)
-    RestaurantService:CreateRestaurant(player, plot, profile, slot, kind)
+    local model = RestaurantService:CreateRestaurant(player, plot, profile, slot, kind)
 
     -- The building appears around the player, so move them to the entrance.
     if player.Character then
-        local door = plot.Position + Vector3.new(0, 4, LayoutRules.STREET_Z)
-        player.Character:PivotTo(CFrame.lookAt(door, door + Vector3.new(0, 0, 1)))
+        local door = LayoutRules.ToWorld(model, 0, 4, LayoutRules.STREET_Z)
+        player.Character:PivotTo(CFrame.lookAt(door, door + LayoutRules.ToDirection(model, 0, 1)))
     end
 end
 
@@ -138,12 +144,14 @@ function PlotService:Claim(player, profile, slot, kind)
     profile.Land.Deeds -= 1
     table.insert(profile.Land.OwnedPlotIds, plotId)
     plot:SetAttribute("OwnerUserId", player.UserId)
+    plot:SetAttribute("Facing", facings[player])
 
     -- The physical restaurant sign is the only owner branding.
     -- Hide the plot locator completely after a successful claim.
     plot.PlotSign.Enabled = false
     plot.ClaimPrompt.Enabled = false
     open(player, plot, profile, slot, kind)
+    Funnel.Reach(player, "Claimed a plot")
 
     print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
     print("Remaining deeds:", profile.Land.Deeds)

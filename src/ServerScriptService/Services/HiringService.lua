@@ -108,20 +108,19 @@ local function getFreePlace(model)
 end
 
 local function visit(model, profile, person)
-    local center = model:GetAttribute("Center")
     local list = getWaiting(model)
     local visitor = npcs[person]
-    local start = center + Vector3.new(START_X, 3.5, LayoutRules.STREET_Z)
+    local start = LayoutRules.ToWorld(model, START_X, 3.5, LayoutRules.STREET_Z)
     local npc, humanoid = Npc.Create(model, "Applicant", start, WALK_SPEED, visitor.Look)
 
     visitor.Npc = npc
     npc:SetAttribute("Key", person.Id) -- for the picture in the window
 
-    if not Npc.Walk(npc, humanoid, { center + Vector3.new(FIRST_X - (visitor.Place - 1) * GAP, 3.5, LayoutRules.STREET_Z) }) then
+    if not Npc.Walk(npc, humanoid, { LayoutRules.ToWorld(model, FIRST_X - (visitor.Place - 1) * GAP, 3.5, LayoutRules.STREET_Z) }) then
         return
     end
 
-    Npc.Face(npc, Vector3.new(0, 0, 1))
+    Npc.Face(npc, LayoutRules.ToDirection(model, 0, 1))
     Npc.ShowMood(npc, "👋", ICON_COLOR)
 
     local wave = Npc.LoadAnimation(humanoid, WAVE_ANIMATION)

@@ -7,6 +7,7 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
 local Npc = require(script.Parent.Npc)
 local WorldService = require(script.Parent.WorldService)
@@ -28,7 +29,7 @@ local SPACING = WorldService.SPACING
 local EDGE = (WorldService.RINGS + 0.5) * SPACING -- the road around the town
 local LANE = 4.5 -- from the middle of the road
 local CORNER = 4 -- studs that a truck cuts off
-local STOP_X = 9 -- from the middle of the plot
+local STOP_AHEAD = 9 -- from the middle of the shop front, in the direction of the truck
 local YARD_X = -EDGE - 25
 
 local jobs = {}
@@ -36,46 +37,107 @@ local trucks = {}
 
 ---------------------------------------------------------------- the way, in points { x, z } in the middle of the roads
 
--- A road along X that is close to both, but is neither of them. That way no truck turns
--- around on the road.
-local function getOtherRow(a, b)
-    local best
+-- Where a truck stands: { x, z, directionX, directionZ }. The shop is on its right.
+local DIRECTIONS = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } }
 
-    for row = -EDGE, EDGE, SPACING do
-        if row ~= a and row ~= b
-            and (not best or math.abs(row - a) + math.abs(row - b) < math.abs(best - a) + math.abs(best - b)) then
-            best = row
+-- From crossing to crossing, never back. first is { x, z, directionX, directionZ }: a crossing
+-- and the way the truck comes in. isEnd(x, z, direction) says if it may leave there that way.
+-- Returns the crossings where it turns, the last one included if it turns there.
+local function findCrossings(first, isEnd)
+    local queue = { { X = first[1], Z = first[2], Direction = { first[3], first[4] } } }
+    local seen = {}
+    local index = 1
+
+    while queue[index] do
+        local state = queue[index]
+        index += 1
+
+        for _, direction in ipairs(DIRECTIONS) do
+            local isBack = direction[1] == -state.Direction[1] and direction[2] == -state.Direction[2]
+
+            if not isBack then
+                local nextState = {
+                    X = state.X + direction[1] * SPACING, Z = state.Z + direction[2] * SPACING, Direction = direction, From = state,
+                }
+
+                if isEnd(state.X, state.Z, direction) then
+                    local way = {}
+
+                    while nextState.From do
+                        local from = nextState.From
+
+                        if from.Direction[1] ~= nextState.Direction[1] or from.Direction[2] ~= nextState.Direction[2] then
+                            table.insert(way, 1, { from.X, from.Z })
+                        end
+
+                        nextState = from
+                    end
+
+                    return way
+                end
+
+                local key = nextState.X .. "," .. nextState.Z .. "," .. direction[1] .. "," .. direction[2]
+
+                if math.abs(nextState.X) <= EDGE and math.abs(nextState.Z) <= EDGE and not seen[key] then
+                    seen[key] = true
+                    table.insert(queue, nextState)
+                end
+            end
         end
     end
-
-    return best
 end
 
--- Trucks stop in front of a shop on their way east. stop is nil while one is in the yard.
+-- The next crossing after a stop, with step 1, or the last one before it, with step -1
+local function getCrossing(stop, step)
+    local far = SPACING / 2 - step * STOP_AHEAD
+
+    return stop[1] + stop[3] * step * far, stop[2] + stop[4] * step * far
+end
+
+local function join(first, crossings, last)
+    local way = { first }
+
+    for _, crossing in ipairs(crossings) do
+        table.insert(way, crossing)
+    end
+
+    for _, point in ipairs(last) do
+        table.insert(way, point)
+    end
+
+    return way
+end
+
+-- from is nil while the truck is in the yard, west of the town.
 local function getWayTo(from, stop)
-    if not from then
-        return { { YARD_X, 0 }, { -EDGE, 0 }, { -EDGE, stop[2] }, stop }
+    local x, z = getCrossing(stop, -1)
+
+    local function isEnd(crossingX, crossingZ, direction)
+        return crossingX == x and crossingZ == z and direction[1] == stop[3] and direction[2] == stop[4]
     end
 
-    local east = from[1] - STOP_X + SPACING / 2 -- the next crossing
-    local west = stop[1] - STOP_X - SPACING / 2 -- the last one before the stop
+    if from then
+        local nextX, nextZ = getCrossing(from, 1)
 
-    if from[2] == stop[2] and stop[1] > from[1] then
-        return { from, stop }
-    elseif east <= west and from[2] ~= stop[2] then
-        return { from, { east, from[2] }, { east, stop[2] }, stop }
+        return join(from, findCrossings({ nextX, nextZ, from[3], from[4] }, isEnd), { stop })
     end
 
-    local row = getOtherRow(from[2], stop[2])
+    -- Out of the yard, and along the edge to the closer side
+    local side = stop[2] < 0 and -1 or 1
+    local crossings = findCrossings({ -EDGE, side * SPACING / 2, 0, side }, isEnd)
 
-    return { from, { east, from[2] }, { east, row }, { west, row }, { west, stop[2] }, stop }
+    table.insert(crossings, 1, { -EDGE, 0 })
+
+    return join({ YARD_X, 0 }, crossings, { stop })
 end
 
 local function getWayHome(from)
-    local east = from[1] - STOP_X + SPACING / 2
-    local row = getOtherRow(from[2], 0)
+    local x, z = getCrossing(from, 1)
 
-    return { from, { east, from[2] }, { east, row }, { -EDGE, row }, { -EDGE, 0 }, { YARD_X, 0 } }
+    -- Along the edge towards the yard
+    return join(from, findCrossings({ x, z, from[3], from[4] }, function(crossingX, crossingZ, direction)
+        return crossingX == -EDGE and crossingZ * direction[2] == -SPACING / 2
+    end), { { -EDGE, 0 }, { YARD_X, 0 } })
 end
 
 -- Moves the way to the right lane and rounds the corners.
@@ -165,9 +227,10 @@ local function drive(truck, way)
 end
 
 local function getStop(model)
-    local center = model:GetAttribute("Center")
+    local place = LayoutRules.ToWorld(model, STOP_AHEAD, 0, -SPACING / 2)
+    local direction = LayoutRules.ToDirection(model, 1, 0)
 
-    return { center.X + STOP_X, center.Z - SPACING / 2 }
+    return { place.X, place.Z, direction.X, direction.Z }
 end
 
 local function getRank(job)

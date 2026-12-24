@@ -10,8 +10,10 @@ local DeliveryRules = require(Shared:WaitForChild("DeliveryRules"))
 local DishPhoto = require(Shared:WaitForChild("DishPhoto"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local HiringRules = require(Shared:WaitForChild("HiringRules"))
+local InviteFriends = require(Shared:WaitForChild("InviteFriends"))
 local Look = require(Shared:WaitForChild("Look"))
 local Money = require(Shared:WaitForChild("Money"))
+local Rankings = require(Shared:WaitForChild("Rankings"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
@@ -287,6 +289,40 @@ local function addRating(grid, rating, value)
     addBar(tile, value / 5, value == 0 and Look.LINE or color, { Position = UDim2.fromOffset(50, 36), Size = UDim2.new(1, -62, 0, 14) })
 end
 
+local MEDALS = { "🥇", "🥈", "🥉", "4", "5" }
+
+local function renderRankings()
+    local rankings = Rankings.Get()
+    local row = addRow(body, 218)
+    local columns = {
+        { Title = "⭐ Best rated here", List = rankings.Rated, Empty = "Nobody has served " .. Rankings.MIN_REVIEWS .. " guests yet" },
+        { Title = "💰 Richest here", List = rankings.Rich, Empty = "" },
+    }
+
+    for index, column in ipairs(columns) do
+        local card = Look.Card(row, { Size = UDim2.new(0.5, index == 1 and -10 or 0, 1, -4), Position = UDim2.new((index - 1) / 2, 0, 0, 2) })
+
+        addLabel(card, column.Title, 19, selectedTab.Color, { Position = UDim2.fromOffset(14, 8), Size = UDim2.new(1, -20, 0, 28) })
+
+        if #column.List == 0 then
+            addLabel(card, column.Empty, 15, Look.MUTED, { Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -28, 0, 28) })
+        end
+
+        for place, entry in ipairs(column.List) do
+            local y = 8 + place * 33
+            local isMe = entry.UserId == player.UserId
+
+            addLabel(card, MEDALS[place], 20, nil, { Position = UDim2.fromOffset(12, y), Size = UDim2.fromOffset(30, 28), TextXAlignment = CENTER })
+            addLabel(card, entry.Name, 17, isMe and selectedTab.Color or nil, {
+                Position = UDim2.fromOffset(50, y), Size = UDim2.new(1, -170, 0, 28), TextTruncate = Enum.TextTruncate.AtEnd,
+            })
+            addLabel(card, index == 1 and string.format("%.1f", entry.Value) or Money(entry.Value), 17, nil, {
+                Position = UDim2.new(1, -120, 0, y), Size = UDim2.fromOffset(106, 28), TextXAlignment = RIGHT,
+            })
+        end
+    end
+end
+
 local function renderHome()
     local restaurant = selectedRestaurant
     local ratings = restaurant.Ratings
@@ -341,6 +377,7 @@ local function renderHome()
         Size = UDim2.new(1, 0, 0, 44), TextWrapped = true, TextXAlignment = CENTER,
         BackgroundTransparency = 0, BackgroundColor3 = Color3.fromRGB(255, 232, 160),
     }), 12)
+    renderRankings()
 end
 
 ---------------------------------------------------------------- Order
@@ -660,7 +697,13 @@ local function renderFriends()
     local others = Players:GetPlayers()
 
     addTitle(body, "FRIENDS WHO HELP")
-    addNote(body, #others == 1 and "Nobody else is on this server." or "A friend can cook here and gets 30% of what they serve.")
+    addNote(body, "A friend can cook here and gets 30% of what they serve."
+        .. (#others == 1 and " Nobody else is on this server." or ""))
+    addButtons(body, 42, { { Name = "Invite", Text = "👥 INVITE FRIENDS", Color = Look.BLUE, Callback = function()
+        if not InviteFriends() then
+            showProblem("Roblox does not let this account invite friends")
+        end
+    end } })
 
     for _, other in ipairs(others) do
         if other ~= player and model then

@@ -353,10 +353,13 @@ local function getProblem()
     end
 end
 
+-- On the plan, like every position here. inWorld is where that is.
 local function getFloor()
-    return model:GetAttribute("Center") + Vector3.new(
-        0, LayoutRules.FLOOR_HEIGHT + (storey - 1) * LayoutRules.STOREY_HEIGHT, 0
-    )
+    return Vector3.new(0, LayoutRules.FLOOR_HEIGHT + (storey - 1) * LayoutRules.STOREY_HEIGHT, 0)
+end
+
+local function inWorld(position)
+    return LayoutRules.GetFrame(model, position.X, position.Y, position.Z)
 end
 
 -- The first and last Z of the lot on this storey
@@ -422,12 +425,12 @@ local function updateGhost()
 
     -- A green or red plate under the furniture, and an arrow where its front is
     ghost.Size = Vector3.new(width * LayoutRules.CELL, 0.2, depth * LayoutRules.CELL)
-    ghost.CFrame = CFrame.new(center + Vector3.new(0, 0.12, 0))
+    ghost.CFrame = inWorld(center + Vector3.new(0, 0.12, 0))
     ghost.Color = getProblem() and RED or GREEN
-    ghostItem:PivotTo(CFrame.new(center) * turn)
+    ghostItem:PivotTo(inWorld(center) * turn)
 
     local size = FurnitureCatalog.Get(selection.Id).Size
-    arrow.CFrame = CFrame.new(center + Vector3.new(0, 0.4, 0)) * turn
+    arrow.CFrame = inWorld(center + Vector3.new(0, 0.4, 0)) * turn
         * CFrame.new(0, 0, -size[2] * LayoutRules.CELL / 2 - 0.9)
 end
 
@@ -480,16 +483,16 @@ end
 -- Grid position under a screen point, counted in cells from the front corner.
 local function getGridPoint(position)
     local ray = Workspace.CurrentCamera:ScreenPointToRay(position.X, position.Y)
-    local floor = getFloor()
+    local height = LayoutRules.ToWorld(model, 0, getFloor().Y, 0).Y
 
     if ray.Direction.Y >= 0 then
         return nil
     end
 
-    local point = ray.Origin + ray.Direction * ((floor.Y - ray.Origin.Y) / ray.Direction.Y)
+    local point = LayoutRules.ToPlan(model, ray.Origin + ray.Direction * ((height - ray.Origin.Y) / ray.Direction.Y))
 
-    return (point.X - floor.X) / LayoutRules.CELL + LayoutRules.COLUMNS / 2,
-        (point.Z - floor.Z) / LayoutRules.CELL + LayoutRules.ROWS / 2 + (storey - 1) * LayoutRules.STOREY_STEP
+    return point.X / LayoutRules.CELL + LayoutRules.COLUMNS / 2,
+        point.Z / LayoutRules.CELL + LayoutRules.ROWS / 2 + (storey - 1) * LayoutRules.STOREY_STEP
 end
 
 local setRoofHidden
@@ -714,7 +717,7 @@ local function showPreview()
             local x, z = LayoutRules.GetCellCenter(cell.X, cell.Z)
             table.insert(previews, makeLocalPart({
                 Size = Vector3.new(LayoutRules.CELL - 0.1, 0.1, LayoutRules.CELL - 0.1),
-                Position = floor + Vector3.new(x, 0.1, z),
+                CFrame = inWorld(floor + Vector3.new(x, 0.1, z)),
                 Color = brush and GREEN or RED,
                 Transparency = 0.4,
             }))
@@ -725,9 +728,9 @@ local function showPreview()
             local isFront = edge.Side == "N"
             table.insert(previews, makeLocalPart({
                 Size = isFront and Vector3.new(LayoutRules.CELL, 4, 0.5) or Vector3.new(0.5, 4, LayoutRules.CELL),
-                Position = floor + Vector3.new(
+                CFrame = inWorld(floor + Vector3.new(
                     isFront and x or x - LayoutRules.CELL / 2, 2, isFront and z - LayoutRules.CELL / 2 or z
-                ),
+                )),
                 Color = brush and GREEN or RED,
                 Transparency = 0.3,
             }))
@@ -785,7 +788,7 @@ local function drawGrid()
     for x = 0, width, LayoutRules.CELL do
         makeLocalPart({
             Size = Vector3.new(0.08, 0.05, depth),
-            Position = middle + Vector3.new(x - width / 2, 0, 0),
+            CFrame = inWorld(middle + Vector3.new(x - width / 2, 0, 0)),
             Color = Look.WHITE,
             Transparency = 0.5,
         })
@@ -794,7 +797,7 @@ local function drawGrid()
     for z = 0, depth, LayoutRules.CELL do
         makeLocalPart({
             Size = Vector3.new(width, 0.05, 0.08),
-            Position = middle + Vector3.new(0, 0, z - depth / 2),
+            CFrame = inWorld(middle + Vector3.new(0, 0, z - depth / 2)),
             Color = Look.WHITE,
             Transparency = 0.5,
         })
@@ -840,7 +843,8 @@ local function showStorey(newStorey)
     local middle, width, depth = getLotArea()
     local distance = math.max(width, depth) * 0.9 + 8
     camera.CFrame = CFrame.lookAt(
-        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.06)
+        LayoutRules.ToWorld(model, middle.X, middle.Y + distance, middle.Z - distance * 0.5),
+        LayoutRules.ToWorld(model, middle.X, middle.Y, middle.Z - depth * 0.06)
     )
 end
 

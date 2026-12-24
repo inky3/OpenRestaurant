@@ -383,7 +383,7 @@ end
 
 function Furniture.Stairs()
     local model = Instance.new("Model")
-    local rise, run, steps = 9.6, 12, 14
+    local rise, run, steps = 10.6, 12, 14 -- rise: LayoutRules.STOREY_HEIGHT without the scale
 
     for index = 1, steps do
         local height = rise * index / steps

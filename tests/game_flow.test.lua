@@ -60,13 +60,20 @@ vmeta.__index = function(v, k)
     if k == "Magnitude" then return math.sqrt(v.X ^ 2 + v.Y ^ 2 + v.Z ^ 2) end
 end
 Vector3 = { new = vec }
+-- Knows the position, and how far it is turned around Y by CFrame.Angles. That is all.
+local function frame(p, yaw)
+    return setmetatable({ Position = p, Yaw = yaw, PointToObjectSpace = function(_, point)
+        local x, z, sin, cos = point.X - p.X, point.Z - p.Z, math.sin(yaw), math.cos(yaw)
+        return vec(x * cos - z * sin, point.Y - p.Y, x * sin + z * cos)
+    end }, {
+        __mul = function(a, b) return rawget(b, "Yaw") and not rawget(b, "Position") and frame(a.Position, a.Yaw + b.Yaw) or a end,
+        __sub = function(a) return a end, __add = function(a) return a end,
+    })
+end
 CFrame = {
-    new = function(x, y, z)
-        local p = y and vec(x, y, z) or x or vec(0, 0, 0)
-        return setmetatable({ Position = p }, { __mul = function(a) return a end, __sub = function(a) return a end, __add = function(a) return a end })
-    end,
+    new = function(x, y, z) return frame(y and vec(x, y, z) or x or vec(0, 0, 0), 0) end,
     lookAt = function(p) return { Position = p } end,
-    Angles = function() return any end,
+    Angles = function(_, y) return setmetatable({ Yaw = type(y) == "number" and y or 0 }, anyMeta) end,
 }
 Color3, UDim2, UDim, Vector2, Enum = any, any, any, any, any
 NumberRange, NumberSequence, ColorSequence, TweenInfo = any, any, any, any
@@ -152,9 +159,13 @@ function methods:GetBoundingBox() return { Position = vec(0, 0, 0) }, vec(2, 2, 
 function methods:GetPivot() return self._p.Pivot or any end
 function methods:PivotTo(cf)
     self._p.Pivot = cf
-    -- Rotation is ignored: parts only follow the position.
     if cf.Position and cf.Position.X then
-        for _, d in ipairs(self:GetDescendants()) do d._p.Position = cf.Position + (d._p.Offset or vec(0, 0, 0)) end
+        local yaw = type(cf.Yaw) == "number" and cf.Yaw or 0
+        local sin, cos = math.sin(yaw), math.cos(yaw)
+        for _, d in ipairs(self:GetDescendants()) do
+            local o = d._p.Offset or vec(0, 0, 0)
+            d._p.Position = cf.Position + vec(o.X * cos + o.Z * sin, o.Y, o.Z * cos - o.X * sin)
+        end
     end
 end
 function methods:MoveTo(p) self.Parent:PivotTo(CFrame.new(p)) end
@@ -206,6 +217,12 @@ function methods:GetTagged(tag)
 end
 function methods:BindToClose() end
 function methods:IsStudio() return false end
+local funnel = {} -- [player name] = the names of the steps
+function methods:LogOnboardingFunnelStepEvent(p, step, name)
+    funnel[p.Name] = funnel[p.Name] or {}
+    assert(type(step) == "number" and not table.find(funnel[p.Name], name))
+    table.insert(funnel[p.Name], name)
+end
 function methods:RegisterCollisionGroup() end
 function methods:CollisionGroupSetCollidable() end
 workspace = game:GetService("Workspace")
@@ -268,13 +285,13 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildBill", "BuildCatalog", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildBill", "BuildCatalog", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "InviteFriends", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "Rankings", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "GoalService", "HiringService", "Ledger", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
-    "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "Funnel", "FurnitureService", "GoalService", "HiringService", "Ledger", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+    "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RankingService", "RecipeShop", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "TruckService", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
@@ -297,8 +314,9 @@ load_file(SERVER .. "Bootstrap.server.lua")()
 ---------------------------------------------------------------- helpers
 local function join(name, id)
     local p = new("Player", name)
-    p.UserId = id
+    p.UserId, p.DisplayName = id, name
     p.Character = character(name)
+    p.Character:PivotTo(CFrame.new(0, 3, -1e6)) -- so that shops face -Z, except where the test moves them
     p.Character.Parent = workspace
     new("Backpack").Parent = p
     p.Parent = Players
@@ -1355,7 +1373,13 @@ do
     -- The way: always on a road, straight ahead or a turn, never back, and to the front of the shop
     local trucks = require(folder.TruckService)
     local stops = {}
-    for x = -3, 3 do for z = -3, 3 do if x ~= 0 or z ~= 0 then table.insert(stops, { x * 90 + 9, z * 90 - 45 }) end end end
+    for x = -3, 3 do for z = -3, 3 do if x ~= 0 or z ~= 0 then
+        for turns = 0, 3 do
+            local stopX, stopZ = require(shared.LayoutRules).Turn(turns, 9, -45)
+            local dx, dz = require(shared.LayoutRules).Turn(turns, 1, 0)
+            table.insert(stops, { x * 90 + stopX, z * 90 + stopZ, dx, dz })
+        end
+    end end end
     local function isRoad(v) return (v + 45) % 90 == 0 and math.abs(v) <= 315 end
     local function check(way)
         for i = 2, #way do
@@ -1370,14 +1394,89 @@ do
         local out = trucks.GetWayTo(nil, stop)
         check(out)
         local last = trucks.ToLanes(out)
-        assert(last[#last][1] == stop[1] and last[#last][2] == stop[2] + 4.5 and last[#last][3] == 1, "on the side of the shop")
+        assert(last[#last][1] == stop[1] - 4.5 * stop[4] and last[#last][2] == stop[2] + 4.5 * stop[3], "on the side of the shop")
+        assert(last[#last][3] == stop[3] and last[#last][4] == stop[4])
         check(trucks.GetWayHome(stop))
         for _, other in ipairs(stops) do
             local way = trucks.GetWayTo(stop, other)
             check(way)
-            assert(way[#way - 1][1] < other[1] and way[2][1] > stop[1], "always to the east at a shop")
+            local function ahead(a, b, d) return (b[1] - a[1]) * d[3] + (b[2] - a[2]) * d[4] > 0 end
+            assert(ahead(way[#way - 1], other, other) and ahead(stop, way[2], stop), "never back out of a stop")
         end
     end
+end
+
+-- The front is where the player stood. Everything works the same on all four sides
+do
+    local plan = require(shared.LayoutRules)
+    local SIDES = { { 5, -20, 0 }, { -20, 5, 1 }, { -5, 20, 2 }, { 20, 19, 3 } }
+    for i, side in ipairs(SIDES) do
+        local p = join("Side" .. i, 90 + i)
+        local plot = workspace.RestaurantPlots["Plot_" .. 20 + i].Position
+        p.Character:PivotTo(CFrame.new(plot.X + side[1], 3, plot.Z + side[2]))
+        assert(claim(p, 20 + i, "Italian", 1))
+        local m, id = model(p), data(p).RestaurantId
+        assert(m:GetAttribute("Facing") == side[3])
+        local x, z = plan.Turn(side[3], 0, plan.STREET_Z)
+        local stands = p.Character:GetPivot().Position
+        assert(math.abs(stands.X - plot.X - x) < 1e-9 and math.abs(stands.Z - plot.Z - z) < 1e-9, "at the door")
+        for _, point in ipairs({ vec(3, 1, -7), vec(-20, 0, 4) }) do
+            local back = plan.ToPlan(m, plan.ToWorld(m, point.X, point.Y, point.Z))
+            assert(back.X == point.X and back.Y == point.Y and back.Z == point.Z)
+        end
+        for _ = 1, 2 do assert(hire(p)) end
+        local profile = require(folder.RestaurantProfileService):GetRestaurant(id)
+        profile.Economy.Cash = 5000
+        local seen, inside = 0, 0
+        profile.Inventory.Ingredients.egg = 0
+        assert(call(p, "OrderIngredients", { RestaurantId = id, Items = { egg = 20 }, Speed = "Priority" }))
+        local truckOk = false
+        run(500, function()
+            for _, truck in ipairs(workspace.Trucks:GetChildren()) do
+                local at = plan.ToPlan(m, truck:GetChildren()[1].Position)
+                truckOk = truckOk or m:FindFirstChild("Courier") ~= nil and math.abs(at.X - 9) < 0.1 and math.abs(at.Z + 40.5) < 0.1
+            end
+            for _, c in ipairs(m:GetChildren()) do
+                if c.Name == "Customer" and type(c:GetPivot().Position.X) == "number" then
+                    local at = plan.ToPlan(m, c:GetPivot().Position)
+                    seen = seen + 1
+                    -- The fake CFrame of a seat stays at the origin, so who sits is not looked at.
+                    local isSitting = math.abs(at.X) > 60 or math.abs(at.Z) > 60
+                    assert(isSitting or at.Z >= plan.STREET_Z - 0.1 and at.Z < 25, "never behind the shop")
+                    if not isSitting and at.Z > -25 then inside = inside + 1 end
+                end
+            end
+        end)
+        assert(truckOk, "the truck stops at the front, side " .. i)
+        assert(seen > 0 and inside > 0 and profile.Business.TotalOrders > 3, "guests eat, side " .. i .. ": " .. profile.Business.TotalOrders)
+        assert(not profile.Inventory.OnTheWay)
+        leave(p)
+    end
+end
+
+-- The best on this server, and how far new players got
+do
+    local a, b, c = join("Ann", 95), join("Bob", 96), join("Cat", 97)
+    for i, p in ipairs({ a, b, c }) do claim(p, 24 + i, "Thai", 1, true) end
+    local profiles, rankings = require(folder.PlayerProfileService), require(shared.Rankings)
+    for i, p in ipairs({ a, b, c }) do
+        profiles:GetProfile(p).Economy.Cash = 1e8 + i * 1000
+        model(p):SetAttribute("Balance", i == 1 and 5000 or 0)
+        local ratings = require(folder.RestaurantProfileService):GetRestaurant(data(p).RestaurantId).Ratings
+        ratings.Stars, ratings.ReviewCount = 4.96 + i / 100, i == 3 and 19 or 20
+    end
+    run(6)
+    for i, p in ipairs({ a, b, c }) do model(p):SetAttribute("Balance", i == 1 and 5000 or 0) end
+    local top = rankings.Get()
+    assert(top.Rated[1].UserId == 96 and top.Rated[2].UserId == 95 and (not top.Rated[3] or top.Rated[3].UserId ~= 97), "19 reviews are not enough")
+    assert(top.Rich[1].Name == "Ann" and top.Rich[1].Value == 1e8 + 6000 and top.Rich[2].Name == "Cat")
+    run(6)
+    local texts = {}
+    for _, d in ipairs(workspace.RankingBoards:GetDescendants()) do if d.ClassName == "TextLabel" then texts[d.Text] = (texts[d.Text] or 0) + 1 end end
+    assert(texts["🥇 " .. top.Rated[1].Name .. "   5.0"] == 2, "on both boards")
+    assert(table.concat(funnel.Ann, ",") == "Joined,Claimed a plot")
+    assert(table.concat(funnel.Ink, ","):find("Joined,Claimed a plot,.*Opened") and table.find(funnel.Ink, "Sold 10 dishes"))
+    for _, p in ipairs({ a, b, c }) do leave(p) end
 end
 
 -- Goals: three a day, one of them for the kitchen, each paid once

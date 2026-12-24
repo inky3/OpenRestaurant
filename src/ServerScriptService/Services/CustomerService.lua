@@ -9,6 +9,7 @@ local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
+local Funnel = require(script.Parent.Funnel)
 local GoalService = require(script.Parent.GoalService)
 local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
@@ -43,7 +44,6 @@ local ORDER_SECONDS = 2
 local CASHIER_ORDER_SECONDS = 0.8
 local CASHIER_PATIENCE = 15 -- seconds that guests wait longer when somebody greeted them
 
-local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
 local QUEUE_SECONDS = 60
 local QUEUE_GAP = 3.5 -- studs
 local SEAT_REACH = 1.8 * LayoutRules.CELL -- from where they stand to the seat
@@ -386,7 +386,12 @@ local function leaveDirty(model, order)
 end
 
 local function toPoints(model, path)
-    return Npc.ToPoints(model:GetAttribute("Center"), path)
+    return Npc.ToPoints(model, path)
+end
+
+-- In front of the entrance. x is how far along the street.
+local function getOutside(model, x)
+    return LayoutRules.ToWorld(model, LayoutRules.CELL / 2 + x, 3.5, LayoutRules.STREET_Z)
 end
 
 local function reverse(path)
@@ -399,7 +404,8 @@ local function reverse(path)
     return result
 end
 
--- The path to the customers' side of a cashier, and the direction from there to the cashier.
+-- The path to the customers' side of a cashier, and the direction on the plan from there to
+-- the cashier.
 local function findCashierPath(building)
     for _, entry in ipairs(building.Furniture) do
         if entry.Id == "Cashier" then
@@ -418,7 +424,7 @@ end
 
 local function leave(model, npc, humanoid, wayOut)
     local points = toPoints(model, wayOut)
-    table.insert(points, model:GetAttribute("Center") + OUTSIDE)
+    table.insert(points, getOutside(model, 0))
     Npc.Walk(npc, humanoid, points)
     npc:Destroy()
 end
@@ -445,9 +451,9 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipes, com
 
         Npc.ShowMood(npc, MOODS[1][2], MOODS[1][3])
         Npc.Walk(npc, humanoid, {
-            model:GetAttribute("Center") + OUTSIDE - Vector3.new(place * QUEUE_GAP, 0, 0),
+            getOutside(model, -place * QUEUE_GAP),
         })
-        Npc.Face(npc, Vector3.new(1, 0, 0))
+        Npc.Face(npc, LayoutRules.ToDirection(model, 1, 0))
         task.wait(0.5)
     end
 
@@ -465,7 +471,7 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipes, com
     local order
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
-        Npc.Face(npc, toCashier)
+        Npc.Face(npc, LayoutRules.ToDirection(model, toCashier.X, toCashier.Z))
         Npc.Say(npc, #recipes > 0 and getNames(recipes) .. ", please!" or complaint)
         task.wait(model:GetAttribute("HasCashier") and CASHIER_ORDER_SECONDS or ORDER_SECONDS)
 
@@ -491,7 +497,6 @@ local function findSeat(model, building, party)
     local partyAt = {}
     local withFriend = {}
     local isShared = {}
-    local center = model:GetAttribute("Center")
     local seats = {}
 
     -- The owner may have left the game while this customer was waiting.
@@ -530,7 +535,7 @@ local function findSeat(model, building, party)
 
     while #seats > 0 do
         local seat = table.remove(seats, math.random(#seats))
-        local offset = seat.Position - center
+        local offset = LayoutRules.ToPlan(model, seat.Position)
 
         for _, entry in ipairs(building.Furniture) do
             if entry.Uid == seat:GetAttribute("Uid") then
@@ -555,7 +560,7 @@ local function waitForSeat(model, building, ratings, npc, humanoid, party)
 
     if not seat then
         local deadline = os.clock() + SEAT_PATIENCE_SECONDS
-        local spot = model:GetAttribute("Center") + OUTSIDE + Vector3.new(3 + state.WaitingForSeat % 8 * 2.5, 0, 0)
+        local spot = getOutside(model, 3 + state.WaitingForSeat % 8 * 2.5)
 
         state.WaitingForSeat += 1
         Npc.Walk(npc, humanoid, { spot })
@@ -588,9 +593,8 @@ end
 
 local function visit(model, profile, visitor, party, wantedDish)
     local building = profile.Building
-    local center = model:GetAttribute("Center")
     local npc, humanoid = Npc.Create(
-        model, "Customer", center + OUTSIDE, WALK_SPEED, Looks.Random()
+        model, "Customer", getOutside(model, 0), WALK_SPEED, Looks.Random()
     )
     visitor.Npc = npc
 
@@ -602,7 +606,7 @@ local function visit(model, profile, visitor, party, wantedDish)
 
     visitor.Seat = seat
 
-    local seatOffset = seat.Position - center
+    local seatOffset = LayoutRules.ToPlan(model, seat.Position)
 
     local recipes = chooseDishes(profile, getState(model), wantedDish)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
@@ -626,7 +630,7 @@ local function visit(model, profile, visitor, party, wantedDish)
     end
 
     local wayIn = LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z)
-    local from = npc:GetPivot().Position - center
+    local from = LayoutRules.ToPlan(model, npc:GetPivot().Position)
     local path = not atTable
         and LayoutRules.FindPath(building, entry, seatOffset.X, seatOffset.Z, from.X, from.Z, from.Y) or wayIn
 
@@ -965,6 +969,11 @@ function CustomerService:Serve(order, dish)
 
     local owner = Players:GetPlayerByUserId(profile.Identity.OwnerUserId)
     GoalService:Count(owner, "Sell")
+    Funnel.Reach(owner, "Sold a dish")
+
+    if business.TotalOrders >= 10 then
+        Funnel.Reach(owner, "Sold 10 dishes")
+    end
 
     if review.Overall >= HAPPY_STARS then
         GoalService:Count(owner, "Happy")
@@ -1024,6 +1033,7 @@ function CustomerService:Init()
                 -- For the money and stars on the player's screen
                 if profile then
                     model:SetAttribute("Stars", profile.Ratings.Stars)
+                    model:SetAttribute("Reviews", profile.Ratings.ReviewCount)
                     model:SetAttribute("Balance", profile.Business.Balance)
                     model:SetAttribute("Visitors", getState(model).Visitors)
                     Sounds.Ambience(model.Ambience, getState(model).Visitors)

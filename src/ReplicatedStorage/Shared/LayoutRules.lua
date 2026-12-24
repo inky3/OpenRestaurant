@@ -25,7 +25,8 @@ local LayoutRules = {
     ROWS = 20,
     FLOOR_HEIGHT = 0.6, -- above the middle of the plot
     MAX_ITEMS = 250,
-    STOREY_HEIGHT = 9.6 * SCALE,
+    WALL_HEIGHT = 10, -- before scaling: 12.5 studs, and Roblox counts 0.28 meters for a stud, so 3.5 meters
+    STOREY_HEIGHT = 10.6 * SCALE, -- the floor above is the rest
     STOREY_STEP = 100, -- added to Z per storey
     STOREY_LEVEL = 2, -- from here more storeys can be bought
     STOREY_PRICES = { 0, 25000, 300000 },
@@ -108,6 +109,59 @@ function LayoutRules.GetCellCenter(x, z)
     local _, inStorey = LayoutRules.SplitZ(z)
 
     return (x - 0.5 - COLUMNS / 2) * CELL, (inStorey - 0.5 - ROWS / 2) * CELL
+end
+
+---------------------------------------------------------------- from the plan to the world
+
+-- On the plan every restaurant has its front at -Z. In the world it faces the way its owner
+-- came from: Facing is how many quarter turns, so 0 is -Z, 1 is -X, 2 is +Z and 3 is +X.
+function LayoutRules.Turn(turns, x, z)
+    for _ = 1, turns do
+        x, z = z, -x
+    end
+
+    return x, z
+end
+
+-- The side of the plot where somebody stands
+function LayoutRules.GetFacing(center, position)
+    local x, z = position.X - center.X, position.Z - center.Z
+
+    if math.abs(x) > math.abs(z) then
+        return x < 0 and 1 or 3
+    end
+
+    return z > 0 and 2 or 0
+end
+
+local function getFacing(model)
+    return model:GetAttribute("Facing") or 0
+end
+
+-- From studs on the plan to a point in the world, and back. model is the restaurant.
+function LayoutRules.ToWorld(model, x, y, z)
+    x, z = LayoutRules.Turn(getFacing(model), x, z)
+
+    return model:GetAttribute("Center") + Vector3.new(x, y, z)
+end
+
+function LayoutRules.ToPlan(model, position)
+    local offset = position - model:GetAttribute("Center")
+    local x, z = LayoutRules.Turn((4 - getFacing(model)) % 4, offset.X, offset.Z)
+
+    return Vector3.new(x, offset.Y, z)
+end
+
+-- Like ToWorld, but only the direction
+function LayoutRules.ToDirection(model, x, z)
+    x, z = LayoutRules.Turn(getFacing(model), x, z)
+
+    return Vector3.new(x, 0, z)
+end
+
+-- The CFrame of something that is not turned on the plan
+function LayoutRules.GetFrame(model, x, y, z)
+    return CFrame.new(LayoutRules.ToWorld(model, x, y, z)) * CFrame.Angles(0, math.rad(getFacing(model) * 90), 0)
 end
 
 ---------------------------------------------------------------- furniture

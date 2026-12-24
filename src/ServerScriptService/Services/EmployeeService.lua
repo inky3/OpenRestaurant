@@ -68,7 +68,7 @@ end
 -- worker is { Model, Profile, Employee, Npc, Humanoid, IsAtTill }.
 --
 -- Walks next to the furniture with this id, as close as possible to the target in studs
--- from the middle of the plot.
+-- on the plan.
 local function walkTo(worker, uid, targetX, targetZ)
     leaveTill(worker)
 
@@ -79,8 +79,7 @@ local function walkTo(worker, uid, targetX, targetZ)
         return false
     end
 
-    local center = worker.Model:GetAttribute("Center")
-    local from = worker.Npc:GetPivot().Position - center
+    local from = LayoutRules.ToPlan(worker.Model, worker.Npc:GetPivot().Position)
     local path = LayoutRules.FindPath(building, entry, targetX, targetZ, from.X, from.Z, from.Y)
         or LayoutRules.FindPath(building, entry, targetX, targetZ)
 
@@ -88,11 +87,11 @@ local function walkTo(worker, uid, targetX, targetZ)
         return false
     end
 
-    return Npc.Walk(worker.Npc, worker.Humanoid, Npc.ToPoints(center, path))
+    return Npc.Walk(worker.Npc, worker.Humanoid, Npc.ToPoints(worker.Model, path))
 end
 
 local function walkToPart(worker, part)
-    local offset = part.Position - worker.Model:GetAttribute("Center")
+    local offset = LayoutRules.ToPlan(worker.Model, part.Position)
 
     return walkTo(worker, part:GetAttribute("Uid"), offset.X, offset.Z)
 end
@@ -334,7 +333,7 @@ local function workAtTill(worker)
                 model:SetAttribute("HasCashier", true)
 
                 if not wasThere then
-                    Npc.Face(worker.Npc, Vector3.new(-behind.X, 0, -behind.Z))
+                    Npc.Face(worker.Npc, LayoutRules.ToDirection(model, -behind.X, -behind.Z))
                 end
 
                 if model:GetAttribute("WaitingOrders") > 0 then
@@ -388,7 +387,7 @@ local function work(model, profile, employee, index)
 
     local look = isChef and Looks.Chef(descriptions[employee]) or Looks.Random(descriptions[employee])
     local npc, humanoid = Npc.Create(
-        model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
+        model, "Staff", LayoutRules.ToWorld(model, x, STANDING_HEIGHT, z), WALK_SPEED,
         look
     )
     npc:SetAttribute("Key", EmployeeService:GetKey(employee)) -- for the picture in the staff window
