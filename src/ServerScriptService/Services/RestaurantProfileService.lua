@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BuildCatalog = require(ReplicatedStorage.Shared.BuildCatalog)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
+local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
@@ -132,40 +133,70 @@ local function moveToSmallPlot(building)
     return refund
 end
 
--- The save of this kind, or nil. Older saves have no kind.
-local function findSave(playerProfile, kind)
-    for _, profile in ipairs(playerProfile.Restaurants) do
-        if (profile.Kind or RestaurantKinds.DEFAULT) == kind then
-            return profile
+-- Saves have a Slot, their number in the choice of profiles. Older ones get the next one.
+local function findSave(playerProfile, slot)
+    for index, profile in ipairs(playerProfile.Restaurants) do
+        profile.Slot = profile.Slot or index
+    end
+
+    for index, profile in ipairs(playerProfile.Restaurants) do
+        if profile.Slot == slot then
+            return profile, index
         end
     end
 end
 
--- For the choice of what to open: [kind] = { Name, Stars, Served }, only for those that
--- the player has opened before
+-- Players from before there were profiles can have more restaurants than others.
+function RestaurantProfileService:IsSlot(playerProfile, slot)
+    return type(slot) == "number" and slot == math.floor(slot) and slot >= 1
+        and slot <= math.max(GameConfig.PROFILES, #playerProfile.Restaurants)
+end
+
+function RestaurantProfileService:HasSave(playerProfile, slot)
+    return findSave(playerProfile, slot) ~= nil
+end
+
+-- For the choice of profiles: { Kind, Name, Stars, Served, Cash } for every slot, or false
 function RestaurantProfileService:DescribeSaves(playerProfile)
     local saves = {}
 
-    for _, kind in ipairs(RestaurantKinds.All) do
-        local profile = findSave(playerProfile, kind.Id)
+    for slot = 1, math.max(GameConfig.PROFILES, #playerProfile.Restaurants) do
+        local profile = findSave(playerProfile, slot)
 
-        saves[kind.Id] = profile and {
+        saves[slot] = profile and {
+            Kind = profile.Kind or RestaurantKinds.DEFAULT,
             Name = profile.Identity.Name,
             Stars = profile.Ratings.Stars or 0,
             Served = profile.Business.TotalOrders,
-        }
+            Staff = #profile.Employees,
+            Cash = profile.Economy and profile.Economy.Cash or 0,
+        } or false
     end
 
     return saves
 end
 
--- Reopens the player's save of this kind, or starts a new one.
-function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, kind)
-    local profile = findSave(playerProfile, kind)
+-- Everything in it is gone, the money too.
+function RestaurantProfileService:DeleteSave(playerProfile, slot)
+    local _, index = findSave(playerProfile, slot)
+
+    if index then
+        table.remove(playerProfile.Restaurants, index)
+        playerProfile.Economy = { Cash = 0 }
+    end
+end
+
+-- Reopens the player's save in this slot, or starts a new one of this kind.
+function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, slot, kind)
+    local profile = findSave(playerProfile, slot)
 
     if not profile then
         profile = deepCopy(RestaurantProfileTemplate)
+        profile.Slot = slot
         profile.Kind = kind
+        profile.Economy = {
+            Cash = kind == RestaurantKinds.Custom.Id and GameConfig.CUSTOM_CASH or GameConfig.TEMPLATE_CASH,
+        }
         profile.Building = RestaurantKinds.Get(kind).Build()
         profile.Identity.RestaurantId = HttpService:GenerateGUID(false)
         profile.Identity.Name = player.Name .. "'s " .. RestaurantKinds.Get(kind).Place
@@ -173,6 +204,17 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         profile.Identity.CreatedAt = os.time()
         table.insert(playerProfile.Restaurants, profile)
     end
+
+    -- Every profile has its own wallet. What was earned without one comes along, and that is
+    -- also the wallet from before there were profiles.
+    profile.Economy = profile.Economy or { Cash = 0 }
+    profile.Economy.Slot = slot
+
+    if not playerProfile.Economy.Slot then
+        profile.Economy.Cash += playerProfile.Economy.Cash
+    end
+
+    playerProfile.Economy = profile.Economy
 
     -- Older versions had another grid, so those restaurants start again as a stand.
     profile.Kind = profile.Kind or RestaurantKinds.DEFAULT
@@ -247,16 +289,6 @@ function RestaurantProfileService:Collect(profile, playerProfile, amount)
     if #profile.Transactions > MAX_TRANSACTIONS then
         table.remove(profile.Transactions, 1)
     end
-end
-
--- A new beginning on the same plot. The name, the money and the history stay.
-function RestaurantProfileService:StartOver(profile)
-    profile.Building = RestaurantKinds.Get(profile.Kind).Build()
-    profile.Menu.Items = {}
-    profile.Lesson = nil
-    profile.Employees = {}
-    profile.Ratings = deepCopy(RestaurantProfileTemplate.Ratings)
-    StandardMenu.Start(profile)
 end
 
 function RestaurantProfileService:GetRestaurant(restaurantId)

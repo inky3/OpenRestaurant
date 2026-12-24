@@ -3,7 +3,6 @@ local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local PlayerProfileTemplate = require(script.Parent.PlayerProfileTemplate)
@@ -15,7 +14,6 @@ local ATTEMPTS = 3
 local LOCK_SECONDS = AUTOSAVE_SECONDS * 2 + 60 -- a lock this old is from a server that crashed
 local LOCK_WAIT_SECONDS = 30
 local LOCK_CHECK_SECONDS = 3
-local STUDIO_CASH = 500000
 
 local Profiles = {}
 local loading = {}
@@ -165,9 +163,9 @@ function PlayerProfileService:LoadProfile(player)
         OwnedPlotIds = {},
     }
 
-    -- Enough to try every upgrade while testing. Never happens in the real game.
-    if RunService:IsStudio() then
-        profile.Economy.Cash = math.max(profile.Economy.Cash, STUDIO_CASH)
+    -- That was only a copy of the wallet of the restaurant that was open.
+    if profile.Economy.Slot then
+        profile.Economy = { Cash = 0 }
     end
 
     Profiles[player] = profile

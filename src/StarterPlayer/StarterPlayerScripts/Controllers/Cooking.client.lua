@@ -493,7 +493,9 @@ local function getHint()
         return "New order!\nPrint the bill at the cashier", findStation(owner, "Cashier")
     elseif not model:GetAttribute("IsOpen") then
         return (model:GetAttribute("Visitors") or 0) > 0 and "Closed. The last customers are still here"
-            or owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
+            or owner ~= player.UserId and "The restaurant is closed"
+            or model:GetAttribute("Problem") and model:GetAttribute("Problem") .. "\nPress BUILD"
+            or "Decorate first if you like: BUILD\nThen press OPEN to let customers in"
     elseif (model:GetAttribute("DirtySeats") or 0) > 0 then
         return "Clear the dirty table", findDirtyDish(owner)
     end

@@ -9,6 +9,7 @@ local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DeliveryService = require(script.Parent.DeliveryService)
+local HiringService = require(script.Parent.HiringService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
@@ -1314,6 +1315,10 @@ function KitchenService:Init()
         if owner then
             toast(owner, text)
         end
+    end
+    HiringService.OnMessage = DeliveryService.OnMessage
+    HiringService.OnTalk = function(player, personId)
+        event:FireClient(player, "Applicant", personId)
     end
     CustomerService.OnOrdersChanged = showBills
     CustomerService.OnNoSeat = function(model)

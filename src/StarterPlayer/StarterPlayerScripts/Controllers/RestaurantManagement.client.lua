@@ -1,12 +1,14 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local HiringRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HiringRules"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild(
@@ -53,6 +55,8 @@ local FULL_STOCK = 20 -- what FILL UP goes for
 local LOW_STOCK = 5
 
 local cart = {} -- [ingredient id] = portions to order
+local wish = { Skill = 0, OnlyGood = false } -- for the agency, see HiringRules
+local talkingTo -- the id of the person whose card comes first
 
 local function invoke(action, data)
     local callSuccess, requestSuccess, result = pcall(function()
@@ -597,11 +601,11 @@ local function renderHome()
         { Icon = "🚚", Title = "ORDER", Text = getOrderText(), Color = Color3.fromRGB(196, 110, 20), Callback = function()
             showTab("Order")
         end },
-        { Icon = "👩‍🍳", Title = "STAFF", Text = #restaurant.Employees == 0 and "Nobody yet. Hire somebody!" or #restaurant.Employees .. " people work here",
+        { Icon = "👩‍🍳", Title = "STAFF", Text = #restaurant.Employees == 0 and "Nobody yet. Find somebody!" or #restaurant.Employees .. " people work here",
             Color = Color3.fromRGB(134, 76, 190), Callback = function()
             showTab(#restaurant.Employees == 0 and "Hire" or "Staff")
         end },
-        { Icon = "🔁", Title = "SWITCH", Text = "Open another kind of food", Color = Color3.fromRGB(10, 128, 140), Callback = function()
+        { Icon = "🔁", Title = "SWITCH", Text = "Play your other profile", Color = Color3.fromRGB(10, 128, 140), Callback = function()
             window.Visible = false
             player:SetAttribute("Switching", restaurant.RestaurantId)
         end },
@@ -622,17 +626,28 @@ local function renderSettings()
 
     sectionLabel("START AGAIN")
     message("You have: " .. RestaurantKinds.Get(restaurant.Kind).Name
-        .. ". Every kind of food has its own progress, so starting this one again does not change the others.")
+        .. ". Starting again empties this profile, and then you choose what to open. Your other profile does not change.")
 
     local startOverButton
 
     startOverButton = actionButton("START THIS ONE OVER", COLORS.Red, function()
         if startOverButton.Text == "START THIS ONE OVER" then
-            startOverButton.Text = "SURE? The layout, menu, staff and stars will be gone. Click again."
+            startOverButton.Text = "SURE? The building, money, menu, staff and stars will be gone. Click again."
+        elseif restaurant.IsOpen then
+            showProblem("Close the restaurant and let the customers leave first")
         else
-            act("StartOver", {})
+            window.Visible = false
+            player:SetAttribute("StartingOver", restaurant.Slot)
+            player:SetAttribute("Switching", restaurant.RestaurantId) -- last: this one opens the choice
         end
     end)
+
+    if RunService:IsStudio() then
+        sectionLabel("ONLY IN STUDIO")
+        actionButton("+ 100,000G TO TEST WITH", COLORS.Accent, function()
+            act("TestMoney", {})
+        end)
+    end
 end
 
 -- A card that grows with its lines
@@ -776,27 +791,119 @@ local function renderStaff()
     end
 end
 
-local function renderHire()
-    local restaurant = selectedRestaurant
+local SOURCES = { WalkIn = "🚶 Came by", Poster = "📜 Saw your poster", Online = "🌐 Saw your ad", Agency = "🔔 From the agency" }
 
-    message("You have " .. Money(restaurant.PlayerCash) .. ". You choose the job and the wage after hiring.")
+local function addPerson(person)
+    local frame = staffCard()
 
-    for index, person in ipairs(restaurant.Candidates) do
-        local frame = staffCard()
-
-        staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
-        describePerson(frame, person)
-        staffLine(frame, "Wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
-        staffButtons(frame, { {
-            Text = "HIRE FOR " .. Money(person.Fee), Color = COLORS.Green, IsOn = true, Callback = function()
-                act("Hire", { Index = index })
-            end,
-        } })
+    if person.Id == talkingTo then
+        create("UIStroke", { Color = COLORS.Accent, Thickness = 3 }, frame)
     end
 
-    actionButton("MEET NEW PEOPLE (" .. Money(20) .. ")", COLORS.Accent, function()
-        act("MeetPeople", {})
-    end)
+    staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
+    staffLine(frame, SOURCES[person.Source] .. "   •   wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
+    describePerson(frame, person)
+    staffButtons(frame, {
+        { Text = "HIRE", Color = COLORS.Green, IsOn = true, Callback = function()
+            act("Hire", { Id = person.Id })
+        end },
+        { Text = "NO, THANKS", IsOn = false, Callback = function()
+            act("Decline", { Id = person.Id })
+        end },
+    })
+end
+
+-- One button for every plan, or how long it still goes on
+local function addPlans(frame, way, secondsLeft, wanted)
+    if secondsLeft then
+        staffLine(frame, "🟢 Running: " .. math.ceil(secondsLeft / 60) .. " min left", 14, COLORS.Green, Enum.Font.GothamBold)
+        return
+    end
+
+    local buttons = {}
+
+    for _, plan in ipairs(HiringRules[way].Plans) do
+        local price = HiringRules.GetPrice(way, plan.Minutes, wanted)
+
+        table.insert(buttons, {
+            Text = plan.Minutes .. " min: " .. Money(price), IsOn = price <= selectedRestaurant.PlayerCash, Color = COLORS.Green,
+            Callback = function()
+                act("StartHiring", { Way = way, Minutes = plan.Minutes, Wish = wanted })
+            end,
+        })
+    end
+
+    staffButtons(frame, buttons)
+end
+
+local function addWishes(frame)
+    local jobs = { { Text = "Any job", Color = COLORS.Accent, IsOn = wish.Role == nil, Callback = function()
+        wish.Role = nil
+        render()
+    end } }
+    local skills = {}
+
+    for _, role in ipairs(selectedRestaurant.Roles) do
+        table.insert(jobs, { Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = wish.Role == role.Id, Callback = function()
+            wish.Role = role.Id
+            render()
+        end })
+    end
+
+    for _, skill in ipairs(HiringRules.SKILL_WISHES) do
+        table.insert(skills, { Text = skill.Name, Color = COLORS.Accent, IsOn = wish.Skill == skill.Least, Callback = function()
+            wish.Skill = skill.Least
+            render()
+        end })
+    end
+
+    table.insert(skills, { Text = "No bad traits", Color = COLORS.Accent, IsOn = wish.OnlyGood, Callback = function()
+        wish.OnlyGood = not wish.OnlyGood
+        render()
+    end })
+
+    staffButtons(frame, jobs)
+    staffButtons(frame, skills)
+end
+
+local function renderHire()
+    local hiring = selectedRestaurant.Hiring
+
+    sectionLabel("WHO WANTS TO WORK HERE   (room for " .. hiring.Room .. " more)")
+
+    if #hiring.People == 0 then
+        message("Nobody right now. Sometimes people come by and wave in front of your restaurant. For better ones, look for them here.")
+    end
+
+    for _, isFirst in ipairs({ true, false }) do
+        for _, person in ipairs(hiring.People) do
+            if (person.Id == talkingTo) == isFirst then
+                addPerson(person)
+            end
+        end
+    end
+
+    sectionLabel("LOOK FOR PEOPLE   (you have " .. Money(selectedRestaurant.PlayerCash) .. ")")
+
+    local poster = staffCard()
+    staffLine(poster, "📜 Poster", 18, nil, Enum.Font.GothamBold)
+    staffLine(poster, "Cheap, but people rarely come. Beginners, a little better than who comes by.", 14, COLORS.Muted)
+    addPlans(poster, "Poster", hiring.Poster)
+
+    local online = staffCard()
+    staffLine(online, "🌐 Online ad", 18, nil, Enum.Font.GothamBold)
+    staffLine(online, "People come often, and many know the work.", 14, COLORS.Muted)
+    addPlans(online, "Online", hiring.Online)
+
+    local agency = staffCard()
+    staffLine(agency, "🔎 Agency", 18, nil, Enum.Font.GothamBold)
+    staffLine(agency, "Say who you want. More wishes cost more and take longer, and they may find nobody.", 14, COLORS.Muted)
+
+    if not hiring.Agency then
+        addWishes(agency)
+    end
+
+    addPlans(agency, "Agency", hiring.Agency, wish)
 end
 
 local function renderMoney()
@@ -888,6 +995,16 @@ local function openWindow()
 end
 
 openButton.MouseButton1Click:Connect(openWindow)
+
+-- Talking to somebody who wants a job
+ReplicatedStorage:WaitForChild("KitchenEvent").OnClientEvent:Connect(function(kind, id)
+    if kind == "Applicant" then
+        talkingTo = id
+        refreshData()
+        window.Visible = true
+        showTab("Hire")
+    end
+end)
 
 -- In first person the mouse only turns the camera. Alt gives it back until the next Alt.
 local freeMouse = create("TextButton", {
@@ -1022,6 +1139,8 @@ toggleButton.MouseButton1Click:Connect(function()
 end)
 
 task.spawn(function()
+    local applicants = 0
+
     while true do
         local model = getModel()
         local isEditing = player:GetAttribute("Editing") == true or player:GetAttribute("CloseUp") == true
@@ -1045,6 +1164,18 @@ task.spawn(function()
             tillPill.Text = "💰 Till " .. Money(balance)
             tillPill.BackgroundColor3 = balance > 0 and HUD.Green or HUD.White
             starPill.Text = string.format("⭐ %.1f", stars)
+
+            local count = model:GetAttribute("Applicants") or 0
+
+            openButton.Text = count > 0 and "🔔 MANAGE (" .. count .. ")" or "📋 MANAGE [M]"
+            sidebar.Tab_Hire.Text = count > 0 and "🤝  Hire  🔔" .. count or "🤝  Hire"
+
+            if count ~= applicants and window.Visible and selectedTab.Name == "Hire" and not busy then
+                refreshData()
+                render()
+            end
+
+            applicants = count
             hideFreePlots()
         end
 

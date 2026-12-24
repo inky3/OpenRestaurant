@@ -1033,6 +1033,719 @@ function Furniture.Piano()
     return model
 end
 
+---------------------------------------------------------------- tables with chairs
+
+-- Guests sit on it. turn is where they look, in degrees: 0 is the front.
+local function addSeat(model, x, z, turn)
+    local seat = Instance.new("Seat")
+    seat.Size = Vector3.new(1.5, 0.1, 1.5)
+    seat.CFrame = CFrame.new(x, 1.78, z) * CFrame.Angles(0, math.rad(turn), 0)
+    seat.Transparency = 1
+    seat.Anchored = true
+    seat.CanCollide = false
+    seat.Parent = model
+end
+
+function Furniture.BistroTable()
+    local model = Instance.new("Model")
+    local green = Color3.fromRGB(52, 112, 92)
+
+    disc(model, 1.9, 0.15, { 0, 0.08, 0 }, BLACK, Material.Metal)
+    disc(model, 0.24, 2.9, { 0, 1.5, 0 }, BLACK, Material.Metal)
+    disc(model, 3.3, 0.2, { 0, 3, 0 }, WHITE, Material.Marble)
+    disc(model, 3.4, 0.08, { 0, 2.92, 0 }, BRASS, Material.Metal)
+    disc(model, 0.36, 0.5, { 0, 3.35, 0 }, Color3.fromRGB(150, 200, 214), Material.Glass)
+    disc(model, 0.05, 0.6, { 0, 3.7, 0 }, LEAF)
+    ball(model, 0.4, { 0, 4.05, 0 }, Color3.fromRGB(255, 206, 84))
+
+    for _, side in ipairs({ -1, 1 }) do
+        local x = side * 2.75
+
+        for _, legX in ipairs({ -0.6, 0.6 }) do
+            for _, legZ in ipairs({ -0.6, 0.6 }) do
+                add(model, { 0.1, 1.65, 0.1 }, { x + legX, 0.8, legZ }, green, Material.Metal)
+            end
+        end
+
+        disc(model, 1.7, 0.16, { x, 1.67, 0 }, green, Material.Metal)
+        add(model, { 0.1, 1.9, 0.1 }, { x + side * 0.78, 2.6, -0.6 }, green, Material.Metal)
+        add(model, { 0.1, 1.9, 0.1 }, { x + side * 0.78, 2.6, 0.6 }, green, Material.Metal)
+
+        for _, y in ipairs({ 2.5, 3, 3.5 }) do
+            add(model, { 0.08, 0.14, 1.3 }, { x + side * 0.78, y, 0 }, green, Material.Metal)
+        end
+
+        addSeat(model, x, 0, side * 90)
+    end
+
+    return model
+end
+
+function Furniture.FancyTable()
+    local model = Instance.new("Model")
+    local velvet = Color3.fromRGB(150, 36, 58)
+
+    disc(model, 2.6, 2.8, { 0, 1.4, 0 }, WHITE, Material.Fabric)
+    disc(model, 3.3, 0.24, { 0, 2.98, 0 }, WHITE, Material.Fabric)
+    disc(model, 3.36, 0.1, { 0, 2.84, 0 }, BRASS, Material.Fabric)
+    disc(model, 0.5, 0.1, { 0, 3.14, 0 }, BRASS, Material.Metal)
+    disc(model, 0.16, 0.8, { 0, 3.5, 0 }, WHITE)
+    addLight(ball(model, 0.18, { 0, 4, 0 }, Color3.fromRGB(255, 190, 90), Material.Neon), Color3.fromRGB(255, 180, 90), 9)
+
+    for _, side in ipairs({ -1, 1 }) do
+        local x = side * 2.75
+
+        for _, legZ in ipairs({ -0.65, 0.65 }) do
+            add(model, { 0.16, 1.5, 0.16 }, { x - 0.65, 0.75, legZ }, BRASS, Material.Metal)
+            add(model, { 0.16, 4.2, 0.16 }, { x + side * 0.8, 2.1, legZ }, BRASS, Material.Metal)
+        end
+
+        add(model, { 1.7, 0.3, 1.7 }, { x, 1.6, 0 }, velvet, Material.Fabric)
+        add(model, { 0.2, 1.9, 1.3 }, { x + side * 0.76, 3, 0 }, velvet, Material.Fabric)
+        ball(model, 0.22, { x + side * 0.8, 4.25, -0.65 }, BRASS, Material.Metal)
+        ball(model, 0.22, { x + side * 0.8, 4.25, 0.65 }, BRASS, Material.Metal)
+        addSeat(model, x, 0, side * 90)
+    end
+
+    return model
+end
+
+function Furniture.Booth()
+    local model = Instance.new("Model")
+    local red = Color3.fromRGB(214, 62, 66)
+
+    add(model, { 0.5, 2.8, 0.5 }, { 0, 1.4, 0 }, STEEL, Material.Metal)
+    add(model, { 1.6, 0.14, 1.6 }, { 0, 0.07, 0 }, STEEL, Material.Metal)
+    add(model, { 3, 0.2, 3.7 }, { 0, 3, 0 }, WHITE)
+    add(model, { 3.06, 0.12, 3.76 }, { 0, 3, 0 }, STEEL, Material.Metal)
+    -- Ketchup, mustard and napkins
+    disc(model, 0.24, 0.6, { 0.3, 3.4, 1.4 }, red)
+    disc(model, 0.24, 0.6, { -0.05, 3.4, 1.4 }, Color3.fromRGB(250, 196, 60))
+    add(model, { 0.4, 0.5, 0.3 }, { -0.5, 3.35, 1.4 }, STEEL, Material.Metal)
+
+    for _, side in ipairs({ -1, 1 }) do
+        local x = side * 2.75
+
+        add(model, { 1.9, 1.3, 3.8 }, { x + side * 0.1, 0.65, 0 }, WHITE)
+        add(model, { 1.9, 0.4, 3.8 }, { x + side * 0.1, 1.5, 0 }, red, Material.Fabric)
+        add(model, { 0.4, 2.7, 3.8 }, { x + side * 0.98, 2.9, 0 }, red, Material.Fabric)
+        add(model, { 0.46, 0.14, 3.86 }, { x + side * 0.98, 4.3, 0 }, STEEL, Material.Metal)
+
+        for index = -2, 2 do
+            add(model, { 0.06, 2.3, 0.08 }, { x + side * 0.76, 2.95, index * 0.76 }, WHITE, Material.Fabric)
+        end
+
+        addSeat(model, x, -0.95, side * 90)
+        addSeat(model, x, 0.95, side * 90)
+    end
+
+    return model
+end
+
+function Furniture.PicnicTable()
+    local model = Instance.new("Model")
+    local light = Color3.fromRGB(196, 146, 92)
+
+    for index = -1, 1 do
+        add(model, { 0.96, 0.18, 3.9 }, { index, 3.01, 0 }, light, Material.Wood)
+    end
+
+    for _, z in ipairs({ -1.4, 1.4 }) do
+        add(model, { 5.6, 0.2, 0.24 }, { 0, 1.5, z }, WOOD, Material.Wood)
+        add(model, { 0.24, 3.4, 0.24 }, { -0.95, 1.5, z }, WOOD, Material.Wood, { 0, 0, -28 })
+        add(model, { 0.24, 3.4, 0.24 }, { 0.95, 1.5, z }, WOOD, Material.Wood, { 0, 0, 28 })
+    end
+
+    for _, side in ipairs({ -1, 1 }) do
+        for _, z in ipairs({ -1.4, 1.4 }) do
+            add(model, { 0.24, 1.5, 0.24 }, { side * 2.75, 0.75, z }, WOOD, Material.Wood)
+        end
+
+        add(model, { 0.7, 0.18, 3.9 }, { side * 2.38, 1.66, 0 }, light, Material.Wood)
+        add(model, { 0.7, 0.18, 3.9 }, { side * 3.12, 1.66, 0 }, light, Material.Wood)
+        addSeat(model, side * 2.75, -0.95, side * 90)
+        addSeat(model, side * 2.75, 0.95, side * 90)
+    end
+
+    return model
+end
+
+local TATAMI = Color3.fromRGB(190, 196, 132)
+local PAPER = Color3.fromRGB(255, 240, 212)
+local INDIGO = Color3.fromRGB(44, 62, 110)
+local VERMILION = Color3.fromRGB(214, 62, 40)
+
+-- Guests sit on cushions, with their legs in the space under the table.
+function Furniture.TatamiTable()
+    local model = Instance.new("Model")
+
+    add(model, { 3, 0.2, 3.9 }, { 0, 3, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 2.6, 0.4, 3.5 }, { 0, 2.7, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 0.5, 2.6, 3 }, { 0, 1.3, 0 }, DARK_WOOD, Material.Wood)
+    -- Tea
+    disc(model, 0.6, 0.45, { 0, 3.32, 1.3 }, Color3.fromRGB(70, 92, 84))
+    ball(model, 0.18, { 0, 3.6, 1.3 }, BLACK)
+    add(model, { 0.35, 0.12, 0.12 }, { 0.4, 3.4, 1.3 }, Color3.fromRGB(70, 92, 84), nil, { 0, 0, 30 })
+
+    for _, side in ipairs({ -1, 1 }) do
+        local x = side * 2.85
+
+        add(model, { 2.2, 1.35, 3.9 }, { x, 0.68, 0 }, WOOD, Material.WoodPlanks)
+        add(model, { 2.2, 0.12, 3.9 }, { x, 1.4, 0 }, TATAMI, Material.Fabric)
+        add(model, { 0.14, 0.13, 3.9 }, { x - side * 1.05, 1.41, 0 }, INDIGO, Material.Fabric)
+
+        for _, z in ipairs({ -0.95, 0.95 }) do
+            add(model, { 1.5, 0.24, 1.5 }, { x - side * 0.1, 1.58, z }, z < 0 and VERMILION or INDIGO, Material.Fabric)
+            addSeat(model, side * 2.75, z, side * 90)
+        end
+    end
+
+    return model
+end
+
+-- Like the bar counter, with fish behind glass
+function Furniture.SushiBar()
+    local model = Instance.new("Model")
+    local light = Color3.fromRGB(222, 184, 132)
+
+    add(model, { 4, 2.8, 1.5 }, { 0, 1.4, 1.1 }, light, Material.WoodPlanks)
+    add(model, { 4, 0.25, 2 }, { 0, 2.9, 0.95 }, light:Lerp(WHITE, 0.25), Material.Wood)
+    add(model, { 4, 0.12, 0.1 }, { 0, 2.3, 0.3 }, VERMILION)
+    add(model, { 3.6, 0.1, 0.8 }, { 0, 3.08, 1.45 }, STEEL, Material.Metal)
+
+    for index, color in ipairs({ Color3.fromRGB(250, 140, 96), Color3.fromRGB(196, 48, 58), Color3.fromRGB(255, 226, 214),
+        Color3.fromRGB(250, 140, 96), Color3.fromRGB(255, 214, 120) }) do
+        add(model, { 0.5, 0.24, 0.6 }, { -1.8 + index * 0.6, 3.25, 1.45 }, color)
+    end
+
+    add(model, { 3.7, 0.7, 0.9 }, { 0, 3.45, 1.45 }, Color3.fromRGB(200, 230, 236), Material.Glass).Transparency = 0.7
+
+    for _, x in ipairs({ -1, 1 }) do
+        disc(model, 1, 0.12, { x, 0.06, -1 }, DARK_WOOD, Material.Wood)
+        disc(model, 0.3, 1.5, { x, 0.85, -1 }, DARK_WOOD, Material.Wood)
+        disc(model, 1.3, 0.25, { x, 1.65, -1 }, INDIGO, Material.Fabric)
+        addSeat(model, x, -1, 180)
+    end
+
+    return model
+end
+
+---------------------------------------------------------------- chairs, only to look at
+
+function Furniture.Armchair()
+    local model = Instance.new("Model")
+    local color = Color3.fromRGB(72, 132, 130)
+
+    add(model, { 1.8, 0.9, 1.7 }, { 0, 0.85, 0 }, color, Material.Fabric)
+    add(model, { 1.2, 0.35, 1.4 }, { 0, 1.45, -0.12 }, color:Lerp(WHITE, 0.2), Material.Fabric)
+    add(model, { 1.8, 2, 0.45 }, { 0, 2.1, 0.66 }, color, Material.Fabric, { 8, 0, 0 })
+
+    for _, x in ipairs({ -0.78, 0.78 }) do
+        add(model, { 0.36, 1.5, 1.6 }, { x, 1.25, 0 }, color, Material.Fabric)
+        add(model, { 0.16, 0.5, 0.16 }, { x, 0.25, -0.65 }, WOOD, Material.Wood)
+        add(model, { 0.16, 0.5, 0.16 }, { x, 0.25, 0.65 }, WOOD, Material.Wood)
+    end
+
+    return model
+end
+
+function Furniture.Sofa()
+    local model = Instance.new("Model")
+    local color = Color3.fromRGB(216, 150, 72)
+
+    add(model, { 3.8, 1, 1.7 }, { 0, 0.8, 0 }, color, Material.Fabric)
+    add(model, { 3.8, 2, 0.5 }, { 0, 2, 0.65 }, color, Material.Fabric, { 8, 0, 0 })
+
+    for _, x in ipairs({ -0.78, 0.78 }) do
+        add(model, { 1.5, 0.35, 1.35 }, { x, 1.45, -0.12 }, color:Lerp(WHITE, 0.2), Material.Fabric)
+    end
+
+    for _, x in ipairs({ -1.75, 1.75 }) do
+        add(model, { 0.4, 1.6, 1.7 }, { x, 1.2, 0 }, color, Material.Fabric)
+        disc(model, 0.18, 0.35, { x, 0.18, -0.6 }, DARK_WOOD, Material.Wood)
+        disc(model, 0.18, 0.35, { x, 0.18, 0.6 }, DARK_WOOD, Material.Wood)
+    end
+
+    add(model, { 0.9, 0.9, 0.3 }, { -1.05, 2, 0.2 }, Color3.fromRGB(80, 130, 180), Material.Fabric, { 14, 0, 12 })
+    add(model, { 0.9, 0.9, 0.3 }, { 1.05, 2, 0.2 }, WHITE, Material.Fabric, { 14, 0, -12 })
+
+    return model
+end
+
+function Furniture.RockingChair()
+    local model = Instance.new("Model")
+
+    add(model, { 1.5, 0.14, 1.4 }, { 0, 1.6, 0 }, WOOD, Material.Wood, { 5, 0, 0 })
+
+    for _, x in ipairs({ -0.7, 0.7 }) do
+        add(model, { 0.14, 0.14, 1.2 }, { x, 0.1, 0 }, DARK_WOOD, Material.Wood)
+        add(model, { 0.14, 0.14, 0.5 }, { x, 0.2, -0.78 }, DARK_WOOD, Material.Wood, { 24, 0, 0 })
+        add(model, { 0.14, 0.14, 0.5 }, { x, 0.2, 0.78 }, DARK_WOOD, Material.Wood, { -24, 0, 0 })
+        add(model, { 0.14, 2.3, 0.14 }, { x, 1.25, -0.6 }, WOOD, Material.Wood)
+        add(model, { 0.14, 3.9, 0.14 }, { x, 2.1, 0.66 }, WOOD, Material.Wood, { 8, 0, 0 })
+        add(model, { 0.2, 0.12, 1.5 }, { x, 2.4, 0 }, WOOD, Material.Wood)
+    end
+
+    for index = -2, 2 do
+        add(model, { 0.12, 2, 0.08 }, { index * 0.25, 2.8, 0.78 }, WOOD, Material.Wood, { 8, 0, 0 })
+    end
+
+    add(model, { 1.5, 0.35, 0.12 }, { 0, 3.9, 0.92 }, WOOD, Material.Wood, { 8, 0, 0 })
+    add(model, { 1.2, 0.2, 1.1 }, { 0, 1.76, -0.05 }, Color3.fromRGB(196, 74, 70), Material.Fabric, { 5, 0, 0 })
+
+    return model
+end
+
+---------------------------------------------------------------- lights
+
+function Furniture.StreetLamp()
+    local model = Instance.new("Model")
+    local iron = Color3.fromRGB(44, 58, 56)
+
+    disc(model, 1.2, 0.3, { 0, 0.15, 0 }, iron, Material.Metal)
+    disc(model, 0.7, 0.7, { 0, 0.6, 0 }, iron, Material.Metal)
+    disc(model, 0.24, 6.4, { 0, 3.9, 0 }, iron, Material.Metal)
+    add(model, { 1.5, 0.12, 0.12 }, { 0, 6.3, 0 }, iron, Material.Metal)
+    disc(model, 0.7, 0.14, { 0, 7.1, 0 }, iron, Material.Metal)
+
+    local lamp = add(model, { 0.8, 1, 0.8 }, { 0, 7.65, 0 }, PAPER, Material.Neon)
+    add(model, { 1.1, 0.14, 1.1 }, { 0, 8.2, 0 }, iron, Material.Metal)
+    add(model, { 0.6, 0.3, 0.6 }, { 0, 8.4, 0 }, iron, Material.Metal)
+    addLight(lamp, Color3.fromRGB(255, 220, 160), 18)
+
+    return model
+end
+
+function Furniture.MoonLamp()
+    local model = Instance.new("Model")
+
+    disc(model, 1.3, 0.16, { 0, 0.08, 0 }, WOOD, Material.Wood)
+
+    for index = 0, 2 do
+        add(model, { 0.12, 2.6, 0.12 }, { math.cos(index * 2.1) * 0.45, 1.3, math.sin(index * 2.1) * 0.45 }, WOOD, Material.Wood)
+    end
+
+    local moon = ball(model, 1.8, { 0, 3.3, 0 }, Color3.fromRGB(255, 236, 190), Material.Neon)
+    ball(model, 0.5, { 0.35, 3.7, -0.66 }, Color3.fromRGB(240, 212, 156), Material.Neon)
+    ball(model, 0.4, { -0.4, 3.1, -0.68 }, Color3.fromRGB(240, 212, 156), Material.Neon)
+    addLight(moon, Color3.fromRGB(255, 230, 180), 16)
+
+    return model
+end
+
+-- Colorful paper lanterns on a line between two poles
+function Furniture.PartyLights()
+    local model = Instance.new("Model")
+    local colors = { Color3.fromRGB(255, 120, 130), Color3.fromRGB(255, 206, 84), Color3.fromRGB(110, 200, 170), Color3.fromRGB(150, 140, 240) }
+
+    for _, x in ipairs({ -1.85, 1.85 }) do
+        disc(model, 0.9, 0.2, { x, 0.1, 0 }, STONE, Material.Slate)
+        disc(model, 0.18, 7, { x, 3.5, 0 }, WOOD, Material.Wood)
+    end
+
+    for index, color in ipairs(colors) do
+        local x = -2.05 + index * 0.82
+        local y = 6 + math.abs(index - 2.5) * 0.35
+        local lantern = ball(model, 0.76, { x, y - 0.4, 0 }, color, Material.Neon)
+
+        add(model, { 0.9, 0.05, 0.05 }, { x, y + 0.08, 0 }, BLACK, nil, { 0, 0, (index - 2.5) * 13 })
+
+        if index % 2 == 0 then
+            addLight(lantern, color:Lerp(WHITE, 0.4), 12)
+        end
+    end
+
+    return model
+end
+
+function Furniture.PaperLamp()
+    local model = Instance.new("Model")
+
+    add(model, { 1.5, 0.2, 1.5 }, { 0, 0.1, 0 }, DARK_WOOD, Material.Wood)
+
+    local paper = add(model, { 1.1, 3, 1.1 }, { 0, 1.75, 0 }, PAPER, Material.Neon)
+    add(model, { 1.5, 0.2, 1.5 }, { 0, 3.35, 0 }, DARK_WOOD, Material.Wood)
+
+    for _, x in ipairs({ -0.6, 0.6 }) do
+        for _, z in ipairs({ -0.6, 0.6 }) do
+            add(model, { 0.14, 3.2, 0.14 }, { x, 1.75, z }, DARK_WOOD, Material.Wood)
+        end
+    end
+
+    for _, y in ipairs({ 1.1, 2.4 }) do
+        add(model, { 1.24, 0.08, 1.24 }, { 0, y, 0 }, DARK_WOOD, Material.Wood)
+    end
+
+    addLight(paper, Color3.fromRGB(255, 214, 150), 13)
+
+    return model
+end
+
+function Furniture.StoneLantern()
+    local model = Instance.new("Model")
+    local grey = Color3.fromRGB(150, 152, 146)
+
+    disc(model, 1.8, 0.4, { 0, 0.2, 0 }, grey, Material.Slate)
+    disc(model, 0.8, 2, { 0, 1.4, 0 }, grey, Material.Slate)
+    disc(model, 1.5, 0.35, { 0, 2.5, 0 }, grey, Material.Slate)
+
+    local fire = add(model, { 0.8, 0.8, 0.8 }, { 0, 3.1, 0 }, Color3.fromRGB(255, 200, 110), Material.Neon)
+
+    for _, x in ipairs({ -0.5, 0.5 }) do
+        for _, z in ipairs({ -0.5, 0.5 }) do
+            add(model, { 0.28, 0.9, 0.28 }, { x, 3.1, z }, grey, Material.Slate)
+        end
+    end
+
+    add(model, { 1.95, 0.3, 1.95 }, { 0, 3.7, 0 }, grey, Material.Slate)
+    add(model, { 1.4, 0.35, 1.4 }, { 0, 4, 0 }, grey, Material.Slate)
+    ball(model, 0.6, { 0, 4.4, 0 }, grey, Material.Slate)
+    add(model, { 1, 0.06, 0.5 }, { -0.3, 3.88, -0.6 }, LEAF, Material.Grass)
+    addLight(fire, Color3.fromRGB(255, 190, 100), 13)
+
+    return model
+end
+
+---------------------------------------------------------------- flowers
+
+-- A pot, with what grows out of it at y = 1.3
+local function pot(color)
+    local model = Instance.new("Model")
+
+    disc(model, 1.2, 0.3, { 0, 0.15, 0 }, color:Lerp(BLACK, 0.15))
+    disc(model, 1.4, 0.9, { 0, 0.7, 0 }, color)
+    disc(model, 1.6, 0.22, { 0, 1.2, 0 }, color:Lerp(WHITE, 0.15))
+    disc(model, 1.35, 0.06, { 0, 1.32, 0 }, DARK_WOOD, Material.Ground)
+
+    return model
+end
+
+function Furniture.RosePot()
+    local model = pot(Color3.fromRGB(236, 236, 230))
+
+    ball(model, 1.7, { 0, 2.1, 0 }, LEAF, Material.Grass)
+    ball(model, 1.2, { 0.1, 2.9, 0.05 }, LEAF:Lerp(WHITE, 0.08), Material.Grass)
+
+    for index = 0, 10 do
+        local turn, height = index * 2.4, index / 10
+        local reach = 0.86 - height * 0.4
+
+        ball(model, 0.46, { math.cos(turn) * reach, 1.75 + height * 1.6, math.sin(turn) * reach },
+            index % 3 == 0 and Color3.fromRGB(255, 150, 170) or Color3.fromRGB(214, 44, 66))
+    end
+
+    return model
+end
+
+function Furniture.Sunflowers()
+    local model = pot(Color3.fromRGB(96, 150, 200))
+
+    for index, flower in ipairs({ { -0.45, 3.4, -0.1 }, { 0.42, 3.9, 0.1 }, { 0.05, 2.7, -0.4 } }) do
+        local x, y, z = flower[1], flower[2], flower[3]
+
+        add(model, { 0.12, y - 1.3, 0.12 }, { x * 0.8, 1.3 + (y - 1.3) / 2, z }, LEAF, nil, { 0, 0, -x * 8 })
+        add(model, { 0.6, 0.05, 0.3 }, { x + 0.2, y - 0.9, z }, LEAF, Material.Grass, { 0, index * 50, 20 })
+
+        for petal = 0, 5 do
+            add(model, { 1.05, 0.26, 0.06 }, { x, y, z - 0.06 }, GOLDEN, nil, { 0, 0, petal * 30 })
+        end
+
+        disc(model, 0.46, 0.14, { x, y, z - 0.1 }, DARK_WOOD).CFrame = CFrame.new(x, y, z - 0.12) * CFrame.Angles(0, math.rad(90), 0)
+    end
+
+    return model
+end
+
+-- Rows of flowers in a long planter. bloom(x, z, index) adds one.
+local function planter(color, bloom)
+    local model = Instance.new("Model")
+
+    add(model, { 3.7, 1, 1.3 }, { 0, 0.5, 0 }, color)
+    add(model, { 3.8, 0.16, 1.4 }, { 0, 0.98, 0 }, color:Lerp(WHITE, 0.2))
+    add(model, { 3.4, 0.06, 1 }, { 0, 1.06, 0 }, DARK_WOOD, Material.Ground)
+
+    for index = 0, 13 do
+        bloom(model, -1.5 + index % 7 * 0.5, index < 7 and -0.25 or 0.25, index)
+    end
+
+    return model
+end
+
+function Furniture.Lavender()
+    return planter(Color3.fromRGB(206, 200, 190), function(model, x, z, index)
+        local height = 0.9 + index * 5 % 7 * 0.08
+
+        add(model, { 0.06, height, 0.06 }, { x, 1.05 + height / 2, z }, LEAF:Lerp(WHITE, 0.3))
+        add(model, { 0.2, 0.75, 0.2 }, { x, 1.05 + height + 0.25, z }, Color3.fromRGB(150, 112, 214), Material.Grass)
+        add(model, { 0.13, 0.3, 0.13 }, { x, 1.05 + height + 0.7, z }, Color3.fromRGB(178, 146, 232), Material.Grass)
+    end)
+end
+
+function Furniture.Tulips()
+    local colors = { Color3.fromRGB(238, 74, 84), Color3.fromRGB(255, 200, 70), Color3.fromRGB(250, 150, 190) }
+
+    return planter(Color3.fromRGB(120, 84, 60), function(model, x, z, index)
+        local height = 0.8 + index * 3 % 5 * 0.08
+        local color = colors[index % 3 + 1]
+
+        add(model, { 0.08, height, 0.08 }, { x, 1.05 + height / 2, z }, LEAF)
+        add(model, { 0.1, 0.7, 0.24 }, { x + 0.12, 1.35, z }, LEAF, Material.Grass, { 0, index * 40, -14 })
+        ball(model, 0.4, { x, 1.1 + height, z }, color)
+        add(model, { 0.3, 0.26, 0.3 }, { x, 1.24 + height, z }, color, nil, { 0, 45, 0 })
+    end)
+end
+
+function Furniture.FlowerArch()
+    local model = Instance.new("Model")
+    local colors = { Color3.fromRGB(255, 176, 196), WHITE, Color3.fromRGB(240, 110, 140) }
+
+    for _, x in ipairs({ -1.75, 1.75 }) do
+        add(model, { 0.2, 6, 0.2 }, { x, 3, -0.4 }, WHITE, Material.Wood)
+        add(model, { 0.2, 6, 0.2 }, { x, 3, 0.4 }, WHITE, Material.Wood)
+    end
+
+    for index = 0, 8 do
+        local turn = math.rad(index * 22.5)
+        add(model, { 0.9, 0.2, 1 }, { -math.cos(turn) * 1.75, 5.9 + math.sin(turn) * 1.5, 0 }, WHITE, Material.Wood, { 0, 0, 90 - index * 22.5 })
+    end
+
+    for index = 0, 24 do
+        local along = index / 24
+        local x, y
+
+        if along < 0.3 then
+            x, y = -1.75, along / 0.3 * 5.6 + 0.3
+        elseif along > 0.7 then
+            x, y = 1.75, (1 - along) / 0.3 * 5.6 + 0.3
+        else
+            local turn = (along - 0.3) / 0.4 * math.pi
+            x, y = -math.cos(turn) * 1.75, 5.9 + math.sin(turn) * 1.55
+        end
+
+        ball(model, 0.62, { x, y, index % 2 * 0.5 - 0.25 }, LEAF:Lerp(WHITE, index % 3 * 0.1), Material.Grass)
+        ball(model, 0.42, { x + (index % 3 - 1) * 0.12, y + 0.1, -0.52 }, colors[index % 3 + 1])
+    end
+
+    return model
+end
+
+function Furniture.CherryTree()
+    local model = Instance.new("Model")
+    local pink = Color3.fromRGB(255, 182, 206)
+
+    disc(model, 3.4, 0.3, { 0, 0.15, 0 }, STONE, Material.Slate)
+    disc(model, 3, 0.1, { 0, 0.32, 0 }, LEAF, Material.Grass)
+    disc(model, 0.7, 3, { 0, 1.8, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 0.4, 2.2, 0.4 }, { -0.7, 3.9, 0 }, DARK_WOOD, Material.Wood, { 0, 0, 38 })
+    add(model, { 0.4, 2.2, 0.4 }, { 0.7, 4, 0.2 }, DARK_WOOD, Material.Wood, { 10, 0, -36 })
+
+    for index, cloud in ipairs({ { 0, 6.3, 0, 3 }, { -1.3, 5.2, 0.1, 2.3 }, { 1.3, 5.3, 0.2, 2.3 }, { 0.1, 5.2, -1.1, 2.1 },
+        { -0.1, 5.3, 1.2, 2.1 }, { -0.8, 6.6, -0.6, 1.6 }, { 0.9, 6.7, 0.5, 1.6 } }) do
+        ball(model, cloud[4], { cloud[1], cloud[2], cloud[3] }, pink:Lerp(WHITE, index % 3 * 0.22), Material.Grass)
+    end
+
+    for index = 0, 9 do
+        add(model, { 0.2, 0.04, 0.16 }, { math.cos(index * 2.4) * (0.6 + index * 0.1), 0.4, math.sin(index * 2.4) * (0.6 + index * 0.1) },
+            pink, nil, { 0, index * 50, 0 })
+    end
+
+    return model
+end
+
+---------------------------------------------------------------- Japan
+
+function Furniture.Torii()
+    local model = Instance.new("Model")
+
+    for _, x in ipairs({ -2.6, 2.6 }) do
+        disc(model, 1, 0.6, { x, 0.3, 0 }, BLACK, Material.Slate)
+        disc(model, 0.62, 7, { x, 3.6, 0 }, VERMILION, Material.Wood)
+    end
+
+    add(model, { 6.4, 0.5, 0.45 }, { 0, 5.6, 0 }, VERMILION, Material.Wood)
+    add(model, { 7.2, 0.5, 0.6 }, { 0, 7.2, 0 }, VERMILION, Material.Wood)
+    add(model, { 7.6, 0.3, 0.9 }, { 0, 7.6, 0 }, BLACK, Material.Wood)
+    add(model, { 0.5, 1.2, 0.3 }, { 0, 6.4, 0 }, VERMILION, Material.Wood)
+    add(model, { 0.9, 1.1, 0.2 }, { 0, 6.4, -0.25 }, BLACK, Material.Wood)
+    add(model, { 0.6, 0.8, 0.06 }, { 0, 6.4, -0.36 }, GOLDEN)
+    -- Rope with paper
+    add(model, { 4.7, 0.2, 0.2 }, { 0, 5, 0 }, Color3.fromRGB(226, 206, 150), Material.Fabric)
+
+    for index = -2, 2 do
+        add(model, { 0.3, 0.5, 0.04 }, { index * 0.9, 4.7, 0 }, WHITE, Material.Fabric, { 0, 0, index % 2 == 0 and 8 or -8 })
+    end
+
+    return model
+end
+
+function Furniture.KoiPond()
+    local model = Instance.new("Model")
+
+    disc(model, 3.7, 0.3, { 0, 0.15, 0 }, Color3.fromRGB(60, 80, 84), Material.Slate)
+
+    local water = disc(model, 3.2, 0.12, { 0, 0.34, 0 }, Color3.fromRGB(70, 160, 190), Material.Glass)
+    water.Transparency = 0.25
+
+    for index = 0, 13 do
+        local turn = index * 0.4488
+        ball(model, 0.7 + index * 7 % 5 * 0.07, { math.cos(turn) * 1.68, 0.3, math.sin(turn) * 1.68 },
+            STONE:Lerp(BLACK, 0.2 + index % 3 * 0.12), Material.Slate)
+    end
+
+    for index, fish in ipairs({ { -0.6, 0.3, 30 }, { 0.5, -0.4, 160 }, { 0.3, 0.7, 260 } }) do
+        local color = index == 2 and Color3.fromRGB(255, 214, 90) or Color3.fromRGB(250, 110, 50)
+        add(model, { 0.9, 0.12, 0.3 }, { fish[1], 0.4, fish[2] }, WHITE, nil, { 0, fish[3], 0 })
+        add(model, { 0.45, 0.13, 0.31 }, { fish[1], 0.4, fish[2] }, color, nil, { 0, fish[3], 0 })
+    end
+
+    disc(model, 0.7, 0.05, { -0.7, 0.43, -0.7 }, LEAF, Material.Grass)
+    ball(model, 0.34, { -0.7, 0.55, -0.7 }, Color3.fromRGB(255, 170, 200))
+    disc(model, 0.5, 0.05, { 1, 0.43, 0.5 }, LEAF, Material.Grass)
+    -- Bamboo spout
+    add(model, { 0.2, 1.8, 0.2 }, { -1.5, 0.9, 1.2 }, Color3.fromRGB(140, 170, 80), Material.Wood)
+    add(model, { 0.18, 0.18, 1.3 }, { -1.35, 1.6, 0.75 }, Color3.fromRGB(150, 180, 90), Material.Wood, { -12, 0, 0 })
+
+    return model
+end
+
+function Furniture.ZenGarden()
+    local model = Instance.new("Model")
+    local sand = Color3.fromRGB(236, 226, 204)
+
+    add(model, { 3.8, 0.3, 3.8 }, { 0, 0.15, 0 }, sand, Material.Sand)
+
+    for _, side in ipairs({ -1.85, 1.85 }) do
+        add(model, { 3.9, 0.5, 0.2 }, { 0, 0.25, side }, DARK_WOOD, Material.Wood)
+        add(model, { 0.2, 0.5, 3.9 }, { side, 0.25, 0 }, DARK_WOOD, Material.Wood)
+    end
+
+    for index = -5, 5 do
+        add(model, { 3.5, 0.05, 0.1 }, { 0, 0.32, index * 0.32 }, sand:Lerp(DARK_WOOD, 0.18), Material.Sand)
+    end
+
+    for index = 1, 2 do
+        disc(model, 1.5 + index * 0.4, 0.02 + (3 - index) * 0.02, { -0.7, 0.34, -0.5 }, index == 1 and sand or sand:Lerp(DARK_WOOD, 0.18), Material.Sand)
+    end
+
+    ball(model, 1.2, { -0.7, 0.6, -0.5 }, Color3.fromRGB(110, 112, 110), Material.Slate)
+    ball(model, 0.7, { -0.1, 0.45, -0.8 }, Color3.fromRGB(134, 134, 130), Material.Slate)
+    ball(model, 0.9, { 1, 0.5, 0.9 }, Color3.fromRGB(96, 98, 98), Material.Slate)
+    ball(model, 0.8, { 1.3, 0.5, 0.4 }, LEAF, Material.Grass)
+    -- Rake
+    add(model, { 0.1, 0.1, 2 }, { -1.2, 0.5, 0.9 }, WOOD, Material.Wood, { 0, 24, 0 })
+    add(model, { 0.8, 0.1, 0.1 }, { -0.8, 0.5, 1.7 }, WOOD, Material.Wood, { 0, 24, 0 })
+
+    return model
+end
+
+function Furniture.Bamboo()
+    local model = Instance.new("Model")
+    local green = Color3.fromRGB(116, 168, 76)
+
+    add(model, { 3.7, 0.9, 1.3 }, { 0, 0.45, 0 }, BLACK, Material.Slate)
+    add(model, { 3.5, 0.1, 1.1 }, { 0, 0.9, 0 }, STONE, Material.Pebble)
+
+    for index = 0, 6 do
+        local x, z = -1.5 + index * 0.5, index % 2 * 0.5 - 0.25
+        local height = 4.6 + index * 5 % 4 * 0.5
+
+        disc(model, 0.24, height, { x, 0.9 + height / 2, z }, green:Lerp(WHITE, index % 3 * 0.08), Material.Wood)
+
+        for ring = 1, 4 do
+            disc(model, 0.3, 0.06, { x, 0.9 + ring * height / 5, z }, green:Lerp(BLACK, 0.25))
+        end
+
+        for leaf = 0, 3 do
+            add(model, { 0.9, 0.04, 0.2 }, { x + (leaf % 2 - 0.5) * 0.6, height - leaf * 0.7 + 0.5, z }, green:Lerp(LEAF, 0.4),
+                Material.Grass, { 0, leaf * 70 + index * 30, leaf % 2 == 0 and 24 or -24 })
+        end
+    end
+
+    return model
+end
+
+-- A round doll that brings luck, on a stand
+function Furniture.Daruma()
+    local model = Instance.new("Model")
+
+    add(model, { 1.8, 1.9, 1.5 }, { 0, 0.95, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 1.3, 0.2, 1.2 }, { 0, 2, 0 }, INDIGO, Material.Fabric)
+    ball(model, 1.7, { 0, 2.85, 0 }, VERMILION)
+    ball(model, 1.15, { 0, 3, -0.36 }, Color3.fromRGB(250, 222, 196))
+
+    for _, side in ipairs({ -1, 1 }) do
+        ball(model, 0.34, { side * 0.25, 3.12, -0.84 }, WHITE)
+        ball(model, 0.16, { side * 0.25, 3.12, -0.98 }, BLACK)
+        add(model, { 0.4, 0.12, 0.1 }, { side * 0.27, 3.4, -0.78 }, BLACK, nil, { 0, 0, side * 16 })
+        add(model, { 0.34, 0.08, 0.1 }, { side * 0.22, 2.82, -0.88 }, BLACK, nil, { 0, 0, side * -14 })
+        add(model, { 0.1, 0.6, 0.1 }, { side * 0.5, 2.4, -0.62 }, GOLDEN, nil, { 20, 0, side * 20 })
+    end
+
+    return model
+end
+
+function Furniture.FoldingScreen()
+    local model = Instance.new("Model")
+
+    for index = 0, 3 do
+        local turn = index % 2 == 0 and 24 or -24
+        local x = -1.44 + index * 0.96
+
+        add(model, { 1, 5, 0.08 }, { x, 2.6, 0 }, PAPER, Material.Fabric, { 0, turn, 0 })
+        add(model, { 1.04, 0.16, 0.14 }, { x, 0.18, 0 }, DARK_WOOD, Material.Wood, { 0, turn, 0 })
+        add(model, { 1.04, 0.16, 0.14 }, { x, 5.1, 0 }, DARK_WOOD, Material.Wood, { 0, turn, 0 })
+        ball(model, 0.44, { x, 2.6 + index % 3 * 0.6, -0.06 }, Color3.fromRGB(255, 160, 190))
+        ball(model, 0.32, { x + 0.14, 3.1 + index % 2 * 0.7, -0.08 }, Color3.fromRGB(255, 200, 216))
+    end
+
+    for index = 0, 4 do
+        add(model, { 0.12, 5.1, 0.12 }, { -1.92 + index * 0.96, 2.62, index % 2 == 0 and 0.2 or -0.2 }, DARK_WOOD, Material.Wood)
+    end
+
+    add(model, { 3.4, 0.1, 0.06 }, { 0, 2.4, -0.12 }, WOOD, Material.Wood, { 0, 0, 9 })
+
+    return model
+end
+
+function Furniture.SakeBarrels()
+    local model = Instance.new("Model")
+    local straw = Color3.fromRGB(232, 218, 176)
+
+    add(model, { 3.8, 0.3, 1.8 }, { 0, 0.15, 0 }, DARK_WOOD, Material.Wood)
+
+    for index, place in ipairs({ { -1, 1.1 }, { 1, 1.1 }, { 0, 2.8 } }) do
+        local x, y = place[1], place[2]
+
+        disc(model, 1.7, 1.6, { x, y, 0 }, straw, Material.Fabric)
+        disc(model, 1.76, 0.12, { x, y + 0.55, 0 }, WOOD, Material.Fabric)
+        disc(model, 1.76, 0.12, { x, y - 0.55, 0 }, WOOD, Material.Fabric)
+        add(model, { 0.9, 0.8, 0.1 }, { x, y, -0.82 }, index == 3 and VERMILION or WHITE)
+        add(model, { 0.4, 0.4, 0.06 }, { x, y, -0.88 }, index == 3 and WHITE or VERMILION, nil, { 0, 0, 45 })
+    end
+
+    return model
+end
+
+-- A paper umbrella
+function Furniture.PaperUmbrella()
+    local model = Instance.new("Model")
+
+    disc(model, 1.4, 0.3, { 0, 0.15, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 0.18, 6.6, { 0, 3.4, 0 }, DARK_WOOD, Material.Wood)
+
+    for index = 0, 11 do
+        local part = add(model, { 1.12, 0.06, 2.1 }, { 0, 0, 0 }, index % 4 == 3 and WHITE or VERMILION, Material.Fabric)
+        part.CFrame = CFrame.new(0, 6.5, 0) * CFrame.Angles(0, math.rad(index * 30), 0)
+            * CFrame.Angles(math.rad(-20), 0, 0) * CFrame.new(0, 0, -1.05)
+    end
+
+    ball(model, 0.34, { 0, 6.7, 0 }, BLACK)
+
+    return model
+end
+
+---------------------------------------------------------------- walls
+
 function Furniture.HalfWall()
     local model = Instance.new("Model")
 

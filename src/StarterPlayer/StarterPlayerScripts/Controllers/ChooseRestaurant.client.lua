@@ -1,12 +1,14 @@
 
--- Choosing which restaurant to open: when a plot is claimed (ClaimingPlot, set by the
--- server), and to switch later (Switching is the open restaurant, set by the management
--- window). There is one save for every kind.
+-- Choosing a profile, and what to open in a new one: when a plot is claimed (ClaimingPlot,
+-- set by the server), and later (set by the management window: Switching is the open
+-- restaurant, and StartingOver is its slot if it starts again).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Money = require(Shared:WaitForChild("Money"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
@@ -75,8 +77,20 @@ local cancel = create("TextButton", {
 }, window)
 round(cancel, 10)
 
+local back = create("TextButton", {
+    Size = UDim2.fromOffset(92, 40),
+    Position = UDim2.fromOffset(12, 12),
+    BackgroundColor3 = WHITE,
+    Text = "← BACK",
+    TextColor3 = INK,
+    TextSize = 15,
+    Font = Enum.Font.GothamBold,
+    Visible = false,
+}, window)
+round(back, 10)
+
 local busy = false
-local cards = {} -- [kind] = { Progress, Button }
+local slot -- the profile that was chosen, while the player chooses what to open in it
 
 -- Returns success and the answer.
 local function request(action, data)
@@ -91,15 +105,21 @@ local function request(action, data)
     return success, result
 end
 
-cancel.Activated:Connect(function()
+local function stop()
+    player:SetAttribute("StartingOver", nil)
     player:SetAttribute("Switching", nil)
+end
+
+cancel.Activated:Connect(function()
+    stop()
 
     if player:GetAttribute("ClaimingPlot") then
         request("CancelClaim", {})
     end
 end)
 
-local function choose(kind)
+-- kind: nil for a profile that has a restaurant already
+local function choose(chosenSlot, kind)
     if busy then
         return
     end
@@ -108,37 +128,43 @@ local function choose(kind)
 
     local restaurantId = player:GetAttribute("Switching")
     local success, problem = request(
-        restaurantId and "SwitchRestaurant" or "ClaimPlot", { RestaurantId = restaurantId, Kind = kind.Id }
+        player:GetAttribute("StartingOver") and "StartOver" or restaurantId and "SwitchRestaurant" or "ClaimPlot",
+        { RestaurantId = restaurantId, Slot = chosenSlot, Kind = kind and kind.Id }
     )
 
     busy = false
 
     if success then
-        player:SetAttribute("Switching", nil)
+        stop()
     else
         subtitle.Text = tostring(problem)
         subtitle.TextColor3 = Color3.fromRGB(214, 57, 57)
     end
 end
 
-local list = create("ScrollingFrame", {
-    Size = UDim2.new(1, -24, 1, -106),
-    Position = UDim2.fromOffset(12, 96),
-    BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    ScrollBarThickness = 6,
-    CanvasSize = UDim2.new(),
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, window)
-create("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, list)
-create("UIGridLayout", {
-    CellSize = UDim2.new(0.25, -14, 0, 236),
-    CellPadding = UDim2.fromOffset(12, 14),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-}, list)
+local function makeList(cellWidth, cellHeight)
+    local list = create("ScrollingFrame", {
+        Size = UDim2.new(1, -24, 1, -106),
+        Position = UDim2.fromOffset(12, 96),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 6,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, window)
+    create("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, list)
+    create("UIGridLayout", {
+        CellSize = UDim2.new(cellWidth, -14, 0, cellHeight),
+        CellPadding = UDim2.fromOffset(12, 14),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, list)
 
-for _, kind in ipairs(RestaurantKinds.All) do
-    local card = create("Frame", { BackgroundColor3 = WHITE }, list)
+    return list
+end
+
+-- A card with food on a shelf, a title, a text and a button
+local function addCard(list, id, kind, name, text, note, buttonText, callback)
+    local card = create("Frame", { Name = "Card", BackgroundColor3 = WHITE }, list)
     round(card, 14)
     create("UIStroke", { Color = kind.Color, Thickness = 3 }, card)
 
@@ -149,58 +175,77 @@ for _, kind in ipairs(RestaurantKinds.All) do
     }, card)
     round(shelf, 10)
 
-    for place, id in ipairs(kind.Pictures) do
-        FoodPicture(shelf, id, UDim2.new(1 / 3, 0, 1, 0), UDim2.fromScale((place - 1) / 3, 0))
+    for place, picture in ipairs(kind.Pictures) do
+        FoodPicture(shelf, picture, UDim2.new(1 / 3, 0, 1, 0), UDim2.fromScale((place - 1) / 3, 0))
     end
 
-    addText(card, kind.Name, 18, 26).Position = UDim2.fromOffset(0, 82)
+    addText(card, name, 18, 26).Position = UDim2.fromOffset(0, 82)
 
-    local description = addText(card, kind.Description, 13, 0, Color3.fromRGB(92, 80, 118))
+    local description = addText(card, text, 13, 0, Color3.fromRGB(92, 80, 118))
     description.Position = UDim2.fromOffset(10, 108)
-    description.Size = UDim2.new(1, -20, 0, 40)
+    description.Size = UDim2.new(1, -20, 1, -188)
     description.TextYAlignment = Enum.TextYAlignment.Top
     description.Font = Enum.Font.GothamMedium
 
+    addText(card, note, 13, 20, Color3.fromRGB(122, 108, 145)).Position = UDim2.new(0, 0, 1, -76)
+
     local button = create("TextButton", {
-        Name = "Choose_" .. kind.Id,
+        Name = "Choose_" .. id,
         Size = UDim2.new(1, -20, 0, 42),
         Position = UDim2.new(0, 10, 1, -50),
         BackgroundColor3 = kind.Color,
-        Text = "",
+        Text = buttonText,
         TextColor3 = INK,
         TextSize = 17,
         Font = Enum.Font.GothamBold,
+        BackgroundTransparency = callback and 0 or 0.6,
+        Active = callback ~= nil,
     }, card)
     round(button, 10)
     button.Modal = true -- frees the mouse in first person
-    button.Activated:Connect(function()
-        choose(kind)
-    end)
 
-    local progress = addText(card, "", 13, 38, Color3.fromRGB(122, 108, 145))
-    progress.Position = UDim2.new(0, 0, 1, -88)
-    cards[kind.Id] = { Progress = progress, Button = button }
+    if callback then
+        button.Activated:Connect(callback)
+    end
 end
 
-local function getOpenKind()
-    local restaurants = workspace:FindFirstChild("Restaurants")
-    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+local profiles = makeList(0.5, 268)
+local kinds = makeList(0.2, 256)
 
-    return model and model:GetAttribute("Kind")
+for _, kind in ipairs({ RestaurantKinds.Custom, table.unpack(RestaurantKinds.All) }) do
+    local isCustom = kind == RestaurantKinds.Custom
+
+    addCard(kinds, kind.Id, kind, isCustom and "✏️ Build your own" or kind.Name, kind.Description,
+        "👛 " .. Money(isCustom and GameConfig.CUSTOM_CASH or GameConfig.TEMPLATE_CASH)
+            .. (isCustom and ", empty land" or ", ready to open"), "START", function()
+        choose(slot, kind)
+    end)
+end
+
+local function show(newTitle, text)
+    title.Text = newTitle
+    subtitle.Text = text
+    subtitle.TextColor3 = Color3.fromRGB(122, 108, 145)
+    profiles.Visible = slot == nil
+    kinds.Visible = slot ~= nil
+    back.Visible = slot ~= nil and not player:GetAttribute("StartingOver")
+end
+
+local function showKinds(chosenSlot)
+    slot = chosenSlot
+    show("What do you want to open?", player:GetAttribute("StartingOver")
+        and "Your old restaurant is gone as soon as you press START. Until then you can still close this."
+        or "Take a finished restaurant, or build your own from nothing. It opens when you say so.")
 end
 
 local function isChoosing()
     return player:GetAttribute("Switching") ~= nil or player:GetAttribute("ClaimingPlot") ~= nil
 end
 
-local function update()
-    gui.Enabled = false
+local NEW = { Color = Color3.fromRGB(150, 200, 240), Pictures = {} }
 
-    if not isChoosing() then
-        return
-    end
-
-    -- [kind] = { Name, Stars, Served }
+local function showProfiles()
+    -- For every slot { Kind, Name, Stars, Served, Staff, Cash }, or false
     local success, saves = request("GetSaves", {})
 
     if not success then
@@ -212,22 +257,54 @@ local function update()
         return -- cancelled in the meantime
     end
 
-    local isSwitching = player:GetAttribute("Switching") ~= nil
-    local openKind = isSwitching and getOpenKind()
+    slot = nil
 
-    for _, kind in ipairs(RestaurantKinds.All) do
-        local save, card = saves[kind.Id], cards[kind.Id]
-
-        card.Progress.Text = save and string.format("%s\n⭐ %.1f   🍽️ %d served", save.Name, save.Stars, save.Served) or "✨ New"
-        card.Button.Text = kind.Id == openKind and "OPEN NOW" or save and "CONTINUE" or "START"
-        card.Button.Active = kind.Id ~= openKind
-        card.Button.BackgroundTransparency = kind.Id == openKind and 0.6 or 0
+    for _, card in ipairs(profiles:GetChildren()) do
+        if card.Name == "Card" then
+            card:Destroy()
+        end
     end
 
-    title.Text = isSwitching and "Which restaurant do you want to open?" or "What do you want to open here?"
-    subtitle.Text = "Each one keeps its own progress. Only one is open at a time, and your wallet is shared."
-    subtitle.TextColor3 = Color3.fromRGB(122, 108, 145)
-    gui.Enabled = true
+    local restaurants = workspace:FindFirstChild("Restaurants")
+    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+    local openSlot = player:GetAttribute("Switching") and model and model:GetAttribute("Slot")
+
+    for number, save in ipairs(saves) do
+        if save then
+            local isOpen = number == openSlot
+
+            addCard(profiles, number, RestaurantKinds.Get(save.Kind), save.Name, string.format(
+                "%s\n⭐ %.1f   🍽️ %d served   👩‍🍳 %d staff", RestaurantKinds.Get(save.Kind).Name, save.Stars, save.Served, save.Staff
+            ), "👛 " .. Money(save.Cash), isOpen and "YOU ARE HERE" or "PLAY", not isOpen and function()
+                choose(number)
+            end or nil)
+        else
+            addCard(profiles, number, NEW, "Profile " .. number, "Nothing here yet.\nStart a new restaurant with its own money.",
+                "✨ New", "NEW RESTAURANT", function()
+                showKinds(number)
+            end)
+        end
+    end
+
+    show("Choose a profile", "Each profile is a restaurant with its own money, staff and stars. One is open at a time.")
+end
+
+back.Activated:Connect(showProfiles)
+
+local function update()
+    gui.Enabled = false
+
+    if not isChoosing() then
+        return
+    end
+
+    if player:GetAttribute("StartingOver") then
+        showKinds(player:GetAttribute("StartingOver"))
+    else
+        showProfiles()
+    end
+
+    gui.Enabled = isChoosing()
 end
 
 player:GetAttributeChangedSignal("ClaimingPlot"):Connect(update)

@@ -240,9 +240,9 @@ function methods:UpdateAsync(k, change)
     return clone(v)
 end
 
-local lastToast, lastStatus, lastBills, lastTill = {}, {}, {}, {}
+local lastToast, lastStatus, lastBills, lastTill, lastApplicant = {}, {}, {}, {}, {}
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {} })[kind][p] = kind == "OpenBills" and data.Bills or data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {}, Applicant = lastApplicant })[kind][p] = kind == "OpenBills" and data.Bills or data
     if kind == "OpenBills" then lastTill[p] = data.Till end
 end
 
@@ -268,12 +268,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "HiringService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -312,11 +312,22 @@ local function leave(p)
     run(1.1)
 end
 local call, fillStock
-local function claim(p, id, kind)
+-- Opens it too, unless it is only to look at
+local function claim(p, id, kind, slot, isClosed)
     workspace.RestaurantPlots["Plot_" .. id].ClaimPrompt.Triggered:Fire(p)
-    local success, problem = call(p, "ClaimPlot", { Kind = kind or "Thai" })
-    if success then fillStock(p) end
+    local success, problem = call(p, "ClaimPlot", { Slot = slot or 1, Kind = kind or "Thai" })
+    if success then
+        fillStock(p)
+        local _, d = call(p, "GetData")
+        assert(not d[1].IsOpen and not workspace.Restaurants["Restaurant_" .. p.UserId]:GetAttribute("IsOpen"), "always closed at first")
+        if not isClosed then call(p, "ToggleOpen", { RestaurantId = d[1].RestaurantId, IsOpen = true }) end
+    end
     return success, problem
+end
+-- Somebody new, without waiting for them. Their own part of the test is further down.
+local function hire(p)
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(call(p, "GetData") and select(2, call(p, "GetData"))[1].RestaurantId)
+    return require(folder.EmployeeService):Hire(workspace.Restaurants["Restaurant_" .. p.UserId], profile, require(folder.EmployeeRules).CreateCandidate(20, 85))
 end
 call = function(p, action, data)
     return services.ReplicatedStorage.RestaurantManagementFunction.OnServerInvoke(p, action, data)
@@ -443,7 +454,6 @@ local menu = data(ink).Menu
 assert(#menu == 4 and menu[1].Name == "Iced Water" and data(ink).HasLessons)
 for _, recipe in ipairs(menu) do assert(call(ink, "DeleteRecipe", { RestaurantId = id, RecipeId = recipe.RecipeId })) end
 assert(#data(ink).Menu == 0 and not data(ink).HasLessons, "deleting the lesson dish ends the lessons")
-assert(data(ink).IsOpen, "a new restaurant opens at once")
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false }))
 
 -- Menu
@@ -560,7 +570,7 @@ assert(data(ink).Balance == earned, "only at the cashier")
 use(ink, "Cashier")
 send(ink, "CollectTill")
 send(ink, "CollectTill")
-assert(data(ink).Balance == 0 and data(ink).PlayerCash == 2000 + earned)
+assert(data(ink).Balance == 0 and data(ink).PlayerCash == 1000 + earned)
 
 -- A friend helps
 assert(not call(stranger, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = true }), "only the owner adds helpers")
@@ -637,9 +647,9 @@ for _, c in ipairs(model(ink):GetChildren()) do
     if serve and c == lastStatus[stranger].Bill.Customer then serve.Triggered:Fire(stranger) break end
 end
 local cash = require(folder.PlayerProfileService):GetProfile(stranger).Economy.Cash
-assert(cash > 2000 and data(ink).Balance > before, "helper and owner both earn")
+assert(cash > 0 and data(ink).Balance > before, "helper and owner both earn")
 local sale = data(ink).SalesHistory[#data(ink).SalesHistory]
-assert(cash - 2000 + data(ink).Balance - before == sale.Amount, "no money appears or disappears")
+assert(cash + data(ink).Balance - before == sale.Amount, "no money appears or disappears")
 assert(call(ink, "SetHelper", { RestaurantId = id, UserId = 2, IsHelper = false }))
 local start = data(ink).PlayerCash
 assert(call(ink, "Collect", { RestaurantId = id, Amount = data(ink).Balance }))
@@ -655,7 +665,7 @@ call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }), "no editing with customers inside")
 run(400)
 assert(edit("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }))
-assert(data(ink).PlayerCash == 2000 + earned - 60 + extra)
+assert(data(ink).PlayerCash == 1000 + earned - 60 + extra)
 for _, bad in ipairs({ { X = 14, Z = 9 }, { X = 10, Z = 1 }, { X = 4, Z = 5 }, { X = 17, Z = 5 }, { X = 14, Z = 11 }, { X = 14.5, Z = 9 },
     { X = 0 / 0, Z = 9 }, { X = math.huge, Z = 9 }, { X = "1", Z = 7 }, { X = 15, Z = 9, R = 4 }, { X = 15, Z = 9, Id = "Castle" }, { X = 15, Z = 9, Id = "BillCounter" } }) do
     assert(not edit("PlaceFurniture", { Id = bad.Id or "Plant", X = bad.X, Z = bad.Z, R = bad.R or 0 }), "bad spot accepted")
@@ -665,14 +675,14 @@ local plantUid = data(ink).Building.Furniture[#data(ink).Building.Furniture].Uid
 assert(edit("MoveFurniture", { Uid = plantUid, X = 14, Z = 8, R = 1 }))
 assert(edit("SellFurniture", { Uid = plantUid }))
 assert(not edit("SellFurniture", { Uid = plantUid }), "sold twice")
-assert(data(ink).PlayerCash == 1970 + earned + extra, "half the price back")
+assert(data(ink).PlayerCash == 970 + earned + extra, "half the price back")
 local stove
 for _, entry in ipairs(data(ink).Building.Furniture) do if entry.Id == "Stove" then stove = entry end end
 assert(edit("SellFurniture", { Uid = stove.Uid }))
 local opened, why = call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true })
 assert(not opened and why:find("stove"), "cannot open without a stove")
 assert(edit("PlaceFurniture", { Id = "Stove", X = 7, Z = 9, R = 0 }))
-assert(data(ink).PlayerCash == 1570 + earned + extra)
+assert(data(ink).PlayerCash == 570 + earned + extra)
 assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
 
 -- Ignored customers leave, free their seats and lower the rating
@@ -697,10 +707,8 @@ local function setJob(index, role) -- only this one
         if other ~= role then assert(staff("SetRole", { Index = index, Role = other, IsOn = false })) end
     end
 end
-for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not staff("Hire", { Index = bad })) end
-local fee, wallet = data(ink).Candidates[1].Fee, data(ink).PlayerCash
-assert(staff("Hire", { Index = 1 }))
-assert(data(ink).PlayerCash == wallet - fee and #data(ink).Candidates == 2 and #data(ink).Employees == 1)
+for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not staff("Hire", { Id = bad }) and not staff("Decline", { Id = bad })) end
+assert(hire(ink) and #data(ink).Employees == 1)
 assert(data(ink).Employees[1].Roles.Chef, "the first one cooks")
 local people = require(folder.RestaurantProfileService):GetRestaurant(id).Employees
 local orders = data(ink).TotalOrders
@@ -721,7 +729,7 @@ do
     assert(dirty >= 4 and model(ink):GetAttribute("DirtySeats") == dirty, dirty)
     local full = data(ink).TotalOrders
     -- A cleaner fixes that
-    assert(staff("Hire", { Index = 1 }) and data(ink).Employees[2].Roles.Waiter, "the next free job")
+    assert(hire(ink) and data(ink).Employees[2].Roles.Waiter, "the next free job")
     assert(not staff("SetRole", { Index = 2, Role = "King", IsOn = true }) and not staff("SetRole", { Index = 7, Role = "Chef", IsOn = true }))
     setJob(2, "Cleaner")
     run(400)
@@ -768,7 +776,7 @@ do
     run(400)
     assert(model(ink):GetAttribute("HasCashier"), "at the till when there is nothing else to do")
     assert(call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }))
-    assert(staff("MeetPeople") and staff("Hire", { Index = 1 }))
+    assert(hire(ink))
     setJob(1, "Waiter")
     setJob(2, "Chef")
 end
@@ -799,7 +807,6 @@ run(60)
 assert(countStaff() == 1 and #data(ink).Employees == 1, "they leave")
 assert(not staff("Fire", { Index = 2 }))
 setJob(1, "Chef")
-assert(staff("MeetPeople") and #data(ink).Candidates == 3)
 cleanAll(ink)
 local savedCash = data(ink).PlayerCash
 
@@ -815,7 +822,6 @@ assert(data(ink).PlayerCash == savedCash, "the wallet was saved")
 run(5)
 assert(countStaff() == 1, "the staff comes back")
 assert(#data(ink).Building.Furniture == 15, "the layout was saved")
-assert(data(ink).IsOpen, "it opens at once")
 
 -- More stars, more customers; too few tables make them angry
 local ratings = require(folder.RestaurantProfileService):GetRestaurant(id).Ratings
@@ -1092,7 +1098,7 @@ end
 do
     local cook = join("Cook", 50)
     workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
-    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
+    assert(call(cook, "ClaimPlot", { Slot = 1, Kind = "Thai" }) and call(cook, "ToggleOpen", { RestaurantId = data(cook).RestaurantId, IsOpen = true }))
     local cookId = data(cook).RestaurantId
     local profile = require(folder.RestaurantProfileService):GetRestaurant(cookId)
     local economy = require(folder.PlayerProfileService):GetProfile(cook).Economy
@@ -1169,7 +1175,7 @@ do
     assert(not station(cook, "Cashier"):FindFirstChild("DeliveryBox"))
     -- The staff does it too, and cooks with it
     economy.Cash = 5000
-    assert(call(cook, "Hire", { RestaurantId = cookId, Index = 1 }))
+    assert(hire(cook))
     for i in pairs(stock) do stock[i] = 0 end
     assert(order({ rice = 20, egg = 20 }))
     local sold = profile.Business.TotalOrders
@@ -1181,7 +1187,7 @@ do
     leave(cook)
     cook = join("Cook", 50)
     workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
-    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
+    assert(call(cook, "ClaimPlot", { Slot = 1, Kind = "Thai" }) and call(cook, "ToggleOpen", { RestaurantId = data(cook).RestaurantId, IsOpen = true }))
     profile = require(folder.RestaurantProfileService):GetRestaurant(cookId)
     assert(profile.Inventory.Box.rice == 50 and not profile.Inventory.OnTheWay)
     run(60, function() return not profile.Inventory.Box end)
@@ -1191,11 +1197,135 @@ do
     leave(cook)
     cook = join("Cook", 50)
     workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
-    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
-    assert(#data(cook).Ingredients >= 7 and data(cook).IsOpen)
+    assert(call(cook, "ClaimPlot", { Slot = 1, Kind = "Thai" }) and call(cook, "ToggleOpen", { RestaurantId = data(cook).RestaurantId, IsOpen = true }))
+    assert(#data(cook).Ingredients >= 7)
     for _, i in ipairs(data(cook).Ingredients) do assert(i.Have == 10 and i.Price >= 1, i.Id .. i.Have) end
     assert(data(cook).Building.Furniture[1].X == 5, "the layout does not move again")
     leave(cook)
+end
+
+-- Hiring
+do
+    local boss = join("Boss", 51)
+    claim(boss, 16, "Thai", 1, true)
+    local bossId = data(boss).RestaurantId
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(bossId)
+    local economy = require(folder.PlayerProfileService):GetProfile(boss).Economy
+    local rules, employees = require(shared.HiringRules), require(folder.EmployeeRules)
+    local function act(action, d) d = d or {} d.RestaurantId = bossId return call(boss, action, d) end
+    local function people() return data(boss).Hiring.People end
+    local function applicant() return model(boss):FindFirstChild("Applicant") end
+    -- Somebody comes by, also while it is closed, and waves until the owner talks to them
+    run(3000, applicant)
+    run(15)
+    local npc, first = assert(applicant(), "somebody comes by"), people()[1]
+    assert(first.Source == "WalkIn" and model(boss):GetAttribute("Applicants") == #people() and first.Mood and #first.Traits >= 1)
+    local talk = npc.HumanoidRootPart.TalkPrompt
+    talk.Triggered:Fire(stranger)
+    assert(not lastApplicant[stranger])
+    talk.Triggered:Fire(boss)
+    assert(lastApplicant[boss] == first.Id)
+    assert(act("Decline", { Id = first.Id }) and not act("Decline", { Id = first.Id }) and not act("Hire", { Id = first.Id }))
+    run(20)
+    assert(not npc:IsDescendantOf(workspace), "they walk away")
+    run(3000, applicant)
+    run(15)
+    first, npc = people()[1], applicant()
+    local wallet = economy.Cash
+    assert(act("Hire", { Id = first.Id }) and economy.Cash == wallet and #data(boss).Employees == 1 and data(boss).Employees[1].Name == first.Name)
+    assert(not npc:IsDescendantOf(workspace) and data(boss).Employees[1].Roles.Chef)
+    -- Nobody waits forever
+    run(3000, applicant)
+    local id2 = people()[1].Id
+    run(400)
+    for _, person in ipairs(people()) do assert(person.Id ~= id2, "gone after a while") end
+    -- Poster and online ad: paid once, and they end
+    local function look(way, minutes, wish) return act("StartHiring", { Way = way, Minutes = minutes, Wish = wish }) end
+    economy.Cash = 99
+    assert(not look("Poster", 30))
+    economy.Cash = 1000
+    for _, bad in ipairs({ { "Poster", 60 }, { "Nope", 30 }, { "WalkIn", 30 }, { "Online", 5 }, { "Online", "10" }, { "Online" }, { nil, 10 }, { "Agency", 15 },
+        { "Agency", 15, { Skill = 50 } }, { "Agency", 15, { Skill = 0, Role = "King" } }, { "Agency", 15, { Skill = 0 / 0 } }, { "Agency", 15, 5 } }) do
+        assert(not look(bad[1], bad[2], bad[3]), "bad ad accepted")
+    end
+    assert(economy.Cash == 1000)
+    assert(look("Poster", 30) and economy.Cash == 900 and not look("Poster", 30) and data(boss).Hiring.Poster == 1800)
+    assert(look("Online", 10) and economy.Cash == 600)
+    local sources = {}
+    for _ = 1, 400 do
+        run(5)
+        for _, person in ipairs(people()) do sources[person.Source] = true end
+    end
+    assert(not data(boss).Hiring.Poster and not data(boss).Hiring.Online, "they are over")
+    -- The agency only finds who was asked for, and reports in the window
+    local wish = { Role = "Waiter", Skill = 80, OnlyGood = true }
+    assert(rules.GetPrice("Agency", 60, wish) == 7200 and rules.GetPrice("Agency", 15, { Skill = 0 }) == 500 and not rules.GetPrice("Agency", 7, wish))
+    economy.Cash = 7199
+    assert(not look("Agency", 60, wish))
+    economy.Cash = 1e6
+    assert(look("Agency", 60, wish) and economy.Cash == 1e6 - 7200 and data(boss).Hiring.Agency == 3600)
+    local found
+    for _ = 1, 40 do
+        if found then break end
+        run(3700, function()
+            for _, person in ipairs(profile.Hiring.Found) do found = person end
+            return found
+        end)
+        if not found then assert(look("Agency", 60, wish)) end
+    end
+    assert(found and found.Source == "Agency")
+    -- What they found is saved
+    local size = #profile.Employees
+    leave(boss)
+    boss = join("Boss", 51)
+    claim(boss, 16, "Thai", 1, true)
+    profile = require(folder.RestaurantProfileService):GetRestaurant(bossId)
+    assert(model(boss) and act("Hire", { Id = found.Id }) and #profile.Employees == size + 1 and #profile.Hiring.Found == 0)
+    local new = profile.Employees[size + 1]
+    assert(new.Roles.Waiter and not new.Roles.Chef and not new.Id and not new.Source and not new.Job)
+    for _ = 1, 300 do
+        local person = employees.CreateCandidate(50, 95, wish)
+        assert(employees.GetStats(person).Skill >= 80 and table.find(person.Traits, "Fast hands"))
+        for _, trait in ipairs(employees.Describe(person).Traits) do assert(trait.Good, trait.Name) end
+        person = employees.CreateCandidate(50, 95, { Skill = 60, OnlyGood = false })
+        assert(employees.GetStats(person).Skill >= 60)
+        assert(employees.CreateCandidate(10, 45).Skill <= 45)
+    end
+    -- A full team
+    while #profile.Employees < 5 do assert(hire(boss)) end
+    local ok, why = hire(boss)
+    assert(not ok and why:find("room for 5"))
+    economy = require(folder.PlayerProfileService):GetProfile(boss).Economy
+    economy.Cash = 1e6
+    assert(act("StartHiring", { Way = "Online", Minutes = 60 }))
+    run(3600, function() return #people() > 0 end)
+    assert(#people() > 0 and not act("Hire", { Id = people()[1].Id }) and #people() > 0, "they still wait")
+    leave(boss)
+end
+
+-- Saves from before there were profiles: one wallet for all of them
+do
+    local name = "Player_52"
+    local early = join("Early", 52)
+    claim(early, 17)
+    local restaurant = require(folder.RestaurantProfileService):GetRestaurant(data(early).RestaurantId)
+    leave(early)
+    local function strip(kind)
+        local save = clone(restaurant)
+        save.Slot, save.Economy, save.Hiring, save.Kind = nil, nil, nil, kind
+        save.Identity.RestaurantId = "early " .. kind
+        return save
+    end
+    database[name].Restaurants = { strip("Thai"), strip("Cafe"), strip("Korean") }
+    database[name].Economy = { Cash = 9000 }
+    early = join("Early", 52)
+    local _, saves = call(early, "GetSaves", {})
+    assert(#saves == 3 and saves[2].Kind == "Cafe" and saves[3].Kind == "Korean", "nothing is lost")
+    assert(claim(early, 17, nil, 3) and data(early).Kind == "Korean" and data(early).PlayerCash == 9000)
+    leave(early)
+    early = join("Early", 52)
+    assert(claim(early, 17, nil, 1) and data(early).PlayerCash == 0, "the money went to the first one that was opened")
+    leave(early)
 end
 
 -- Only one server at a time may write a save
@@ -1206,17 +1336,17 @@ ink = join("Ink", 1)
 local profiles = require(folder.PlayerProfileService)
 assert(not profiles:GetProfile(ink), "the last server is still saving")
 database.Player_1.Session = nil
-database.Player_1.Economy.Cash = 777
+database.Player_1.Restaurants[1].Economy.Cash = 777
 run(4)
-assert(profiles:GetProfile(ink).Economy.Cash == 777, "it waits for the newest save")
+assert(profiles:GetProfile(ink).Restaurants[1].Economy.Cash == 777, "it waits for the newest save")
 database.Player_1.Session.Id = "other server"
-profiles:GetProfile(ink).Economy.Cash = 1
+profiles:GetProfile(ink).Restaurants[1].Economy.Cash = 1
 leave(ink)
-assert(database.Player_1.Economy.Cash == 777, "a server without the lock cannot save")
+assert(database.Player_1.Restaurants[1].Economy.Cash == 777, "a server without the lock cannot save")
 ink = join("Ink", 1)
 run(31)
 assert(profiles:GetProfile(ink), "a crashed server does not lock the player out")
-profiles:GetProfile(ink).Economy.Cash = savedCash
+profiles:GetProfile(ink).Restaurants[1].Economy.Cash = savedCash
 claim(ink, 20)
 
 -- If loading fails, the real save must survive
@@ -1227,18 +1357,32 @@ ink = join("Ink", 1)
 assert(ink:GetAttribute("SaveDisabled"))
 claim(ink, 5)
 leave(ink)
-assert(database.Player_1.Economy.Cash == savedCash, "a failed load never overwrites the save")
+assert(database.Player_1.Restaurants[1].Economy.Cash == savedCash, "a failed load never overwrites the save")
 
 databaseDown = false
 
 -- Every dish of the standard menu, from the first to the last, cooked by a new player
-for index, kind in ipairs({ "Thai", "Ramen", "Cafe", "Italian", "European", "Mexican", "American", "Korean" }) do
+for index, kind in ipairs({ "Thai", "Ramen", "Cafe", "Italian", "European", "Mexican", "American", "Korean", "Custom" }) do
     local new1 = join("Newbie", 60 + index)
-    assert(not call(new1, "ClaimPlot", { Kind = kind }), "only at a plot")
+    assert(not call(new1, "ClaimPlot", { Slot = 1, Kind = kind }), "only at a plot")
     assert(not claim(new1, 8, "Casino") and not claim(new1, 8, 5) and not model(new1))
     call(new1, "CancelClaim", {})
-    assert(not call(new1, "ClaimPlot", { Kind = kind }), "cancelled")
+    assert(not call(new1, "ClaimPlot", { Slot = 1, Kind = kind }), "cancelled")
+    for _, bad in ipairs({ 0, 3, 1.5, "1", 0 / 0, -1 }) do assert(not claim(new1, 8, kind, bad)) end
     assert(claim(new1, 8, kind) and model(new1) and not claim(new1, 9, "Thai"), "one plot each")
+    assert(data(new1).PlayerCash == (kind == "Custom" and 7500 or 1000))
+    if kind == "Custom" then
+        -- An empty plot. The money is enough for a kitchen, tables, a roof and food.
+        local newId = data(new1).RestaurantId
+        assert(#data(new1).Building.Furniture == 0 and not data(new1).IsOpen and model(new1):GetAttribute("Problem"):find("cashier"))
+        assert(not call(new1, "ToggleOpen", { RestaurantId = newId, IsOpen = true }))
+        for _, item in ipairs(require(shared.RestaurantKinds).Get("Thai").Build().Furniture) do
+            local ok, why = call(new1, "PlaceFurniture", { RestaurantId = newId, Id = item.Id, X = item.X, Z = item.Z, R = item.R })
+            assert(ok, why)
+        end
+        assert(data(new1).PlayerCash == 7500 - 3700 and not model(new1):GetAttribute("Problem"))
+        assert(call(new1, "ToggleOpen", { RestaurantId = newId, IsOpen = true }))
+    end
     local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
     local served = 0
     while data(new1).HasLessons do
@@ -1316,45 +1460,60 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe", "Italian", "European", "Mex
     local getMax = require(folder.CookingRules).GetMaxDishes
     assert(getMax(0) == 1 and getMax(10) == 2 and getMax(40) == 3)
     if kind == "Cafe" then
-        -- Three saves on the same plot, one open at a time
-        local switch = { RestaurantId = data(new1).RestaurantId, Kind = "Ramen" }
+        -- Two profiles on the same plot, one open at a time
+        local switch = { RestaurantId = data(new1).RestaurantId, Slot = 2, Kind = "Ramen" }
         assert(not call(new1, "SwitchRestaurant", switch), "not while customers are there")
         local function close()
             call(new1, "ToggleOpen", { RestaurantId = data(new1).RestaurantId, IsOpen = false })
             run(400)
         end
         close()
-        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Kind = "Casino" }))
-        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Kind = "Cafe" }), "already open")
+        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Slot = 2, Kind = "Casino" }))
+        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Slot = 2 }), "new, so it needs a kind")
+        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Slot = 3, Kind = "Thai" }))
+        assert(not call(new1, "SwitchRestaurant", { RestaurantId = switch.RestaurantId, Slot = 1, Kind = "Ramen" }), "already open")
+        local profiles = require(folder.PlayerProfileService)
+        profiles:GetProfile(new1).Economy.Cash = 4321
         local cafe = data(new1)
         assert(cafe.TotalOrders > 0 and cafe.Balance > 0)
         assert(call(new1, "SwitchRestaurant", switch))
         local ramen = data(new1)
-        assert(ramen.Kind == "Ramen" and ramen.TotalOrders == 0 and #ramen.Menu == 4 and ramen.Menu[1].Name == "Iced Green Tea" and ramen.IsOpen)
-        assert(ramen.PlayerCash == cafe.PlayerCash, "one wallet")
+        assert(ramen.Kind == "Ramen" and ramen.TotalOrders == 0 and #ramen.Menu == 4 and ramen.Menu[1].Name == "Iced Green Tea" and not ramen.IsOpen)
+        assert(ramen.PlayerCash == 1000, "its own wallet")
         assert(not call(new1, "Collect", { RestaurantId = cafe.RestaurantId, Amount = 1 }), "the cafe is put away")
         local count = 0
         for _, m in ipairs(workspace.Restaurants:GetChildren()) do if m:GetAttribute("OwnerUserId") == new1.UserId then count = count + 1 end end
         assert(count == 1 and model(new1):GetAttribute("Kind") == "Ramen")
+        assert(call(new1, "ToggleOpen", { RestaurantId = ramen.RestaurantId, IsOpen = true }))
         run(200, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
         assert(model(new1):GetAttribute("KitchenBills") > 0, "guests come to the other one")
         close()
-        assert(call(new1, "SwitchRestaurant", { RestaurantId = ramen.RestaurantId, Kind = "Cafe" }))
+        profiles:GetProfile(new1).Economy.Cash = 555
+        assert(call(new1, "SwitchRestaurant", { RestaurantId = ramen.RestaurantId, Slot = 1, Kind = "Korean" }), "the kind of a save does not change")
         local again = data(new1)
-        assert(again.RestaurantId == cafe.RestaurantId and again.TotalOrders == cafe.TotalOrders and again.Balance == cafe.Balance
+        assert(again.RestaurantId == cafe.RestaurantId and again.TotalOrders == cafe.TotalOrders and again.Balance == cafe.Balance and again.PlayerCash == 4321
             and #again.Menu == #cafe.Menu and #again.Building.Furniture == #cafe.Building.Furniture and again.Stars == cafe.Stars, "just as it was left")
-        -- All of them are saved, and the choice comes with every plot
+        -- Both are saved, and the choice comes with every plot
         leave(new1)
         assert(#database["Player_" .. new1.UserId].Restaurants == 2)
         new1 = join("Newbie", 60 + index)
+        profiles:GetProfile(new1).Economy.Cash = 20 -- earned by helping, before there is a wallet
         local _, saves = call(new1, "GetSaves", {})
-        assert(saves.Cafe.Served == cafe.TotalOrders and saves.Ramen and not saves.Thai)
-        assert(claim(new1, 8, "Ramen") and data(new1).RestaurantId == ramen.RestaurantId)
-        -- Starting over is only for the open one
+        assert(#saves == 2 and saves[1].Served == cafe.TotalOrders and saves[1].Cash == 4321 and saves[2].Kind == "Ramen" and saves[2].Cash == 555)
+        assert(claim(new1, 8, nil, 2) and data(new1).RestaurantId == ramen.RestaurantId and data(new1).PlayerCash == 575)
+        -- Starting over empties the open one, and only that
+        local over = { RestaurantId = ramen.RestaurantId, Kind = "Custom" }
+        assert(not call(new1, "StartOver", over), "not while it is open")
         close()
-        assert(call(new1, "StartOver", { RestaurantId = ramen.RestaurantId }) and data(new1).Kind == "Ramen" and data(new1).IsOpen)
-        close()
-        assert(call(new1, "SwitchRestaurant", { RestaurantId = ramen.RestaurantId, Kind = "Cafe" }) and data(new1).TotalOrders == cafe.TotalOrders)
+        assert(not call(new1, "StartOver", { RestaurantId = ramen.RestaurantId, Kind = "Casino" }) and data(new1).Kind == "Ramen")
+        assert(call(new1, "StartOver", over))
+        assert(data(new1).Kind == "Custom" and data(new1).PlayerCash == 7500 and #data(new1).Building.Furniture == 0 and data(new1).RestaurantId ~= ramen.RestaurantId)
+        assert(not call(new1, "TestMoney", { RestaurantId = data(new1).RestaurantId }) and data(new1).PlayerCash == 7500, "only in Studio")
+        assert(call(new1, "SwitchRestaurant", { RestaurantId = data(new1).RestaurantId, Slot = 1 }) and data(new1).TotalOrders == cafe.TotalOrders)
+        leave(new1)
+        assert(#database["Player_" .. new1.UserId].Restaurants == 2)
+        new1 = join("Newbie", 60 + index)
+        assert(profiles:GetProfile(new1).Economy.Cash == 0 and claim(new1, 8) and data(new1).PlayerCash == 4321, "the wallet is not doubled")
     end
     leave(new1)
     end
@@ -1414,7 +1573,9 @@ end
 -- The grid
 local Layout = require(shared.LayoutRules)
 -- Where the seats of an item are, in studs from the middle of the plot (see PartModels)
-local SEATS = { SmallTable = { { -2.75, 0 }, { 2.75, 0 } }, BarCounter = { { -1, -1 }, { 1, -1 } } }
+local SEATS = { SmallTable = { { -2.75, 0 }, { 2.75, 0 } }, BarCounter = { { -1, -1 }, { 1, -1 } }, SushiBar = { { -1, -1 }, { 1, -1 } },
+    BistroTable = { { -2.75, 0 }, { 2.75, 0 } }, FancyTable = { { -2.75, 0 }, { 2.75, 0 } } }
+for _, id in ipairs({ "Booth", "PicnicTable", "TatamiTable" }) do SEATS[id] = { { -2.75, -0.95 }, { -2.75, 0.95 }, { 2.75, -0.95 }, { 2.75, 0.95 } } end
 local function seatSpots(entry)
     local spots = {}
     local x, z = Layout.GetCenter(entry.Id, entry.X, entry.Z, entry.R)
@@ -1423,6 +1584,19 @@ local function seatSpots(entry)
         table.insert(spots, { X = x + (at[1] * cos + at[2] * sin) * 1.25, Z = z + (at[2] * cos - at[1] * sin) * 1.25 })
     end
     return spots
+end
+for _, item in ipairs(require(shared.FurnitureCatalog).All) do
+    assert(item.Template or require(shared.PartModels).Furniture[item.Id], item.Id .. " looks like nothing")
+    assert(not item.Seats or item.Template or #SEATS[item.Id] == item.Seats, item.Id)
+    for turn = 0, 3 do
+        local entry = { Uid = 1, Id = item.Id, X = 8, Z = 8, R = turn }
+        local alone = { Level = 4, Storeys = 1, Floors = {}, Roofs = {}, Walls = {}, Furniture = { entry } }
+        for _, spot in ipairs(seatSpots(entry)) do
+            local path = Layout.FindPath(alone, entry, spot.X, spot.Z)
+            local last = path[#path]
+            assert(math.max(math.abs(last.X - spot.X), math.abs(last.Z - spot.Z)) <= 1.8 * Layout.CELL, item.Id .. " has a seat that nobody can reach")
+        end
+    end
 end
 for _, kind in ipairs(require(shared.RestaurantKinds).All) do
     local default = kind.Build()
@@ -1458,6 +1632,12 @@ wall("12,9,N", "Door")
 assert(Layout.GetIndoor(walled, 1)["12,12"], "a doorway keeps the roof")
 local path = assert(Layout.FindPath(walled, walled.Furniture[1]), "customers use the door")
 for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
+for _, kind in ipairs({ "WoodDoor", "GlassDoor", "Saloon", "Noren", "GlassWall", "Shoji", "Fence", "FairyLights" }) do
+    wall("12,9,N", kind)
+    local isDoor = kind == "WoodDoor" or kind == "GlassDoor" or kind == "Saloon" or kind == "Noren"
+    assert((Layout.FindPath(walled, walled.Furniture[1]) ~= nil) == (isDoor or kind == "FairyLights"), kind)
+    assert((next(Layout.GetIndoor(walled, 1)) ~= nil) == (kind ~= "Fence" and kind ~= "FairyLights"), kind)
+end
 wall("12,9,N")
 assert(not next(Layout.GetIndoor(walled, 1)), "a gap opens the roof")
 assert(not Layout.CanBuildWall(walled, 12, 12, "N", "Wall"), "no wall through a table")
@@ -1465,7 +1645,7 @@ assert(not Layout.CanPlace(walled, "CafeTable", 13, 11, 0), "no table through a 
 
 local EmployeeRules = require(folder.EmployeeRules)
 for _ = 1, 500 do
-    local c = EmployeeRules.CreateCandidate()
+    local c = EmployeeRules.CreateCandidate(20, 85)
     local stats = EmployeeRules.GetStats(c)
     assert(#c.Traits >= 1 and #c.Traits <= 3)
     assert(stats.Speed > 0.4 and stats.Speed < 2 and stats.Skill >= 0 and stats.Skill <= 100 and stats.BurnChance >= 0)

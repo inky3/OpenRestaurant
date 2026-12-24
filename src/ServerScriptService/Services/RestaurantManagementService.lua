@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local Services = ServerScriptService:WaitForChild("Services")
@@ -35,6 +36,10 @@ local DeliveryService = require(
 
 local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
+)
+
+local HiringService = require(
+    Services:WaitForChild("HiringService")
 )
 
 local KitchenService = require(
@@ -93,6 +98,7 @@ local remoteFunction
 
 local MAX_RECIPE_INGREDIENTS = 10
 local MAX_RECIPE_PRICE = 100000
+local TEST_MONEY = 100000
 
 -- Only while the restaurant is closed and empty
 local BUILD_ACTIONS = {
@@ -109,7 +115,7 @@ local BUILD_ACTIONS = {
     SwitchRestaurant = true,
 }
 
-local STAFF_ACTIONS = { Hire = true, Fire = true, SetRole = true, SetWage = true, MeetPeople = true }
+local STAFF_ACTIONS = { Hire = true, Decline = true, StartHiring = true, Fire = true, SetRole = true, SetWage = true }
 
 local function describeStaff(employees)
     local result = {}
@@ -217,6 +223,7 @@ local function getRestaurantData(player)
             RestaurantId = profile.Identity.RestaurantId,
             Name = profile.Identity.Name,
             Kind = profile.Kind,
+            Slot = profile.Slot,
 
             Balance = profile.Business.Balance,
             TotalRevenue = profile.Business.TotalRevenue,
@@ -241,7 +248,7 @@ local function getRestaurantData(player)
             Employees = describeStaff(profile.Employees),
             Roles = EmployeeRules.ROLES,
             WageStep = EmployeeRules.WAGE_STEP,
-            Candidates = describeStaff(EmployeeService:GetCandidates(profile)),
+            Hiring = HiringService:Describe(workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId), profile),
         })
     end
 
@@ -283,6 +290,15 @@ end
 
 local function isKind(id)
     return type(id) == "string" and RestaurantKinds.Get(id) ~= nil
+end
+
+-- What is wrong with the profile that a player chose, or nil. New ones need a kind.
+local function getChoiceProblem(playerProfile, data)
+    if not RestaurantProfileService:IsSlot(playerProfile, data.Slot) then
+        return "Choose a profile"
+    elseif not RestaurantProfileService:HasSave(playerProfile, data.Slot) and not isKind(data.Kind) then
+        return "Choose what to open"
+    end
 end
 
 local function isValidPrice(price)
@@ -413,11 +429,15 @@ function RestaurantManagementService:Init()
                 return false, "Try again in a moment"
             elseif action == "GetSaves" then
                 return true, RestaurantProfileService:DescribeSaves(playerProfile)
-            elseif not isKind(data.Kind) then
-                return false, "Unknown kind of restaurant"
             end
 
-            return PlotService:Claim(player, playerProfile, data.Kind)
+            local problem = getChoiceProblem(playerProfile, data)
+
+            if problem then
+                return false, problem
+            end
+
+            return PlotService:Claim(player, playerProfile, data.Slot, data.Kind)
         end
 
         if action == "CancelClaim" then
@@ -480,22 +500,28 @@ function RestaurantManagementService:Init()
             end
 
             if action == "SwitchRestaurant" then
-                if not isKind(data.Kind) or data.Kind == profile.Kind then
-                    return false, "Choose another restaurant"
+                local choiceProblem = data.Slot == profile.Slot and "This one is open now"
+                    or getChoiceProblem(playerProfile, data)
+
+                if choiceProblem then
+                    return false, choiceProblem
                 end
 
                 KitchenService:DropJob(player)
-                PlotService:Switch(player, playerProfile, data.Kind)
+                PlotService:Switch(player, playerProfile, data.Slot, data.Kind)
 
                 return true, getRestaurantData(player)
             end
 
+            -- The same profile, empty again
             if action == "StartOver" then
-                RestaurantProfileService:StartOver(profile)
-                model:SetAttribute("Level", profile.Building.Level)
-                updateMenuSize(player, profile)
-                BuildingService:Build(model, profile.Building)
-                setOpen(player, profile, true)
+                if not isKind(data.Kind) then
+                    return false, "Choose what to open"
+                end
+
+                KitchenService:DropJob(player)
+                RestaurantProfileService:DeleteSave(playerProfile, profile.Slot)
+                PlotService:Switch(player, playerProfile, profile.Slot, data.Kind)
 
                 return true, getRestaurantData(player)
             end
@@ -542,29 +568,32 @@ function RestaurantManagementService:Init()
                 BuildingService:RedrawFloors(model, building)
             end
 
+            model:SetAttribute("Problem", LayoutRules.GetProblem(building))
+
             return true, getRestaurantData(player)
         end
 
         if STAFF_ACTIONS[action] then
             local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
-            local playerProfile = PlayerProfileService:GetProfile(player)
 
-            if not model or not playerProfile then
+            if not model then
                 return false, "Restaurant building not found"
             end
 
             local success, problem
 
             if action == "Hire" then
-                success, problem = EmployeeService:Hire(model, profile, playerProfile, data.Index)
+                success, problem = HiringService:Hire(model, profile, data.Id)
+            elseif action == "Decline" then
+                success, problem = HiringService:Decline(model, profile, data.Id)
+            elseif action == "StartHiring" then
+                success, problem = HiringService:Start(profile, data.Way, data.Minutes, data.Wish)
             elseif action == "Fire" then
                 success, problem = EmployeeService:Fire(profile, data.Index)
             elseif action == "SetRole" then
                 success, problem = EmployeeService:SetRole(profile, data.Index, data.Role, data.IsOn == true)
-            elseif action == "SetWage" then
-                success, problem = EmployeeService:SetWage(profile, data.Index, data.Wage)
             else
-                success, problem = EmployeeService:RefreshCandidates(profile, playerProfile)
+                success, problem = EmployeeService:SetWage(profile, data.Index, data.Wage)
             end
 
             if not success then
@@ -781,6 +810,12 @@ function RestaurantManagementService:Init()
             table.remove(profile.Menu.Items, index)
             StandardMenu.OnDeleted(profile, recipe)
             updateMenuSize(player, profile)
+            return true, getRestaurantData(player)
+        end
+
+        -- To try expensive things without playing for hours
+        if action == "TestMoney" and RunService:IsStudio() then
+            profile.Economy.Cash += TEST_MONEY
             return true, getRestaurantData(player)
         end
 

@@ -132,8 +132,78 @@ local function drawFloors(model, building)
     folder.Parent = model
 end
 
--- hasPosts: { left, right }, only for awnings
-local function drawWall(folder, base, wall, index, hasPosts)
+local GLASS = Color3.fromRGB(190, 222, 226)
+local PAPER = Color3.fromRGB(255, 246, 226)
+local BULBS = {
+    Color3.fromRGB(255, 214, 120), Color3.fromRGB(255, 140, 130), Color3.fromRGB(130, 210, 180), Color3.fromRGB(150, 170, 255),
+}
+
+-- What hangs in a doorway, for one cell. add(size, place, color, material) returns the part,
+-- and ends is { left, right }: where the doorway ends, and so the hinges are.
+local DOORS = {
+    Door = function() end,
+
+    -- They always stand open, so nobody gets stuck.
+    WoodDoor = function(add, color, ends)
+        for side, isEnd in ipairs(ends) do
+            if isEnd then
+                local sign = side == 1 and -1 or 1
+                local hinge = CFrame.new(sign * 0.95, 0, 0.1) * CFrame.Angles(0, math.rad(sign * 78), 0)
+
+                add({ 1.9, 7.2, 0.2 }, hinge * CFrame.new(-sign * 0.95, 3.65, 0), color, Enum.Material.Wood)
+                add({ 1.3, 2.4, 0.26 }, hinge * CFrame.new(-sign * 0.95, 5.4, 0), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
+                add({ 1.3, 2.4, 0.26 }, hinge * CFrame.new(-sign * 0.95, 2, 0), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
+                add({ 0.2, 0.2, 0.5 }, hinge * CFrame.new(-sign * 1.7, 3.7, 0), BULBS[1], Enum.Material.Metal)
+            end
+        end
+    end,
+
+    GlassDoor = function(add, color, ends)
+        for side, isEnd in ipairs(ends) do
+            if isEnd then
+                local sign = side == 1 and -1 or 1
+                local hinge = CFrame.new(sign * 0.95, 0, 0.1) * CFrame.Angles(0, math.rad(sign * 78), 0)
+
+                add({ 1.7, 6.7, 0.1 }, hinge * CFrame.new(-sign * 0.95, 3.65, 0), GLASS, Enum.Material.Glass).Transparency = 0.6
+
+                for _, x in ipairs({ -0.9, 0.9 }) do
+                    add({ 0.16, 7.2, 0.2 }, hinge * CFrame.new(-sign * 0.95 + x, 3.65, 0), color, Enum.Material.Metal)
+                end
+
+                for _, y in ipairs({ 0.2, 7.15 }) do
+                    add({ 1.9, 0.3, 0.2 }, hinge * CFrame.new(-sign * 0.95, y, 0), color, Enum.Material.Metal)
+                end
+
+                add({ 0.12, 1.6, 0.5 }, hinge * CFrame.new(-sign * 1.6, 3.7, 0), BULBS[1], Enum.Material.Metal)
+            end
+        end
+    end,
+
+    Saloon = function(add, color)
+        add({ 1.8, 0.24, 0.2 }, CFrame.new(0, 5.2, 0), color, Enum.Material.Wood)
+        add({ 1.8, 0.24, 0.2 }, CFrame.new(0, 2.2, 0), color, Enum.Material.Wood)
+
+        for _, x in ipairs({ -0.84, 0.84 }) do
+            add({ 0.16, 3.2, 0.2 }, CFrame.new(x, 3.7, 0), color, Enum.Material.Wood)
+        end
+
+        for number = 0, 5 do
+            add({ 1.6, 0.36, 0.08 }, CFrame.new(0, 2.6 + number * 0.45, 0) * CFrame.Angles(math.rad(30), 0, 0),
+                color:Lerp(PAPER, 0.12), Enum.Material.Wood)
+        end
+    end,
+
+    -- Curtains over the upper half
+    Noren = function(add, color)
+        add({ 2, 0.16, 0.16 }, CFrame.new(0, 7.2, 0), TRIM, Enum.Material.Wood)
+        add({ 1.86, 2.7, 0.08 }, CFrame.new(0, 5.85, 0), color, Enum.Material.Fabric)
+        add({ 0.9, 0.9, 0.12 }, CFrame.new(0, 5.8, 0), PAPER, Enum.Material.Fabric)
+        add({ 0.5, 0.5, 0.16 }, CFrame.new(0, 5.8, 0) * CFrame.Angles(0, 0, math.rad(45)), color, Enum.Material.Fabric)
+    end,
+}
+
+-- ends: { left, right }, true where there is no wall of the same kind next to it
+local function drawWall(folder, base, wall, index, ends)
     local paper = BuildCatalog.Get("Papers", wall.Paper)
     local color, material = toColor(paper.Color), Enum.Material[paper.Material]
 
@@ -141,6 +211,15 @@ local function drawWall(folder, base, wall, index, hasPosts)
     local function piece(from, to, thickness, pieceColor, pieceMaterial)
         return addPart(folder, wall.Kind, Vector3.new(CELL, (to - from) * SCALE, thickness * SCALE),
             base * CFrame.new(0, (from + to) / 2 * SCALE, 0), pieceColor or color, pieceMaterial or material)
+    end
+
+    -- A detail that nobody bumps into. place is without the scale.
+    local function extra(size, place, extraColor, extraMaterial)
+        local part = addPart(folder, wall.Kind, Vector3.new(size[1], size[2], size[3]) * SCALE,
+            base * (place - place.Position + place.Position * SCALE), extraColor, extraMaterial)
+        part.CanCollide = false
+
+        return part
     end
 
     if wall.Kind == "Wall" then
@@ -151,9 +230,57 @@ local function drawWall(folder, base, wall, index, hasPosts)
         piece(2.7, 2.95, WALL_THICKNESS + 0.3, TRIM, Enum.Material.Wood)
         piece(6.9, 7.1, WALL_THICKNESS + 0.1, TRIM, Enum.Material.Wood)
         piece(2.95, 6.9, 0.12, Color3.fromRGB(190, 222, 226), Enum.Material.Glass).Transparency = 0.6
-    elseif wall.Kind == "Door" then
+    elseif wall.Kind == "GlassWall" then
+        piece(0, 0.5, WALL_THICKNESS)
+        piece(7.8, WALL_HEIGHT, WALL_THICKNESS)
+        piece(0.5, 7.8, 0.12, GLASS, Enum.Material.Glass).Transparency = 0.7
+        extra({ 0.14, 7.3, 0.3 }, CFrame.new(-0.93, 4.15, 0), color, material)
+    elseif wall.Kind == "Shoji" then
+        piece(0, 1.4, WALL_THICKNESS * 0.6, TRIM, Enum.Material.Wood)
+        piece(1.4, 7.6, 0.12, PAPER, Enum.Material.Fabric)
+        piece(7.6, WALL_HEIGHT, WALL_THICKNESS)
+        piece(7.4, 7.6, WALL_THICKNESS + 0.1, TRIM, Enum.Material.Wood)
+
+        for _, x in ipairs({ -0.93, 0 }) do
+            extra({ 0.12, 6.1, 0.24 }, CFrame.new(x, 4.45, 0), TRIM, Enum.Material.Wood)
+        end
+
+        for _, y in ipairs({ 2.9, 4.4, 5.9 }) do
+            extra({ 2, 0.1, 0.2 }, CFrame.new(0, y, 0), TRIM, Enum.Material.Wood)
+        end
+    elseif DOORS[wall.Kind] then
         piece(7.6, WALL_HEIGHT, WALL_THICKNESS)
         piece(7.4, 7.6, WALL_THICKNESS + 0.2, TRIM, Enum.Material.Wood)
+        DOORS[wall.Kind](extra, color, ends)
+    elseif wall.Kind == "Fence" then
+        for _, x in ipairs({ -0.67, 0, 0.67 }) do
+            extra({ 0.42, 2.6, 0.14 }, CFrame.new(x, 1.4, 0), color, material).CanCollide = true
+            extra({ 0.3, 0.3, 0.14 }, CFrame.new(x, 2.7, 0) * CFrame.Angles(0, 0, math.rad(45)), color, material)
+        end
+
+        for _, y in ipairs({ 0.9, 2.1 }) do
+            extra({ 2, 0.24, 0.1 }, CFrame.new(0, y, 0.12), color, material)
+        end
+    elseif wall.Kind == "FairyLights" then
+        extra({ 2, 0.06, 0.06 }, CFrame.new(0, 7.5, 0), TRIM, Enum.Material.Fabric)
+
+        for number, x in ipairs({ -0.75, -0.25, 0.25, 0.75 }) do
+            local bulb = extra({ 0.24, 0.3, 0.24 }, CFrame.new(x, 7.2 - number % 2 * 0.25, 0),
+                BULBS[(index + number) % #BULBS + 1], Enum.Material.Neon)
+
+            if number == 2 and index % 3 == 0 then
+                local light = Instance.new("PointLight")
+                light.Color = Color3.fromRGB(255, 216, 160)
+                light.Range = 12
+                light.Parent = bulb
+            end
+        end
+
+        for side, isEnd in ipairs(ends) do
+            if isEnd then
+                extra({ 0.24, 7.8, 0.24 }, CFrame.new(side == 1 and -0.9 or 0.9, 3.9, 0), TRIM, Enum.Material.Wood)
+            end
+        end
     else
         -- Awning: stripes that slope towards the street
         local stripe = index % 2 == 0 and Color3.fromRGB(246, 242, 232) or color
@@ -162,8 +289,8 @@ local function drawWall(folder, base, wall, index, hasPosts)
             base * CFrame.new(0, 7.25 * SCALE, -1.5 * SCALE) * CFrame.Angles(math.rad(-18), 0, 0),
             stripe, Enum.Material.Fabric)
 
-        for side, hasPost in ipairs(hasPosts) do
-            if hasPost then
+        for side, isEnd in ipairs(ends) do
+            if isEnd then
                 addPart(folder, wall.Kind, Vector3.new(0.3, 7.8, 0.3) * SCALE,
                     base * CFrame.new((side == 1 and -0.85 or 0.85) * SCALE, 3.9 * SCALE, 0), TRIM, Enum.Material.Wood)
             end

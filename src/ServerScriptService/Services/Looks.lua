@@ -75,12 +75,13 @@ local function getDescription()
     return description
 end
 
-function Looks.Random()
-    return { Description = getDescription(), Pieces = {} }
+-- description: from an earlier look, for the same person in other clothes, or nil
+function Looks.Random(description)
+    return { Description = description or getDescription(), Pieces = {} }
 end
 
-function Looks.Chef()
-    local description = getDescription()
+function Looks.Chef(description)
+    description = description and description:Clone() or getDescription()
     -- They would stick out of the hat.
     description.HairAccessory = ""
     description.HatAccessory = ""

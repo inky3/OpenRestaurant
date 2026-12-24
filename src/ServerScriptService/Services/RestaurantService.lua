@@ -27,7 +27,7 @@ local function createPart(model, name, size, position, color, material)
     return part
 end
 
-function RestaurantService:CreateRestaurant(player, plot, playerProfile, kind)
+function RestaurantService:CreateRestaurant(player, plot, playerProfile, slot, kind)
     if not plot or plot:GetAttribute("OwnerUserId") ~= player.UserId then
         return
     end
@@ -42,7 +42,7 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, kind)
 
     -- Create the restaurant's data profile
     local restaurantProfile =
-        RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, kind)
+        RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, slot, kind)
 
     local restaurantId = restaurantProfile.Identity.RestaurantId
     local restaurantName = restaurantProfile.Identity.Name
@@ -52,13 +52,13 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, kind)
     model:SetAttribute("OwnerUserId", player.UserId)
     model:SetAttribute("RestaurantId", restaurantId)
     model:SetAttribute("Kind", restaurantProfile.Kind)
+    model:SetAttribute("Slot", slot)
     model:SetAttribute("RestaurantName", restaurantName)
     model:SetAttribute("Center", plot.Position)
 
-    -- Open at once if possible, so the first customer is already on the way.
-    restaurantProfile.Business.IsOpen = #restaurantProfile.Menu.Items > 0
-        and LayoutRules.GetProblem(restaurantProfile.Building) == nil
-    model:SetAttribute("IsOpen", restaurantProfile.Business.IsOpen)
+    -- Closed, so that the player can build first.
+    model:SetAttribute("IsOpen", false)
+    model:SetAttribute("Problem", LayoutRules.GetProblem(restaurantProfile.Building)) -- see the hints
     model:SetAttribute("Level", restaurantProfile.Building.Level)
     model:SetAttribute("MenuSize", #restaurantProfile.Menu.Items)
     model:SetAttribute("WaitingOrders", 0)

@@ -1,6 +1,6 @@
 
--- What a player can open. Each kind has its own layout and standard menu, and every player
--- has one save per kind, of which one is open at a time. Place is for the first name.
+-- What a player can open. All are the templates, each with its own layout and standard menu.
+-- Custom is for those who build everything themselves. Place is for the first name.
 -- See LayoutRules for the building format. Dishes unlock from first to last. Specials
 -- are the special stations in its layout. Popular is what most guests come for: dishes with
 -- one of its Ingredients, and with Drinks also any drink.
@@ -403,7 +403,32 @@ RestaurantKinds.All = {
     },
 }
 
-local byId = {}
+RestaurantKinds.Custom = {
+    Id = "Custom",
+    Name = "Street food",
+    Place = "Street Food",
+    Description = "Empty land and more money. Build it all yourself, and sell easy street food.",
+    Color = Color3.fromRGB(255, 206, 74),
+    Pictures = { "pork", "egg", "noodle" },
+    Build = function()
+        return newBuilding({})
+    end,
+    Specials = {},
+    Popular = { Text = "rice, noodles and grilled pork", Ingredients = { "rice", "noodle", "pork" } },
+    Dishes = {
+        { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" }, Tip = TIPS.Drink },
+        { Name = "Thai Omelette Rice", Method = "Fry", Ingredients = { "egg", "rice" }, Tip = TIPS.Heat },
+        { Name = "Egg Noodle Soup", Method = "Boil", Ingredients = { "noodle", "egg" },
+            Tip = "The bill ticks off every ingredient. Check it before you leave the fridge." },
+        { Name = "Grilled Pork Skewers", Method = "Grill", Ingredients = { "pork", "garlic" }, Tip = TIPS.Cut },
+        { Name = "Iced Lime Tea", Method = "Fresh", Ingredients = { "tea", "lime", "ice" },
+            Tip = "Drinks are quick. Serve them first when many customers are waiting." },
+        { Name = "Garlic Pork Rice", Method = "Fry", Ingredients = { "pork", "garlic", "rice" }, Tip = TIPS.Red },
+        { Name = "Basil Pork Rice", Method = "Fry", Ingredients = { "pork", "basil", "chili", "rice" }, Tip = TIPS.Last },
+    },
+}
+
+local byId = { Custom = RestaurantKinds.Custom }
 
 for _, kind in ipairs(RestaurantKinds.All) do
     byId[kind.Id] = kind

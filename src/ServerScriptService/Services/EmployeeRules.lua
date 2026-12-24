@@ -1,7 +1,7 @@
 
 -- Pure rules for the staff, so tests can run it directly.
 --
--- An employee is { Name, Skill, Traits, Fee, Roles, Wage, Mood, Jobs, IsUnpaid }. Skill and
+-- An employee is { Name, Skill, Traits, Roles, Wage, Mood, Jobs, IsUnpaid }. Skill and
 -- Mood are 0 to 100, Roles is [id] = true for every job they do, Wage is for a minute, and Jobs is how much they have done.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -66,6 +66,9 @@ local SPEEDS = {
     { 0, "Very slow" },
 }
 
+-- The trait that helps most with a job
+local BEST_TRAITS = { Chef = "Careful", Waiter = "Fast hands", Cleaner = "Fast hands", Cashier = "Cheerful" }
+
 local NAMES = {
     "Liam", "Sofia", "Yuki", "Amara", "Mateo", "Chloe", "Arjun", "Fatima", "Lucas", "Ingrid",
     "Kwame", "Mei", "Omar", "Elena", "Noah", "Zara", "Hana", "Diego", "Freya", "Tariq",
@@ -87,30 +90,37 @@ local function getLevel(levels, value)
     return levels[#levels]
 end
 
-function EmployeeRules.CreateCandidate()
+-- wish is what an agency was asked for, see HiringRules, or nil
+function EmployeeRules.CreateCandidate(worst, best, wish)
     local traits, topics = {}, {}
     local count = math.random(1, EmployeeRules.MAX_TRAITS)
 
+    local function addTrait(trait)
+        topics[trait.About] = true
+        table.insert(traits, trait.Name)
+    end
+
+    if wish and wish.Role then
+        addTrait(byName[BEST_TRAITS[wish.Role]])
+    end
+
     while #traits < count do
         local trait = TRAITS[math.random(#TRAITS)]
+        -- Nobody from an agency is worse than they say.
+        local isFine = not wish or trait.Good or not wish.OnlyGood and trait.About ~= "Skill"
 
-        if not topics[trait.About] then
-            topics[trait.About] = true
-            table.insert(traits, trait.Name)
+        if isFine and not topics[trait.About] then
+            addTrait(trait)
         end
     end
 
-    local skill = math.random(20, 85)
-
     return EmployeeRules.Upgrade({
         Name = NAMES[math.random(#NAMES)],
-        Skill = skill,
+        Skill = math.random(math.max(worst, wish and wish.Skill or 0), best),
         Traits = traits,
-        Fee = 100 + skill * 5,
     })
 end
 
--- Adds what employees from older saves do not have yet.
 function EmployeeRules.Upgrade(employee)
     employee.Roles = employee.Roles or { [employee.Role or "Chef"] = true }
     employee.Role = nil -- from when everybody had one job
@@ -244,7 +254,6 @@ function EmployeeRules.Describe(employee)
 
     return {
         Name = employee.Name,
-        Fee = employee.Fee,
         Roles = employee.Roles,
         Wage = employee.Wage,
         AskedWage = asked,

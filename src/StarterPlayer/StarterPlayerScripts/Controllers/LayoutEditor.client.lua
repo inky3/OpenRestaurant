@@ -37,6 +37,9 @@ local TABS = {
     { Name = "Bigger", Icon = "📐" },
 }
 
+-- What the Decoration tab can show, see Group in FurnitureCatalog
+local GROUPS = { "All", "Lights", "Plants", "Chairs", "Japan", "More" }
+
 local editing = false
 local busy = false
 local closedHere = false -- the restaurant was closed to build, so it opens again afterwards
@@ -52,6 +55,7 @@ local selection
 -- "Roofs" and "Walls" build with the brush. nil while the menu is open.
 local mode
 local openTab = TABS[1]
+local openGroup = "All" -- of the decoration
 local brush -- the id of a floor, roof or wall; nil removes
 local paperBrush = "Cream"
 local storey = 1 -- the one being edited
@@ -153,6 +157,18 @@ local note = makeLabel("", 14, UDim2.fromOffset(20, 98), UDim2.new(1, -40, 0, 38
 note.TextXAlignment = Enum.TextXAlignment.Left
 note.TextColor3 = Color3.fromRGB(206, 196, 236)
 
+local groupRow = create("Frame", {
+    Name = "Groups",
+    Size = UDim2.new(1, -32, 0, 32),
+    Position = UDim2.fromOffset(16, 138),
+    BackgroundTransparency = 1,
+}, menu)
+create("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    Padding = UDim.new(0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, groupRow)
+
 local shop = create("ScrollingFrame", {
     Size = UDim2.new(1, -32, 1, -214),
     Position = UDim2.fromOffset(16, 140),
@@ -205,7 +221,8 @@ cancelButton.Modal = true
 local papers = create("Frame", {
     Name = "Papers",
     Size = UDim2.new(1, -20, 0, 44),
-    Position = UDim2.new(0, 10, 1, -124),
+    Position = UDim2.new(0.5, 0, 1, -124),
+    AnchorPoint = Vector2.new(0.5, 0),
     BackgroundTransparency = 1,
     Visible = false,
 }, gui)
@@ -215,6 +232,7 @@ create("UIListLayout", {
     Padding = UDim.new(0, 8),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, papers)
+create("UISizeConstraint", { MaxSize = Vector2.new(1050, 44) }, papers)
 
 ---------------------------------------------------------------- closing first
 
@@ -579,7 +597,9 @@ local function getDragEdges()
     local firstCell, lastCell = math.floor(first) + 1, math.floor(last) + 1
 
     -- One tile is too narrow for a player.
-    if brush == "Door" then
+    local kind = brush and BuildCatalog.Get("Walls", brush)
+
+    if kind and kind.Closes and not kind.Blocks then
         lastCell = math.max(lastCell, firstCell + 1)
     end
 
@@ -803,7 +823,8 @@ local function addFurnitureCards(category)
     local pictures = ReplicatedStorage:WaitForChild("FurnitureModels")
 
     for _, item in ipairs(FurnitureCatalog.All) do
-        if item.Category == category then
+        if item.Category == category
+            and (category ~= "Decor" or openGroup == "All" or openGroup == (item.Group or "More")) then
             local isLocked = (item.Level or 1) > restaurant.Building.Level
 
             addCard(item.Name, isLocked and "Needs more space" or item.Price, pictures:FindFirstChild(item.Id), function()
@@ -823,10 +844,7 @@ local function addBrushCards(group)
     end)
 
     for _, piece in ipairs(BuildCatalog[group]) do
-        local picture = piece.Color and toColor(piece.Color)
-            or ({ Wall = "🧱", Window = "🖼", Door = "🚪", Awning = "🎪" })[piece.Id]
-
-        addCard(piece.Name, piece.Price, picture, function()
+        addCard(piece.Name, piece.Price, piece.Color and toColor(piece.Color) or piece.Icon, function()
             startMode(group, piece.Id)
         end)
     end
@@ -905,6 +923,20 @@ openMenu = function()
         end
     end
 
+    local hasGroups = openTab.Category == "Decor"
+
+    groupRow.Visible = hasGroups
+    shop.Position = UDim2.fromOffset(16, hasGroups and 180 or 140)
+    shop.Size = UDim2.new(1, -32, 1, hasGroups and -254 or -214)
+
+    for _, group in ipairs(GROUPS) do
+        local isOpen = group == openGroup
+        local button = groupRow:FindFirstChild("Group_" .. group)
+
+        button.BackgroundColor3 = isOpen and TEXT or PANEL
+        button.TextColor3 = isOpen and BACKGROUND or TEXT
+    end
+
     if openTab.Category then
         addFurnitureCards(openTab.Category)
     elseif openTab.Name == "Bigger" then
@@ -930,8 +962,18 @@ for _, tab in ipairs(TABS) do
     end)
 end
 
+for _, group in ipairs(GROUPS) do
+    local button = makeButton(group, UDim2.new(1 / #GROUPS, -6, 1, 0), PANEL, groupRow)
+    button.Name = "Group_" .. group
+    button.TextSize = 14
+    button.Activated:Connect(function()
+        openGroup = group
+        openMenu()
+    end)
+end
+
 for _, paper in ipairs(BuildCatalog.Papers) do
-    local button = makeButton(paper.Name, UDim2.new(0, 78, 1, 0), toColor(paper.Color), papers)
+    local button = makeButton(paper.Name, UDim2.new(1 / #BuildCatalog.Papers, -8, 1, 0), toColor(paper.Color), papers)
     button.Name = "Paper_" .. paper.Id
     button.TextSize = 12
     button.TextColor3 = TEXT

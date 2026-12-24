@@ -107,9 +107,9 @@ local function createPlot(plotId, block)
     return plot
 end
 
--- Places the player's save of this kind on their plot.
-local function open(player, plot, profile, kind)
-    RestaurantService:CreateRestaurant(player, plot, profile, kind)
+-- Places the player's save in this slot on their plot, or a new one of this kind.
+local function open(player, plot, profile, slot, kind)
+    RestaurantService:CreateRestaurant(player, plot, profile, slot, kind)
 
     -- The building appears around the player, so move them to the entrance.
     if player.Character then
@@ -118,9 +118,9 @@ local function open(player, plot, profile, kind)
     end
 end
 
--- Takes the plot that the player asked for at its prompt. The caller checks the kind.
--- Returns false and the problem if that did not work.
-function PlotService:Claim(player, profile, kind)
+-- Takes the plot that the player asked for at its prompt. The caller checks the slot
+-- and the kind. Returns false and the problem if that did not work.
+function PlotService:Claim(player, profile, slot, kind)
     local plotId = player:GetAttribute("ClaimingPlot")
 
     if not plotId or profile.Land.Deeds < 1 then
@@ -143,7 +143,7 @@ function PlotService:Claim(player, profile, kind)
     -- Hide the plot locator completely after a successful claim.
     plot.PlotSign.Enabled = false
     plot.ClaimPrompt.Enabled = false
-    open(player, plot, profile, kind)
+    open(player, plot, profile, slot, kind)
 
     print("[PlotService] " .. player.Name .. " claimed Plot " .. plotId)
     print("Remaining deeds:", profile.Land.Deeds)
@@ -151,13 +151,13 @@ function PlotService:Claim(player, profile, kind)
     return true
 end
 
--- Puts the open restaurant away, just as it is, and opens the save of another kind on the
--- same plot. The caller checks that it is closed and empty.
-function PlotService:Switch(player, profile, kind)
+-- Puts the open restaurant away, just as it is, and opens another one on the same plot. The
+-- caller checks that it is closed and empty.
+function PlotService:Switch(player, profile, slot, kind)
     for plotId, ownerUserId in pairs(claimedPlots) do
         if ownerUserId == player.UserId then
             RestaurantService:RemoveRestaurant(player)
-            open(player, plotsFolder["Plot_" .. plotId], profile, kind)
+            open(player, plotsFolder["Plot_" .. plotId], profile, slot, kind)
             return
         end
     end

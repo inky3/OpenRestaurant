@@ -26,8 +26,6 @@ local WALK_SPEED = 11
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local SECONDS_PER_DISH = 45 -- with walking, at normal speed
 local BURNT_QUALITY = 0.15
-local CANDIDATE_COUNT = 3
-local REFRESH_PRICE = 20
 local PAY_SECONDS = 15 -- wages are for a minute, but paid in small parts
 local CARRY_ANIMATION = "rbxassetid://507768375"
 
@@ -43,8 +41,8 @@ local WORK = {
     Clean = { Seconds = 3, Text = "🧽 Cleaning" },
 }
 
--- [restaurant profile] = { candidate, ... }. Not saved.
-local candidates = setmetatable({}, { __mode = "k" })
+-- [employee] = HumanoidDescription, so that they stay the same person. Not saved.
+local descriptions = setmetatable({}, { __mode = "k" })
 
 local function findEntry(layout, uid)
     for _, entry in ipairs(layout) do
@@ -366,9 +364,13 @@ local function work(model, profile, employee, index)
 
     -- They start in a row at the entrance.
     local x, z = LayoutRules.GetCellCenter(LayoutRules.COLUMNS / 2 + 1, index)
+
+    descriptions[employee] = descriptions[employee] or Looks.Random().Description
+
+    local look = isChef and Looks.Chef(descriptions[employee]) or Looks.Random(descriptions[employee])
     local npc, humanoid = Npc.Create(
         model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
-        isChef and Looks.Chef() or Looks.Random()
+        look
     )
     local worker = { Model = model, Profile = profile, Employee = employee, Npc = npc, Humanoid = humanoid }
 
@@ -448,57 +450,24 @@ local function payEverybody()
     end
 end
 
-local function createCandidates(profile)
-    candidates[profile] = {}
-
-    for index = 1, CANDIDATE_COUNT do
-        candidates[profile][index] = EmployeeRules.CreateCandidate()
-    end
+function EmployeeService:GetMaximum(profile)
+    return EmployeeRules.MAX_EMPLOYEES + (profile.Building.Storeys - 1) * EmployeeRules.EMPLOYEES_PER_STOREY
 end
 
-function EmployeeService:GetCandidates(profile)
-    if not candidates[profile] then
-        createCandidates(profile)
-    end
-
-    return candidates[profile]
-end
-
-function EmployeeService:RefreshCandidates(profile, playerProfile)
-    if playerProfile.Economy.Cash < REFRESH_PRICE then
-        return false, "You need " .. Money(REFRESH_PRICE) .. " in your wallet"
-    end
-
-    playerProfile.Economy.Cash -= REFRESH_PRICE
-    createCandidates(profile)
-
-    return true
-end
-
-function EmployeeService:Hire(model, profile, playerProfile, index)
-    local list = EmployeeService:GetCandidates(profile)
-    local candidate = type(index) == "number" and list[index]
-
-    if not candidate then
-        return false, "That person is no longer available"
-    end
-
-    local maximum = EmployeeRules.MAX_EMPLOYEES
-        + (profile.Building.Storeys - 1) * EmployeeRules.EMPLOYEES_PER_STOREY
+-- person is from HiringService. look is what they look like, or nil.
+function EmployeeService:Hire(model, profile, person, look)
+    local maximum = EmployeeService:GetMaximum(profile)
 
     if #profile.Employees >= maximum then
         return false, "You have room for " .. maximum .. " people"
     end
 
-    if playerProfile.Economy.Cash < candidate.Fee then
-        return false, "You need " .. Money(candidate.Fee) .. " in your wallet"
-    end
-
-    playerProfile.Economy.Cash -= candidate.Fee
-    table.remove(list, index)
-    candidate.Roles = { [EmployeeRules.GetFreeRole(profile.Employees)] = true }
-    table.insert(profile.Employees, candidate)
-    start(model, profile, candidate, #profile.Employees)
+    -- Who was looked for a job gets it, everybody else what nobody does yet.
+    person.Roles = { [person.Job or EmployeeRules.GetFreeRole(profile.Employees)] = true }
+    person.Id, person.Source, person.Job = nil, nil, nil
+    descriptions[person] = look and look.Description
+    table.insert(profile.Employees, person)
+    start(model, profile, person, #profile.Employees)
 
     return true
 end
