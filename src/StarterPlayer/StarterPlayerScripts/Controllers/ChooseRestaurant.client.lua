@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local Money = require(Shared:WaitForChild("Money"))
@@ -59,6 +60,7 @@ local window = create("Frame", {
     BackgroundColor3 = CREAM,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(1080, 660) }, window)
+FitScreen(window)
 round(window, 18)
 
 local title = addText(window, "", 26, 40)

@@ -45,6 +45,9 @@ local WORK = {
 -- [employee] = HumanoidDescription, so that they stay the same person. Not saved.
 local descriptions = setmetatable({}, { __mode = "k" })
 
+local keys = setmetatable({}, { __mode = "k" }) -- [employee] = see GetKey
+local lastKey = 0
+
 local function findEntry(layout, uid)
     for _, entry in ipairs(layout) do
         if entry.Uid == uid then
@@ -386,6 +389,8 @@ local function work(model, profile, employee, index)
         model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
         look
     )
+    npc:SetAttribute("Key", EmployeeService:GetKey(employee)) -- for the picture in the staff window
+
     local worker = { Model = model, Profile = profile, Employee = employee, Npc = npc, Humanoid = humanoid }
 
     while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) and employee.Roles.Chef == isChef do
@@ -462,6 +467,16 @@ local function payEverybody()
             EmployeeRules.UpdateMood(employee)
         end
     end
+end
+
+-- A name for this person that nobody else has, as long as the server runs
+function EmployeeService:GetKey(employee)
+    if not keys[employee] then
+        lastKey += 1
+        keys[employee] = "Staff" .. lastKey
+    end
+
+    return keys[employee]
 end
 
 function EmployeeService:GetMaximum(profile)

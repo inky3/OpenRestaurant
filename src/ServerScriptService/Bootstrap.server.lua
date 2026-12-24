@@ -40,8 +40,16 @@ local DeliveryService = require(
     Services:WaitForChild("DeliveryService")
 )
 
+local GoalService = require(
+    Services:WaitForChild("GoalService")
+)
+
 local HiringService = require(
     Services:WaitForChild("HiringService")
+)
+
+local TruckService = require(
+    Services:WaitForChild("TruckService")
 )
 
 local WorldService = require(
@@ -50,6 +58,7 @@ local WorldService = require(
 
 -- Initialize services
 WorldService:Init()
+TruckService:Init()
 PlayerProfileService:Init()
 RestaurantService:Init()
 PlotService:Init()
@@ -59,6 +68,7 @@ KitchenService:Init()
 EmployeeService:Init()
 DeliveryService:Init()
 HiringService:Init()
+GoalService:Init()
 RestaurantManagementService:Init()
 
 -- Server startup message

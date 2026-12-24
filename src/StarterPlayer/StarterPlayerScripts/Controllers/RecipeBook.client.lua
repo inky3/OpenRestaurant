@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local DishModel = require(Shared:WaitForChild("DishModel"))
+local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local IngredientCatalog = require(Shared:WaitForChild("IngredientCatalog"))
@@ -75,14 +76,6 @@ local gui = create("ScreenGui", {
     DisplayOrder = 4,
 }, player:WaitForChild("PlayerGui"))
 
-local openButton = makeButton("BookButton", "📖 RECIPES [R]", PAPER, {
-    Size = UDim2.fromOffset(160, 44),
-    Position = UDim2.new(0, 504, 1, -68),
-    TextSize = 17,
-}, gui, function()
-    player:SetAttribute("BookOpen", true)
-end)
-
 local window = create("Frame", {
     Name = "Book",
     Size = UDim2.new(0.92, 0, 0.86, 0),
@@ -92,6 +85,7 @@ local window = create("Frame", {
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(1080, 740) }, window)
+FitScreen(window)
 round(window, 14)
 
 local function makePage(name, position, size)
@@ -613,15 +607,5 @@ UserInputService.InputBegan:Connect(function(input, handled)
     if input.KeyCode == Enum.KeyCode.R and not handled
         and not player:GetAttribute("Editing") and not player:GetAttribute("CloseUp") then
         player:SetAttribute("BookOpen", not player:GetAttribute("BookOpen") or nil)
-    end
-end)
-
-task.spawn(function()
-    while true do
-        local restaurants = workspace:FindFirstChild("Restaurants")
-
-        openButton.Visible = restaurants ~= nil and restaurants:FindFirstChild("Restaurant_" .. player.UserId) ~= nil
-            and not player:GetAttribute("Editing") and not player:GetAttribute("CloseUp")
-        task.wait(0.25)
     end
 end)

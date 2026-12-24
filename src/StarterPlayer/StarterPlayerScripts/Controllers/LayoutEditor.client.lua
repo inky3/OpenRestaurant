@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Money = require(Shared:WaitForChild("Money"))
 local BuildCatalog = require(Shared:WaitForChild("BuildCatalog"))
+local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local FurnitureCatalog = require(Shared:WaitForChild("FurnitureCatalog"))
 local Photo = require(Shared:WaitForChild("Photo"))
 local LayoutRules = require(Shared:WaitForChild("LayoutRules"))
@@ -110,9 +111,6 @@ local function makeLabel(text, size, position, area, parent)
     }, parent)
 end
 
-local openButton = makeButton("🔨 BUILD [B]", UDim2.fromOffset(150, 44), ACCENT, gui)
-openButton.Position = UDim2.new(0, 184, 1, -68)
-
 -- One sentence at the top: what to do now, or what went wrong
 local status = makeLabel("", 17, UDim2.new(0.5, 0, 0, 8), UDim2.new(1, -40, 0, 52), gui)
 status.AnchorPoint = Vector2.new(0.5, 0)
@@ -121,19 +119,21 @@ status.BackgroundColor3 = BACKGROUND
 status.Visible = false
 create("UISizeConstraint", { MaxSize = Vector2.new(620, 52) }, status)
 round(status, 10)
+FitScreen(status)
 
 ---------------------------------------------------------------- the menu
 
 local menu = create("Frame", {
     Name = "BuildMenu",
-    Size = UDim2.new(0.92, 0, 0.78, 0),
-    Position = UDim2.fromScale(0.5, 0.53),
+    Size = UDim2.new(0.92, 0, 0.95, 0),
+    Position = UDim2.fromScale(0.5, 0.5),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = BACKGROUND,
     Active = true, -- clicks on the menu do not reach the grid
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(940, 600) }, menu)
+FitScreen(menu)
 round(menu, 16)
 
 local menuTitle = makeLabel("WHAT DO YOU WANT TO BUILD?", 22, UDim2.fromOffset(20, 10), UDim2.new(1, -260, 0, 36), menu)
@@ -208,6 +208,7 @@ create("UIListLayout", {
     Padding = UDim.new(0, 10),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, tools)
+FitScreen(tools)
 
 local placeButton = makeButton("✔ PLACE", UDim2.new(0, 120, 1, 0), GREEN, tools)
 local rotateButton = makeButton("🔄 ROTATE [R]", UDim2.new(0, 140, 1, 0), ACCENT, tools)
@@ -233,6 +234,7 @@ create("UIListLayout", {
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, papers)
 create("UISizeConstraint", { MaxSize = Vector2.new(1050, 44) }, papers)
+FitScreen(papers)
 
 ---------------------------------------------------------------- closing first
 
@@ -246,6 +248,7 @@ local ask = create("Frame", {
     Visible = false,
 }, gui)
 round(ask, 16)
+FitScreen(ask)
 local askLabel = makeLabel("", 18, UDim2.fromOffset(20, 16), UDim2.new(1, -40, 0, 84), ask)
 local askYes = makeButton("CLOSE AND BUILD", UDim2.new(0.5, -26, 0, 48), GREEN, ask)
 askYes.Position = UDim2.new(0, 20, 1, -64)
@@ -1015,7 +1018,6 @@ local function startEditing()
 
     editing = true
     player:SetAttribute("Editing", true)
-    openButton.Visible = false
     ProximityPromptService.Enabled = false
     showStorey(1)
     openMenu()
@@ -1033,7 +1035,6 @@ local function stopEditing()
     tools.Visible = false
     papers.Visible = false
     status.Visible = false
-    openButton.Visible = true
     ProximityPromptService.Enabled = true
     Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
 
@@ -1104,9 +1105,7 @@ askNo.Activated:Connect(function()
     end
 end)
 
-openButton.Activated:Connect(open)
-
--- The management window has a button for this too.
+-- The button is in Hud.client.lua.
 player:GetAttributeChangedSignal("WantsToBuild"):Connect(function()
     if player:GetAttribute("WantsToBuild") then
         player:SetAttribute("WantsToBuild", nil)

@@ -146,6 +146,48 @@ local function buildSquare()
     end
 end
 
+-- Where the trucks live, see TruckService. x is the edge of the town.
+local function buildWarehouse(x)
+    local green = Color3.fromRGB(46, 150, 92)
+
+    add({ 30, 1, 52 }, { x - 15, -0.36, 0 }, Color3.fromRGB(110, 112, 122), Material.Concrete)
+    add({ 36, 22, 60 }, { x - 48, 11, 0 }, Color3.fromRGB(236, 232, 222), Material.Concrete)
+    add({ 38, 2, 62 }, { x - 48, 22, 0 }, green, Material.Metal)
+
+    for _, z in ipairs({ -18, 0, 18 }) do
+        add({ 0.6, 11, 12 }, { x - 30, 5.5, z }, Color3.fromRGB(150, 156, 164), Material.DiamondPlate)
+        add({ 5, 0.6, 14 }, { x - 28, 12, z }, green, Material.Metal)
+    end
+
+    local board = add({ 0.4, 6, 46 }, { x - 29.9, 17.5, 0 }, green)
+    local gui = Instance.new("SurfaceGui")
+    gui.Face = Enum.NormalId.Right
+    gui.CanvasSize = Vector2.new(1380, 180)
+    gui.Parent = board
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = Color3.new(1, 1, 1)
+    label.TextSize = 130
+    label.Font = Enum.Font.FredokaOne
+    label.Text = "FRESH FOOD WAREHOUSE"
+    label.Parent = gui
+end
+
+local function addHouse(x, z)
+    local height = math.random(45, 110)
+    local width = math.random(48, 66)
+
+    add({ width, height, width }, { x, height / 2, z }, HOUSES[math.random(#HOUSES)])
+    add({ width + 4, 3, width + 4 }, { x, height, z }, STONE, Material.Concrete)
+
+    for level = 14, height - 10, 14 do
+        add({ width + 0.6, 5, width - 12 }, { x, level, z }, Color3.fromRGB(196, 228, 240), Material.Glass)
+        add({ width - 12, 5, width + 0.6 }, { x, level, z }, Color3.fromRGB(196, 228, 240), Material.Glass)
+    end
+end
+
 -- A few big houses, so the town does not end in nothing
 local function buildEdge()
     local distance = TOWN_SIZE / 2 + 45
@@ -153,17 +195,14 @@ local function buildEdge()
     for index = -RINGS, RINGS do
         for side = 1, 4 do
             local along = index * SPACING + math.random(-10, 10)
-            local x = side == 1 and distance or side == 2 and -distance or along
-            local z = side == 3 and distance or side == 4 and -distance or along
-            local height = math.random(45, 110)
-            local width = math.random(48, 66)
 
-            add({ width, height, width }, { x, height / 2, z }, HOUSES[math.random(#HOUSES)])
-            add({ width + 4, 3, width + 4 }, { x, height, z }, STONE, Material.Concrete)
-
-            for level = 14, height - 10, 14 do
-                add({ width + 0.6, 5, width - 12 }, { x, level, z }, Color3.fromRGB(196, 228, 240), Material.Glass)
-                add({ width - 12, 5, width + 0.6 }, { x, level, z }, Color3.fromRGB(196, 228, 240), Material.Glass)
+            if side == 2 and index == 0 then
+                buildWarehouse(-TOWN_SIZE / 2)
+            else
+                addHouse(
+                    side == 1 and distance or side == 2 and -distance or along,
+                    side == 3 and distance or side == 4 and -distance or along
+                )
             end
         end
     end

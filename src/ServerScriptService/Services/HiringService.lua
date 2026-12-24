@@ -114,6 +114,7 @@ local function visit(model, profile, person)
     local npc, humanoid = Npc.Create(model, "Applicant", start, WALK_SPEED, visitor.Look)
 
     visitor.Npc = npc
+    npc:SetAttribute("Key", person.Id) -- for the picture in the window
 
     if not Npc.Walk(npc, humanoid, { center + Vector3.new(FIRST_X - (visitor.Place - 1) * GAP, 3.5, LayoutRules.STREET_Z) }) then
         return

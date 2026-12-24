@@ -9,6 +9,7 @@ local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DeliveryService = require(script.Parent.DeliveryService)
+local GoalService = require(script.Parent.GoalService)
 local HiringService = require(script.Parent.HiringService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
@@ -896,6 +897,12 @@ local function createDish(player, order)
 
     dish.OnServed = function(review)
         if player.Parent then
+            GoalService:Count(player, "Cook")
+
+            if grade and grade.Name == "PERFECT" and not problem then
+                GoalService:Count(player, "Gold")
+            end
+
             onServed(player, order, recipe, dish, review)
         end
     end
@@ -1284,8 +1291,8 @@ function KitchenService:Init()
     CustomerService.OnCleanRequested = function(player, model, seat)
         if not canCook(player, model) then
             toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
-        else
-            CustomerService:Clean(model, seat)
+        elseif CustomerService:Clean(model, seat) then
+            GoalService:Count(player, "Clean")
         end
     end
     DeliveryService.OnCollectRequested = function(player, model)
@@ -1299,6 +1306,8 @@ function KitchenService:Init()
         if not box then
             return
         end
+
+        GoalService:Count(player, "Box")
 
         local names = {}
 
@@ -1318,6 +1327,7 @@ function KitchenService:Init()
         end
     end
     HiringService.OnMessage = DeliveryService.OnMessage
+    GoalService.OnMessage = toast
     HiringService.OnTalk = function(player, personId)
         event:FireClient(player, "Applicant", personId)
     end

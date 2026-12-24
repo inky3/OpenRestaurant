@@ -2,6 +2,12 @@
 -- Every sound effect in one place. rbxasset files come with Roblox, the others are
 -- free ones from the Creator Store. With several Ids, a random one is played.
 local Debris = game:GetService("Debris")
+local SoundService = game:GetService("SoundService")
+
+-- Players can turn all of them off for themselves, see Hud.client.lua.
+local group = Instance.new("SoundGroup")
+group.Name = "Effects"
+group.Parent = SoundService
 
 local SOUNDS = {
     OpenFridge = { Id = "rbxassetid://9118124760" }, -- Refrigerator Door Open 2
@@ -53,6 +59,7 @@ function Sounds.Play(part, name)
     sound.SoundId = data.Id or data.Ids[math.random(#data.Ids)]
     sound.PlaybackSpeed = data.Speed or 1
     sound.Volume = data.Volume or 0.5
+    sound.SoundGroup = group
     sound.RollOffMaxDistance = DISTANCE
     sound.Parent = part
     sound:Play()
@@ -72,6 +79,7 @@ function Sounds.Loop(part, name, volume)
         sound.Name = name
         sound.SoundId = SOUNDS[name].Id
         sound.Looped = true
+        sound.SoundGroup = group
         sound.RollOffMaxDistance = DISTANCE
 
         if SOUNDS[name].Region then

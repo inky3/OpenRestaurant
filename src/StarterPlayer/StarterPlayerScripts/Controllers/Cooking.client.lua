@@ -11,6 +11,7 @@ local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
 
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
+local FitScreen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FitScreen"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
 local FurnitureCatalog = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FurnitureCatalog"))
@@ -34,6 +35,7 @@ local STEP_NAMES = {
     Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter",
 }
 
+local isPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local status = {} -- the last one from the server
 local statusAt = 0
 local highlight, highlightTarget
@@ -99,6 +101,7 @@ local hint = makeLabel({
     AnchorPoint = Vector2.new(0.5, 0),
 }, gui)
 round(hint, 8)
+FitScreen(hint)
 
 local toastLabel = makeLabel({
     Size = UDim2.fromOffset(380, 54),
@@ -110,6 +113,7 @@ local toastLabel = makeLabel({
     Visible = false,
 }, gui)
 round(toastLabel, 8)
+FitScreen(toastLabel)
 
 local bill = create("Frame", {
     Size = UDim2.fromOffset(250, 0),
@@ -120,6 +124,7 @@ local bill = create("Frame", {
     Visible = false,
 }, gui)
 round(bill, 6)
+FitScreen(bill)
 create("UIPadding", {
     PaddingTop = UDim.new(0, 10),
     PaddingBottom = UDim.new(0, 12),
@@ -196,13 +201,14 @@ end
 ---------------------------------------------------------------- fridge and bill list
 
 local window = create("Frame", {
-    Size = UDim2.new(0.9, 0, 0.6, 0),
+    Size = UDim2.new(0.9, 0, 0.7, 0),
     Position = UDim2.fromScale(0.5, 0.5),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = BACKGROUND,
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(600, 460) }, window)
+FitScreen(window)
 round(window, 12)
 
 local windowTitle = makeLabel({
@@ -385,7 +391,8 @@ end
 local throwButton = makeButton("THROW AWAY", UDim2.fromOffset(130, 38), RED, gui, function()
     event:FireServer("ThrowAway")
 end)
-throwButton.Position = UDim2.new(1, -142, 1, -60)
+throwButton.Position = UDim2.new(0, 12, 0.4, 0) -- phones have their own buttons in the lower corners
+FitScreen(throwButton)
 throwButton.Visible = false
 
 ---------------------------------------------------------------- where to go
@@ -503,8 +510,8 @@ local function getHint()
     local soldOut = model:GetAttribute("SoldOut") or 0
 
     if soldOut > 0 then
-        return model:GetAttribute("Delivery") == "Van" and "The van with your ingredients is on its way"
-            or "Sold out: " .. soldOut .. (soldOut == 1 and " dish" or " dishes") .. "\nOrder ingredients: MANAGE > Order"
+        return model:GetAttribute("Delivery") == "Truck" and "The truck with your ingredients is on its way"
+            or "Sold out: " .. soldOut .. (soldOut == 1 and " dish" or " dishes") .. "\nPress ORDER to buy ingredients"
     end
 
     return "Waiting for customers..."
@@ -626,6 +633,7 @@ local slider = create("Frame", {
     Visible = false,
 }, gui)
 create("UISizeConstraint", { MaxSize = Vector2.new(420, 34) }, slider)
+FitScreen(slider)
 round(slider, 8)
 
 create("UIStroke", { Color = TEXT, Thickness = 2 }, slider)
@@ -660,6 +668,7 @@ local resultLabel = makeLabel({
     TextSize = 30,
     Text = "",
 }, gui)
+FitScreen(resultLabel)
 
 local checkLabel = makeLabel({
     Size = UDim2.new(1, 0, 0, 22),
@@ -680,6 +689,7 @@ local trailLabel = makeLabel({
     Visible = false,
 }, gui)
 round(trailLabel, 10)
+FitScreen(trailLabel)
 
 local shownTrail
 
@@ -752,6 +762,7 @@ useButton.AnchorPoint = Vector2.new(0.5, 0)
 useButton.Position = UDim2.new(0.5, 0, 1, -90)
 useButton.TextSize = 20
 useButton.Modal = true
+FitScreen(useButton)
 useButton.Visible = false
 
 local function updateSlider()
@@ -762,10 +773,10 @@ local function updateSlider()
     updateTrail()
 
     if focus:GetAttribute("Step") == "Prep" then
-        useButton.Text = isOpen and "CUT!  (click or E)" or "..."
+        useButton.Text = isOpen and isPhone and "CUT!" or "CUT!  (click or E)" or "..."
     else
-        useButton.Text = isOpen and "NOW!  (click or E)"
-            or focus:GetAttribute("IsReady") and "TAKE OFF  (click or E)" or "COOKING..."
+        useButton.Text = isOpen and (isPhone and "NOW!" or "NOW!  (click or E)")
+            or focus:GetAttribute("IsReady") and (isPhone and "TAKE OFF" or "TAKE OFF  (click or E)") or "COOKING..."
     end
 
     if isOpen then

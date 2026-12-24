@@ -7,7 +7,9 @@ local UserInputService = game:GetService("UserInputService")
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
-local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
+local DeliveryRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DeliveryRules"))
+local FitScreen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FitScreen"))
+local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 local HiringRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("HiringRules"))
 
 local player = Players.LocalPlayer
@@ -29,20 +31,11 @@ local COLORS = {
 local TABS = {
     { Name = "Home", Icon = "🏠", Color = Color3.fromRGB(38, 116, 210) },
     { Name = "Order", Icon = "🚚", Color = Color3.fromRGB(10, 128, 140) },
+    { Name = "Goals", Icon = "🎯", Color = Color3.fromRGB(206, 58, 112) },
     { Name = "Staff", Icon = "👩‍🍳", Color = Color3.fromRGB(134, 76, 190) },
     { Name = "Hire", Icon = "🤝", Color = Color3.fromRGB(224, 88, 28) },
     { Name = "Money", Icon = "💰", Color = Color3.fromRGB(22, 138, 82) },
     { Name = "Settings", Icon = "⚙", Color = Color3.fromRGB(96, 92, 120) },
-}
-
--- The buttons over the game are brighter, with dark text.
-local HUD = {
-    Ink = Color3.fromRGB(45, 35, 75),
-    Yellow = Color3.fromRGB(255, 206, 74),
-    Orange = Color3.fromRGB(255, 158, 74),
-    Green = Color3.fromRGB(84, 214, 134),
-    Red = Color3.fromRGB(255, 120, 112),
-    White = Color3.fromRGB(255, 255, 255),
 }
 
 local selectedTab = TABS[1]
@@ -55,6 +48,8 @@ local FULL_STOCK = 20 -- what FILL UP goes for
 local LOW_STOCK = 5
 
 local cart = {} -- [ingredient id] = portions to order
+local deliverySpeed = "Regular" -- one of DeliveryRules.SPEEDS
+local shownPerson -- the key of the employee whose details are open
 local wish = { Skill = 0, OnlyGood = false } -- for the agency, see HiringRules
 local talkingTo -- the id of the person whose card comes first
 
@@ -103,6 +98,8 @@ local function corner(object, radius)
     }, object)
 end
 
+local FONT = Enum.Font.FredokaOne -- for titles and buttons
+
 local function makeText(parent, text, size, color, font)
     return create("TextLabel", {
         BackgroundTransparency = 1,
@@ -121,89 +118,60 @@ local gui = create("ScreenGui", {
     DisplayOrder = 2, -- over the cooking hints
 }, player:WaitForChild("PlayerGui"))
 
-local openButton = create("TextButton", {
-    Name = "ManageButton",
-    Size = UDim2.fromOffset(150, 44),
-    Position = UDim2.new(0, 24, 1, -68),
-    BackgroundColor3 = HUD.Orange,
-    Text = "📋 MANAGE [M]",
-    TextColor3 = HUD.Ink,
-    TextSize = 17,
-    Font = Enum.Font.GothamBold,
-}, gui)
-corner(openButton, 12)
-
 local window = create("Frame", {
     Name = "ManagementWindow",
-    Size = UDim2.new(0.88, 0, 0.82, 0),
+    Size = UDim2.new(0.92, 0, 0.9, 0),
     Position = UDim2.fromScale(0.5, 0.5),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = COLORS.Background,
     Visible = false,
 }, gui)
-corner(window, 12)
+corner(window, 18)
+create("UISizeConstraint", { MaxSize = Vector2.new(1050, 720) }, window)
+FitScreen(window)
+local windowStroke = create("UIStroke", { Color = COLORS.Accent, Thickness = 4 }, window)
 
-create("UISizeConstraint", {
-    MinSize = Vector2.new(320, 360),
-    MaxSize = Vector2.new(1050, 760),
+local header = create("Frame", {
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, 56),
+    BackgroundColor3 = COLORS.Accent,
 }, window)
+corner(header, 18)
 
-local sidebar = create("Frame", {
-    Size = UDim2.new(0, 165, 1, 0),
-    BackgroundColor3 = COLORS.Sidebar,
-}, window)
-corner(sidebar, 12)
-
-local title = makeText(
-    sidebar,
-    "OPEN RESTAURANT",
-    11,
-    COLORS.Accent,
-    Enum.Font.GothamBold
-)
-title.Position = UDim2.fromOffset(14, 18)
-title.Size = UDim2.new(1, -25, 0, 28)
-
-local subtitle = makeText(
-    sidebar,
-    "YOUR BUSINESS",
-    9,
-    COLORS.Muted
-)
-subtitle.Position = UDim2.fromOffset(14, 45)
-subtitle.Size = UDim2.new(1, -25, 0, 20)
-
-local content = create("Frame", {
-    Position = UDim2.new(0, 180, 0, 0),
-    Size = UDim2.new(1, -190, 1, 0),
-    BackgroundTransparency = 1,
-}, window)
-
-local heading = makeText(
-    content,
-    "",
-    23,
-    COLORS.Text,
-    Enum.Font.GothamBold
-)
-heading.Position = UDim2.fromOffset(0, 18)
-heading.Size = UDim2.new(1, -55, 0, 38)
+local heading = makeText(header, "", 24, COLORS.Background, FONT)
+heading.Size = UDim2.new(1, -120, 1, 0)
+heading.Position = UDim2.fromOffset(60, 0)
+heading.TextXAlignment = Enum.TextXAlignment.Center
 
 local closeButton = create("TextButton", {
-    Size = UDim2.fromOffset(36, 36),
-    Position = UDim2.new(1, -42, 0, 16),
+    Name = "Close",
+    Size = UDim2.fromOffset(44, 40),
+    Position = UDim2.new(1, -54, 0, 8),
     BackgroundColor3 = COLORS.Red,
     Text = "X",
     TextColor3 = COLORS.Background,
-    TextSize = 16,
-    Font = Enum.Font.GothamBold,
-}, content)
-corner(closeButton, 8)
+    TextSize = 20,
+    Font = FONT,
+}, header)
+corner(closeButton, 12)
+create("UIStroke", { Color = COLORS.Background, Thickness = 2 }, closeButton)
 closeButton.Modal = true -- frees the mouse in first person while it is on screen
 
+local sidebar = create("Frame", {
+    Size = UDim2.new(0, 158, 1, -56),
+    Position = UDim2.fromOffset(0, 56),
+    BackgroundTransparency = 1,
+}, window)
+
+local content = create("Frame", {
+    Position = UDim2.fromOffset(168, 56),
+    Size = UDim2.new(1, -178, 1, -56),
+    BackgroundTransparency = 1,
+}, window)
+
 local body = create("ScrollingFrame", {
-    Position = UDim2.fromOffset(0, 68),
-    Size = UDim2.new(1, -8, 1, -82),
+    Position = UDim2.fromOffset(0, 12),
+    Size = UDim2.new(1, 0, 1, -24),
     BackgroundTransparency = 1,
     BorderSizePixel = 0,
     ScrollBarThickness = 5,
@@ -258,6 +226,21 @@ local function card(label, value, color)
     )
     valueText.Position = UDim2.fromOffset(26, 29)
     valueText.Size = UDim2.new(1, -28, 0, 30)
+end
+
+-- Cards next to each other; the row grows when there are more. Returns their parent.
+local function cardGrid(width, height)
+    local grid = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1,
+    }, body)
+    create("UIGridLayout", {
+        CellSize = UDim2.fromOffset(width, height),
+        CellPadding = UDim2.fromOffset(12, 12),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, grid)
+    create("UIPadding", { PaddingTop = UDim.new(0, 3), PaddingLeft = UDim.new(0, 3) }, grid)
+
+    return grid
 end
 
 local function message(text)
@@ -369,14 +352,14 @@ local function tileRow(tiles)
             BackgroundColor3 = data.Color,
             Text = "",
         }, row)
-        corner(tile, 12)
+        corner(tile, 14)
         tile.Activated:Connect(data.Callback)
 
-        local icon = makeText(tile, data.Icon, 26, COLORS.Background)
+        local icon = makeText(tile, data.Icon, 28, COLORS.Background)
         icon.Position = UDim2.fromOffset(12, 6)
         icon.Size = UDim2.fromOffset(40, 38)
 
-        local name = makeText(tile, data.Title, 16, COLORS.Background, Enum.Font.GothamBold)
+        local name = makeText(tile, data.Title, 17, COLORS.Background, FONT)
         name.Name = "Title"
         name.Position = UDim2.fromOffset(12, 44)
         name.Size = UDim2.new(1, -20, 0, 24)
@@ -385,6 +368,7 @@ local function tileRow(tiles)
         text.Position = UDim2.fromOffset(12, 68)
         text.Size = UDim2.new(1, -20, 0, 28)
         text.TextWrapped = true
+        text.Name = "Info"
     end
 
     return tile
@@ -455,16 +439,6 @@ local function renderRatings()
     end
 end
 
-local function getOrderText()
-    local soldOut = 0
-
-    for _, dish in ipairs(selectedRestaurant.Menu) do
-        soldOut += (dish.IsSoldOut and 1 or 0)
-    end
-
-    return soldOut > 0 and "⚠ Sold out: " .. soldOut .. (soldOut == 1 and " dish" or " dishes") or "Ingredients for your dishes"
-end
-
 local function getDelivery()
     local restaurants = workspace:FindFirstChild("Restaurants")
     local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
@@ -472,12 +446,107 @@ local function getDelivery()
     return model and model:GetAttribute("Delivery")
 end
 
+local function addOrderCard(grid, item, maximum, onChanged)
+    local isLow = item.Have <= LOW_STOCK
+    local frame = create("Frame", { Name = "Order_" .. item.Id, BackgroundColor3 = COLORS.Panel }, grid)
+    corner(frame, 14)
+    create("UIStroke", { Color = isLow and COLORS.Red or Color3.fromRGB(226, 214, 200), Thickness = 2 }, frame)
+
+    FoodPicture(frame, item.Id, UDim2.new(1, -40, 0, 74), UDim2.fromOffset(20, 6))
+
+    local function addLine(text, size, y, color, font)
+        local label = makeText(frame, text, size, color, font)
+        label.Position = UDim2.fromOffset(4, y)
+        label.Size = UDim2.new(1, -8, 0, 20)
+        label.TextXAlignment = Enum.TextXAlignment.Center
+
+        return label
+    end
+
+    addLine(item.Name, 15, 80, nil, FONT)
+    addLine(item.Have == 0 and "None left!" or item.Have .. " left", 12, 100, isLow and COLORS.Red or COLORS.Muted,
+        isLow and Enum.Font.GothamBold or nil)
+
+    local price = addLine("", 12, 118, COLORS.Muted)
+    local amount = addLine("", 18, 158, nil, FONT)
+
+    local function showQuantity()
+        local quantity = cart[item.Id] or 0
+
+        price.Text = quantity > 0 and Money(quantity * item.Price) or Money(item.Price) .. " each"
+        amount.Text = tostring(quantity)
+        amount.TextColor3 = quantity > 0 and COLORS.Green or COLORS.Muted
+    end
+
+    showQuantity()
+
+    for index, change in ipairs({ -ORDER_STEP, ORDER_STEP }) do
+        local button = create("TextButton", {
+            Name = change > 0 and "More" or "Less",
+            Size = UDim2.fromOffset(42, 36),
+            Position = index == 1 and UDim2.new(0, 8, 1, -44) or UDim2.new(1, -50, 1, -44),
+            BackgroundColor3 = change > 0 and COLORS.Green or COLORS.Sidebar,
+            Text = change > 0 and "+" or "−",
+            TextColor3 = change > 0 and COLORS.Background or COLORS.Text,
+            TextSize = 26,
+            Font = FONT,
+        }, frame)
+        corner(button, 10)
+        button.Activated:Connect(function()
+            local quantity = math.clamp((cart[item.Id] or 0) + change, 0, maximum - item.Have)
+
+            cart[item.Id] = quantity > 0 and quantity or nil
+            showQuantity()
+            onChanged()
+        end)
+    end
+end
+
 local function renderOrder()
     local restaurant = selectedRestaurant
     local delivery = getDelivery()
-    local isOnTheWay = delivery == "Van"
 
-    local orderTile = tileRow({
+    if delivery == "Truck" then
+        message("🚚 Your order is on its way. You can order again when it is here.")
+    elseif delivery == "Box" then
+        message("📦 A box is waiting at the cashier. Put it away [F], or let your staff do it.")
+    else
+        message("One portion is for one dish. A truck brings your order; heavier orders cost more to deliver.")
+    end
+
+    -- Choosing how fast it comes
+    local speeds = create("Frame", { Size = UDim2.new(1, 0, 0, 66), BackgroundTransparency = 1 }, body)
+    local speedButtons = {}
+    local orderTile
+    local showTotal
+
+    for index, speed in ipairs(DeliveryRules.SPEEDS) do
+        local button = create("TextButton", {
+            Name = "Speed_" .. speed.Id,
+            Size = UDim2.new(1 / #DeliveryRules.SPEEDS, -8, 1, 0),
+            Position = UDim2.fromScale((index - 1) / #DeliveryRules.SPEEDS, 0),
+            Text = "",
+        }, speeds)
+        corner(button, 14)
+
+        local name = makeText(button, speed.Icon .. " " .. speed.Id, 16, COLORS.Background, FONT)
+        name.Size = UDim2.new(1, 0, 0, 28)
+        name.Position = UDim2.fromOffset(0, 6)
+        name.TextXAlignment = Enum.TextXAlignment.Center
+
+        local fee = makeText(button, "", 13, COLORS.Background, Enum.Font.GothamBold)
+        fee.Size = UDim2.new(1, 0, 0, 22)
+        fee.Position = UDim2.fromOffset(0, 34)
+        fee.TextXAlignment = Enum.TextXAlignment.Center
+
+        button.Activated:Connect(function()
+            deliverySpeed = speed.Id
+            showTotal()
+        end)
+        speedButtons[speed] = { Button = button, Name = name, Fee = fee }
+    end
+
+    orderTile = tileRow({
         { Icon = "🧺", Title = "FILL UP", Text = FULL_STOCK .. " portions of everything", Color = COLORS.Accent, Callback = function()
             for _, item in ipairs(restaurant.Ingredients) do
                 local missing = math.ceil((FULL_STOCK - item.Have) / ORDER_STEP) * ORDER_STEP
@@ -486,97 +555,101 @@ local function renderOrder()
 
             render()
         end },
-        { Icon = "🚚", Title = "ON THE WAY",
-            Text = isOnTheWay and "The van brings it to your cashier" or "You have " .. Money(restaurant.PlayerCash) .. " + " .. Money(restaurant.Balance) .. " in the till",
-            Color = COLORS.Muted, Callback = function()
+        { Icon = "🚚", Title = "ORDER", Text = "", Color = COLORS.Muted, Callback = function()
             local items = {}
 
             for _, item in ipairs(restaurant.Ingredients) do
                 items[item.Id] = cart[item.Id]
             end
 
-            act("OrderIngredients", { Items = items }, function()
+            act("OrderIngredients", { Items = items, Speed = deliverySpeed }, function()
                 cart = {}
             end)
         end },
     })
 
-    local function showTotal()
-        local total = 0
+    showTotal = function()
+        local food, weight = 0, 0
 
         for _, item in ipairs(restaurant.Ingredients) do
-            total += (cart[item.Id] or 0) * item.Price
+            food += (cart[item.Id] or 0) * item.Price
+            weight += (cart[item.Id] or 0) * item.Weight
         end
 
-        if not isOnTheWay then
-            orderTile.Title.Text = "ORDER FOR " .. Money(total)
-            orderTile.BackgroundColor3 = total > 0 and COLORS.Green or COLORS.Muted
+        for speed, parts in pairs(speedButtons) do
+            local isChosen = speed.Id == deliverySpeed
+
+            parts.Button.BackgroundColor3 = isChosen and selectedTab.Color or COLORS.Sidebar
+            parts.Name.TextColor3 = isChosen and COLORS.Background or COLORS.Text
+            parts.Fee.TextColor3 = isChosen and COLORS.Background or COLORS.Muted
+            parts.Fee.Text = speed.Text .. "  •  " .. Money(DeliveryRules.GetFee(weight, speed))
         end
+
+        local fee = DeliveryRules.GetFee(weight, DeliveryRules.GetSpeed(deliverySpeed))
+
+        if delivery == "Truck" then
+            orderTile.Title.Text = "ON THE WAY"
+        else
+            orderTile.Title.Text = "ORDER FOR " .. Money(food > 0 and food + fee or 0)
+            orderTile.BackgroundColor3 = food > 0 and COLORS.Green or COLORS.Muted
+        end
+
+        orderTile.Info.Text = food > 0 and string.format("Food %s + delivery %s (%.1f kg)", Money(food), Money(fee), weight)
+            or "You have " .. Money(restaurant.PlayerCash) .. " + " .. Money(restaurant.Balance) .. " in the till"
     end
 
     showTotal()
 
-    if delivery == "Box" then
-        message("📦 A box is waiting at the cashier. Put it away [F], or let your staff do it.")
-    else
-        message("One portion is for one dish. Click + for what you need, then ORDER. A van brings it to your shop.")
-    end
+    local grid = cardGrid(146, 194)
 
     for _, item in ipairs(restaurant.Ingredients) do
-        local row = create("Frame", { Name = "Order_" .. item.Id, Size = UDim2.new(1, 0, 0, 54), BackgroundColor3 = COLORS.Panel }, body)
-        corner(row, 8)
-        FoodPicture(row, item.Id, UDim2.fromOffset(50, 50), UDim2.fromOffset(6, 2))
-
-        local name = makeText(row, item.Name, 15, COLORS.Text, Enum.Font.GothamBold)
-        name.Position = UDim2.fromOffset(66, 5)
-        name.Size = UDim2.new(1, -330, 0, 24)
-
-        local isLow = item.Have <= LOW_STOCK
-        local have = makeText(row, item.Have == 0 and "None left!" or item.Have .. " left" .. (isLow and ", running low" or ""), 13,
-            isLow and COLORS.Red or COLORS.Muted, isLow and Enum.Font.GothamBold or nil)
-        have.Position = UDim2.fromOffset(66, 28)
-        have.Size = UDim2.new(1, -330, 0, 20)
-
-        local price = makeText(row, "", 13, COLORS.Muted)
-        price.Position = UDim2.new(1, -256, 0, 0)
-        price.Size = UDim2.new(0, 90, 1, 0)
-
-        local amount = makeText(row, "", 17, nil, Enum.Font.GothamBold)
-        amount.Position = UDim2.new(1, -108, 0, 0)
-        amount.Size = UDim2.new(0, 52, 1, 0)
-        amount.TextXAlignment = Enum.TextXAlignment.Center
-
-        local function showQuantity()
-            local quantity = cart[item.Id] or 0
-
-            price.Text = quantity > 0 and Money(quantity * item.Price) or Money(item.Price) .. " each"
-            amount.Text = tostring(quantity)
-            amount.TextColor3 = quantity > 0 and COLORS.Green or COLORS.Muted
-        end
-
-        showQuantity()
-
-        for index, change in ipairs({ -ORDER_STEP, ORDER_STEP }) do
-            local button = create("TextButton", {
-                Name = change > 0 and "More" or "Less",
-                Size = UDim2.fromOffset(44, 38),
-                Position = UDim2.new(1, index == 1 and -156 or -52, 0, 8),
-                BackgroundColor3 = change > 0 and COLORS.Green or COLORS.Sidebar,
-                Text = change > 0 and "+" or "−",
-                TextColor3 = change > 0 and COLORS.Background or COLORS.Text,
-                TextSize = 24,
-                Font = Enum.Font.GothamBold,
-            }, row)
-            corner(button, 8)
-            button.Activated:Connect(function()
-                local quantity = math.clamp((cart[item.Id] or 0) + change, 0, restaurant.MaxStock - item.Have)
-
-                cart[item.Id] = quantity > 0 and quantity or nil
-                showQuantity()
-                showTotal()
-            end)
-        end
+        addOrderCard(grid, item, restaurant.MaxStock, showTotal)
     end
+end
+
+local function renderGoals()
+    local goals = selectedRestaurant.Goals
+
+    message(string.format("Three goals a day. New ones in %d h %d min. You get the money at once.",
+        math.floor(goals.SecondsLeft / 3600), math.floor(goals.SecondsLeft % 3600 / 60)))
+
+    local isAllDone = true
+
+    for _, goal in ipairs(goals.List) do
+        local frame = create("Frame", { Size = UDim2.new(1, 0, 0, 84), BackgroundColor3 = COLORS.Panel }, body)
+        corner(frame, 14)
+        create("UIStroke", { Color = goal.IsDone and COLORS.Green or Color3.fromRGB(226, 214, 200), Thickness = 2 }, frame)
+        isAllDone = isAllDone and goal.IsDone
+
+        local icon = makeText(frame, goal.IsDone and "✅" or goal.Icon, 32)
+        icon.Size = UDim2.fromOffset(64, 84)
+        icon.TextXAlignment = Enum.TextXAlignment.Center
+
+        local text = makeText(frame, goal.Text, 16, nil, FONT)
+        text.Position = UDim2.fromOffset(70, 12)
+        text.Size = UDim2.new(1, -190, 0, 26)
+
+        local track = create("Frame", {
+            Size = UDim2.new(1, -190, 0, 18), Position = UDim2.fromOffset(70, 48), BackgroundColor3 = COLORS.Sidebar,
+        }, frame)
+        corner(track, 9)
+        corner(create("Frame", {
+            Size = UDim2.fromScale(math.max(goal.Count / goal.Target, 0.03), 1),
+            BackgroundColor3 = goal.IsDone and COLORS.Green or selectedTab.Color,
+        }, track), 9)
+
+        local count = makeText(track, goal.Count .. " / " .. goal.Target, 11, COLORS.Text, Enum.Font.GothamBold)
+        count.Size = UDim2.fromScale(1, 1)
+        count.TextXAlignment = Enum.TextXAlignment.Center
+
+        local reward = makeText(frame, "+" .. Money(goal.Reward), 18, COLORS.Green, FONT)
+        reward.Position = UDim2.new(1, -112, 0, 0)
+        reward.Size = UDim2.new(0, 104, 1, 0)
+        reward.TextXAlignment = Enum.TextXAlignment.Center
+    end
+
+    message(isAllDone and "🎉 All done for today. See you tomorrow!"
+        or "🎁 Finish all three for another " .. Money(goals.Bonus) .. ".")
 end
 
 local function renderHome()
@@ -588,23 +661,6 @@ local function renderHome()
             Color = restaurant.IsOpen and COLORS.Red or COLORS.Green, Callback = toggleOpen },
         { Icon = "💰", Title = "TAKE " .. Money(restaurant.Balance), Text = "From the till to your wallet",
             Color = COLORS.Green, Callback = collectAll },
-        { Icon = "🔨", Title = "BUILD", Text = "Furniture, walls, more space", Color = COLORS.Accent, Callback = function()
-            window.Visible = false
-            player:SetAttribute("WantsToBuild", true)
-        end },
-    })
-    tileRow({
-        { Icon = "📖", Title = "RECIPES", Text = #restaurant.Menu .. " dishes on the menu", Color = Color3.fromRGB(38, 116, 210), Callback = function()
-            window.Visible = false
-            player:SetAttribute("BookOpen", true)
-        end },
-        { Icon = "🚚", Title = "ORDER", Text = getOrderText(), Color = Color3.fromRGB(196, 110, 20), Callback = function()
-            showTab("Order")
-        end },
-        { Icon = "👩‍🍳", Title = "STAFF", Text = #restaurant.Employees == 0 and "Nobody yet. Find somebody!" or #restaurant.Employees .. " people work here",
-            Color = Color3.fromRGB(134, 76, 190), Callback = function()
-            showTab(#restaurant.Employees == 0 and "Hire" or "Staff")
-        end },
         { Icon = "🔁", Title = "SWITCH", Text = "Play your other profile", Color = Color3.fromRGB(10, 128, 140), Callback = function()
             window.Visible = false
             player:SetAttribute("Switching", restaurant.RestaurantId)
@@ -713,58 +769,161 @@ local function describePerson(frame, person)
     end
 end
 
-local function renderStaff()
-    local restaurant = selectedRestaurant
+-- The picture of somebody who is in the restaurant, or a face if they are not there.
+local function addPhoto(parent, key, fallback, size, position)
+    local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+    local npc
 
-    if #restaurant.Employees == 0 then
-        message("Nobody works here yet.")
-        actionButton("🤝 HIRE SOMEBODY", COLORS.Accent, function()
-            showTab("Hire")
-        end)
-    else
-        message("Good pay makes people happy and fast. Bad pay makes them slow. "
-            .. "Wages come from the till while you are open, or else from your wallet.")
+    for _, child in ipairs(model and model:GetChildren() or {}) do
+        if key and child:GetAttribute("Key") == key then
+            npc = child
+        end
     end
 
-    for index, person in ipairs(restaurant.Employees) do
-        local frame = staffCard()
-        local jobs = {}
+    local head = npc and npc:FindFirstChild("Head")
 
-        staffLine(frame, person.Name .. "   " .. person.Face .. " " .. person.Mood, 18, nil, Enum.Font.GothamBold)
-        staffLine(frame, "Mood: " .. person.Mood .. ", " .. person.Reason .. "   •   Works: " .. person.Speed, 14,
-            (person.Mood == "Unhappy" or person.Mood == "Angry") and COLORS.Red or COLORS.Muted)
-        describePerson(frame, person)
+    if not head then
+        local face = makeText(parent, fallback, 44)
+        face.Size, face.Position = size, position
+        face.TextXAlignment = Enum.TextXAlignment.Center
+        return
+    end
 
-        for _, role in ipairs(restaurant.Roles) do
-            table.insert(jobs, {
-                Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = person.Roles[role.Id],
-                Callback = function()
-                    act("SetRole", { Index = index, Role = role.Id, IsOn = not person.Roles[role.Id] })
-                end,
-            })
+    local frame = create("ViewportFrame", {
+        Size = size, Position = position, BackgroundTransparency = 1, Ambient = Color3.fromRGB(190, 190, 190),
+    }, parent)
+    local copy = npc:Clone()
+    local root = copy:FindFirstChild("HumanoidRootPart")
+    local target = head.Position + Vector3.new(0, 0.1, 0)
+
+    copy.Parent = frame
+    frame.CurrentCamera = create("Camera", {
+        FieldOfView = 40,
+        CFrame = CFrame.lookAt(target + root.CFrame.LookVector * 4.2 + Vector3.new(0, 0.3, 0), target),
+    }, frame)
+end
+
+-- A card in the grid: a person, a free place, or one that is still locked
+local function addPlace(grid, color, callback)
+    local place = create("TextButton", {
+        BackgroundColor3 = color, Text = "", AutoButtonColor = callback ~= nil,
+    }, grid)
+    corner(place, 14)
+
+    if callback then
+        place.Activated:Connect(callback)
+    end
+
+    return place
+end
+
+local function placeText(place, text, size, y, color, font)
+    local label = makeText(place, text, size, color, font)
+    label.Position = UDim2.fromOffset(4, y)
+    label.Size = UDim2.new(1, -8, 0, 22)
+    label.TextXAlignment = Enum.TextXAlignment.Center
+
+    return label
+end
+
+local function addDetails(person, index)
+    local restaurant = selectedRestaurant
+    local frame = staffCard()
+    local jobs = {}
+
+    create("UIStroke", { Color = selectedTab.Color, Thickness = 3 }, frame)
+    staffLine(frame, person.Name .. "   " .. person.Face .. " " .. person.Mood, 19, nil, FONT)
+    staffLine(frame, "Mood: " .. person.Mood .. ", " .. person.Reason .. "   •   Works: " .. person.Speed, 14,
+        (person.Mood == "Unhappy" or person.Mood == "Angry") and COLORS.Red or COLORS.Muted)
+    describePerson(frame, person)
+
+    for _, role in ipairs(restaurant.Roles) do
+        table.insert(jobs, {
+            Text = role.Icon .. " " .. role.Id, Color = COLORS.Accent, IsOn = person.Roles[role.Id],
+            Callback = function()
+                act("SetRole", { Index = index, Role = role.Id, IsOn = not person.Roles[role.Id] })
+            end,
+        })
+    end
+
+    staffLine(frame, "JOBS   (press to turn on or off, one person can do several)", 12, COLORS.Muted, Enum.Font.GothamBold)
+    staffButtons(frame, jobs)
+
+    for _, role in ipairs(restaurant.Roles) do
+        if person.Roles[role.Id] then
+            staffLine(frame, role.Icon .. " " .. role.Text, 13, COLORS.Muted)
         end
+    end
 
-        staffLine(frame, "JOBS   (click to turn on or off, one person can do several)", 12, COLORS.Muted, Enum.Font.GothamBold)
-        staffButtons(frame, jobs)
+    staffLine(frame, "WAGE: " .. Money(person.Wage) .. " a minute   (wants " .. Money(person.AskedWage) .. ")", 14, nil, Enum.Font.GothamBold)
+    staffButtons(frame, {
+        { Text = "− " .. Money(restaurant.WageStep), Color = COLORS.Red, IsOn = true, Callback = function()
+            act("SetWage", { Index = index, Wage = person.Wage - restaurant.WageStep })
+        end },
+        { Text = "+ " .. Money(restaurant.WageStep), Color = COLORS.Green, IsOn = true, Callback = function()
+            act("SetWage", { Index = index, Wage = person.Wage + restaurant.WageStep })
+        end },
+        { Text = "LET GO", IsOn = false, Callback = function()
+            act("Fire", { Index = index })
+        end },
+    })
+end
+
+local function renderStaff()
+    local restaurant = selectedRestaurant
+    local maximum = #restaurant.Employees + restaurant.Hiring.Room
+
+    message(#restaurant.Employees == 0 and "Nobody works here yet. Press HIRE to find somebody."
+        or "Press somebody to change their jobs and their pay. Good pay makes people happy and fast.")
+
+    local grid = cardGrid(132, 164)
+
+    for index, person in ipairs(restaurant.Employees) do
+        local isShown = person.Key == shownPerson
+        local place = addPlace(grid, COLORS.Panel, function()
+            shownPerson = not isShown and person.Key or nil
+            render()
+        end)
+        place.Name = "Person_" .. index
+
+        create("UIStroke", { Color = isShown and selectedTab.Color or Color3.fromRGB(214, 200, 236), Thickness = isShown and 4 or 2 }, place)
+        addPhoto(place, person.Key, "🙂", UDim2.new(1, -12, 0, 88), UDim2.fromOffset(6, 4))
+        placeText(place, person.Name .. " " .. person.Face, 15, 92, nil, FONT)
+        placeText(place, person.Skill .. ", " .. person.Speed:lower(), 11, 112, COLORS.Muted)
+
+        local icons = {}
 
         for _, role in ipairs(restaurant.Roles) do
             if person.Roles[role.Id] then
-                staffLine(frame, role.Icon .. " " .. role.Text, 13, COLORS.Muted)
+                table.insert(icons, role.Icon)
             end
         end
 
-        staffLine(frame, "WAGE: " .. Money(person.Wage) .. " a minute   (wants " .. Money(person.AskedWage) .. ")", 14, nil, Enum.Font.GothamBold)
-        staffButtons(frame, {
-            { Text = "− " .. Money(restaurant.WageStep), Color = COLORS.Red, IsOn = true, Callback = function()
-                act("SetWage", { Index = index, Wage = person.Wage - restaurant.WageStep })
-            end },
-            { Text = "+ " .. Money(restaurant.WageStep), Color = COLORS.Green, IsOn = true, Callback = function()
-                act("SetWage", { Index = index, Wage = person.Wage + restaurant.WageStep })
-            end },
-            { Text = "LET GO", IsOn = false, Callback = function()
-                act("Fire", { Index = index })
-            end },
-        })
+        placeText(place, table.concat(icons, " "), 16, 136)
+    end
+
+    for _ = #restaurant.Employees + 1, maximum do
+        local place = addPlace(grid, COLORS.Sidebar, function()
+            showTab("Hire")
+        end)
+
+        placeText(place, "➕", 32, 46)
+        placeText(place, "HIRE", 16, 92, COLORS.Accent, FONT)
+    end
+
+    for number = maximum + 1, restaurant.MostStaff do
+        local place = addPlace(grid, Color3.fromRGB(196, 190, 206))
+        local storey = math.ceil((number - restaurant.MostStaff) / restaurant.StaffPerStorey) + #LayoutRules.STOREY_PRICES
+
+        placeText(place, "🔒", 28, 40)
+        placeText(place, "Floor " .. storey, 14, 88, COLORS.Muted, FONT)
+        placeText(place, "needed", 12, 108, COLORS.Muted)
+    end
+
+    for index, person in ipairs(restaurant.Employees) do
+        if person.Key == shownPerson then
+            addDetails(person, index)
+        end
     end
 
     sectionLabel("FRIENDS WHO CAN COOK HERE")
@@ -800,7 +959,8 @@ local function addPerson(person)
         create("UIStroke", { Color = COLORS.Accent, Thickness = 3 }, frame)
     end
 
-    staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
+    addPhoto(frame, person.Id, "🔔", UDim2.fromOffset(96, 90), UDim2.new())
+    staffLine(frame, person.Name, 18, nil, FONT)
     staffLine(frame, SOURCES[person.Source] .. "   •   wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
     describePerson(frame, person)
     staffButtons(frame, {
@@ -929,13 +1089,14 @@ local function renderMoney()
 end
 
 local RENDER = {
-    Home = renderHome, Order = renderOrder, Staff = renderStaff, Hire = renderHire, Money = renderMoney, Settings = renderSettings,
+    Home = renderHome, Order = renderOrder, Goals = renderGoals, Staff = renderStaff, Hire = renderHire, Money = renderMoney, Settings = renderSettings,
 }
 
 render = function()
     clearBody()
     heading.Text = selectedTab.Icon .. "  " .. (selectedTab.Name == "Home" and selectedRestaurant and selectedRestaurant.Name or selectedTab.Name)
-    heading.TextColor3 = selectedTab.Color
+    header.BackgroundColor3 = selectedTab.Color
+    windowStroke.Color = selectedTab.Color
     body.ScrollBarImageColor3 = selectedTab.Color
 
     for _, tab in ipairs(TABS) do
@@ -967,16 +1128,16 @@ end
 for index, tab in ipairs(TABS) do
     local button = create("TextButton", {
         Name = "Tab_" .. tab.Name,
-        Position = UDim2.fromOffset(10, 82 + (index - 1) * 56),
-        Size = UDim2.new(1, -20, 0, 48),
+        Position = UDim2.fromOffset(12, 12 + (index - 1) * 47),
+        Size = UDim2.new(1, -14, 0, 42),
         BackgroundColor3 = COLORS.Panel,
         Text = tab.Icon .. "  " .. tab.Name,
         TextColor3 = tab.Color,
-        TextSize = 17,
-        Font = Enum.Font.GothamBold,
+        TextSize = 18,
+        Font = FONT,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, sidebar)
-    corner(button, 10)
+    corner(button, 12)
 
     create("UIPadding", {
         PaddingLeft = UDim.new(0, 10),
@@ -987,22 +1148,35 @@ for index, tab in ipairs(TABS) do
     end)
 end
 
-local function openWindow()
+local function openWindow(tab)
     refreshData()
 
     window.Visible = true
-    showTab("Home")
+    showTab(tab)
+
+    local problem = player:GetAttribute("ManageProblem")
+
+    if problem then
+        player:SetAttribute("ManageProblem", nil)
+        showProblem(problem)
+    end
 end
 
-openButton.MouseButton1Click:Connect(openWindow)
+-- The buttons are in Hud.client.lua.
+player:GetAttributeChangedSignal("ManageTab"):Connect(function()
+    local tab = player:GetAttribute("ManageTab")
+
+    if tab then
+        player:SetAttribute("ManageTab", nil)
+        openWindow(tab)
+    end
+end)
 
 -- Talking to somebody who wants a job
 ReplicatedStorage:WaitForChild("KitchenEvent").OnClientEvent:Connect(function(kind, id)
     if kind == "Applicant" then
         talkingTo = id
-        refreshData()
-        window.Visible = true
-        showTab("Hire")
+        openWindow("Hire")
     end
 end)
 
@@ -1016,12 +1190,6 @@ local freeMouse = create("TextButton", {
     Visible = false,
 }, gui)
 
-local mouseHint = makeText(gui, "ALT / OPTION: use the mouse", 13, HUD.White, Enum.Font.GothamBold)
-mouseHint.Size = UDim2.fromOffset(300, 24)
-mouseHint.Position = UDim2.new(0, 24, 1, -148)
-mouseHint.TextStrokeTransparency = 0.3
-mouseHint.Visible = false
-
 UserInputService.InputBegan:Connect(function(input, handled)
     if input.KeyCode == Enum.KeyCode.LeftAlt then
         freeMouse.Visible = not freeMouse.Visible
@@ -1029,7 +1197,7 @@ UserInputService.InputBegan:Connect(function(input, handled)
         if window.Visible then
             window.Visible = false
         else
-            openWindow()
+            openWindow("Home")
         end
     end
 end)
@@ -1038,145 +1206,26 @@ closeButton.MouseButton1Click:Connect(function()
     window.Visible = false
 end)
 
----------------------------------------------------------------- always on screen
-
-local toggleButton = create("TextButton", {
-    Name = "ToggleButton",
-    Size = UDim2.fromOffset(150, 44),
-    Position = UDim2.new(0, 344, 1, -68),
-    TextColor3 = HUD.Ink,
-    TextSize = 17,
-    Font = Enum.Font.GothamBold,
-    Visible = false,
-}, gui)
-corner(toggleButton, 12)
-
--- Wallet, till and stars
-local money = create("Frame", {
-    Size = UDim2.fromOffset(470, 40),
-    Position = UDim2.new(0, 24, 1, -118),
-    BackgroundTransparency = 1,
-}, gui)
-create("UIListLayout", {
-    FillDirection = Enum.FillDirection.Horizontal,
-    Padding = UDim.new(0, 8),
-    SortOrder = Enum.SortOrder.LayoutOrder,
-}, money)
-
-local function makePill(name, width, color, order)
-    local pill = create("TextButton", {
-        Name = name,
-        Size = UDim2.new(0, width, 1, 0),
-        BackgroundColor3 = color,
-        LayoutOrder = order,
-        AutoButtonColor = false,
-        Text = "",
-        TextColor3 = HUD.Ink,
-        TextSize = 18,
-        Font = Enum.Font.GothamBold,
-    }, money)
-    corner(pill, 20)
-
-    return pill
-end
-
-local walletPill = makePill("Wallet", 160, HUD.Yellow, 1)
-local tillPill = makePill("Till", 200, HUD.White, 2)
-local starPill = makePill("Stars", 94, HUD.White, 3)
-
-create("TextLabel", {
-    Name = "Version",
-    Size = UDim2.fromOffset(200, 16),
-    Position = UDim2.new(1, -8, 1, -4),
-    AnchorPoint = Vector2.new(1, 1),
-    BackgroundTransparency = 1,
-    Text = "Version " .. GameConfig.VERSION,
-    TextXAlignment = Enum.TextXAlignment.Right,
-    TextColor3 = HUD.White,
-    TextStrokeTransparency = 0.5,
-    TextSize = 13,
-    Font = Enum.Font.GothamBold,
-}, gui)
-
--- Signs and prompts of free plots are only for players without a restaurant.
-local function hideFreePlots()
-    for _, plot in ipairs(workspace.RestaurantPlots:GetChildren()) do
-        local sign, prompt = plot:FindFirstChild("PlotSign"), plot:FindFirstChild("ClaimPrompt")
-
-        if sign and prompt then
-            sign.Enabled = false
-            prompt.Enabled = false
-        end
-    end
-end
-
-local function getModel()
-    local restaurants = workspace:FindFirstChild("Restaurants")
-
-    return restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
-end
-
-toggleButton.MouseButton1Click:Connect(function()
-    local model = getModel()
-
-    if busy or not model then
-        return
-    end
-
-    busy = true
-    local success, result = invoke("ToggleOpen", {
-        RestaurantId = model:GetAttribute("RestaurantId"),
-        IsOpen = not model:GetAttribute("IsOpen"),
-    })
-    busy = false
-
-    if not success then
-        refreshData()
-        window.Visible = true
-        showTab("Home")
-        showProblem(tostring(result))
-    end
-end)
-
+-- While it is open: somebody may come for a job, and the truck may arrive.
 task.spawn(function()
-    local applicants = 0
+    local applicants, delivery
 
     while true do
-        local model = getModel()
-        local isEditing = player:GetAttribute("Editing") == true or player:GetAttribute("CloseUp") == true
-
-        -- They would lie over the window.
-        isEditing = isEditing or window.Visible
-        openButton.Visible = not isEditing
-        mouseHint.Visible = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
-        toggleButton.Visible = model ~= nil and not isEditing
-        money.Visible = model ~= nil and not isEditing
+        local restaurants = workspace:FindFirstChild("Restaurants")
+        local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
 
         if model then
-            local isOpen = model:GetAttribute("IsOpen")
-
-            toggleButton.Text = isOpen and "🔴 CLOSE" or "🟢 OPEN"
-            toggleButton.BackgroundColor3 = isOpen and HUD.Red or HUD.Green
-            local balance = model:GetAttribute("Balance") or 0
-            local stars = model:GetAttribute("Stars") or 0
-
-            walletPill.Text = "👛 " .. Money(player:GetAttribute("Cash") or 0)
-            tillPill.Text = "💰 Till " .. Money(balance)
-            tillPill.BackgroundColor3 = balance > 0 and HUD.Green or HUD.White
-            starPill.Text = string.format("⭐ %.1f", stars)
-
             local count = model:GetAttribute("Applicants") or 0
+            local isNews = selectedTab.Name == "Hire" and count ~= applicants
+                or selectedTab.Name == "Order" and model:GetAttribute("Delivery") ~= delivery
 
-            openButton.Text = count > 0 and "🔔 MANAGE (" .. count .. ")" or "📋 MANAGE [M]"
             sidebar.Tab_Hire.Text = count > 0 and "🤝  Hire  🔔" .. count or "🤝  Hire"
 
-            if count ~= applicants and window.Visible and selectedTab.Name == "Hire" and not busy then
-                refreshData()
-                render()
+            if isNews and window.Visible and not busy then
+                refreshAndRender()
             end
 
-            applicants = count
-            hideFreePlots()
+            applicants, delivery = count, model:GetAttribute("Delivery")
         end
 
         task.wait(0.25)

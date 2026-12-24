@@ -1,5 +1,6 @@
 
 local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -8,6 +9,7 @@ local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
+local GoalService = require(script.Parent.GoalService)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
@@ -27,6 +29,7 @@ local CustomerService = {
 local WALK_SPEED = 12
 local EATING_SECONDS = 6
 local BITES = 3 -- that can be heard
+local HAPPY_STARS = 4
 local MAX_SALES_HISTORY = 50
 local DRINK_CHANCE = 0.45 -- to go with the food
 local SECOND_DISH_CHANCE = 0.3
@@ -954,6 +957,17 @@ function CustomerService:Serve(order, dish)
     business.TotalOrders += 1
 
     CookingRules.AddReview(profile.Ratings, review)
+
+    local owner = Players:GetPlayerByUserId(profile.Identity.OwnerUserId)
+    GoalService:Count(owner, "Sell")
+
+    if review.Overall >= HAPPY_STARS then
+        GoalService:Count(owner, "Happy")
+    end
+
+    if review.Tip > 0 then
+        GoalService:Count(owner, "Tip")
+    end
 
     table.insert(profile.SalesHistory, {
         Dish = order.Recipe.Name,

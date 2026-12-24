@@ -406,6 +406,7 @@ local IngredientCatalog = {
     },
 }
 
+local PIECE_WEIGHT = 0.06 -- of an egg
 local byId = {}
 
 for _, ingredient in ipairs(IngredientCatalog) do
@@ -417,6 +418,11 @@ return {
 
     Get = function(id)
         return byId[id]
+    end,
+
+    -- In kilograms
+    GetPortionWeight = function(id)
+        return byId[id].Unit == "piece" and byId[id].PortionSize * PIECE_WEIGHT or byId[id].PortionSize
     end,
 
     -- What one portion costs in an order, in whole G

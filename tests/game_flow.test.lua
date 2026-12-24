@@ -268,14 +268,14 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildCatalog", "DeliveryRules", "DishModel", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "HiringService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "GoalService", "HiringService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
-    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "WorldService" }) do
+    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "TruckService", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
 local templates = new("Folder", "Templates")
@@ -436,6 +436,10 @@ local function onBigPlot(building)
 end
 
 ---------------------------------------------------------------- the test
+-- Goals pay at any time, so they have a part of the test for themselves.
+local countGoal = require(folder.GoalService).Count
+require(folder.GoalService).Count = function() end
+
 local ink = join("Ink", 1)
 claim(ink, 3)
 assert(model(ink), "claiming builds a restaurant")
@@ -1143,13 +1147,18 @@ do
     assert(count >= 1 and #customers:GetOrders(model(cook)) <= 1, "one portion of ice, one glass at a time")
     assert(model(cook):GetAttribute("SoldOut") == 3 and lastToast[cook], model(cook):GetAttribute("SoldOut"))
     -- Ordering
-    local function order(items) return call(cook, "OrderIngredients", { RestaurantId = cookId, Items = items }) end
+    local function order(items) return call(cook, "OrderIngredients", { RestaurantId = cookId, Items = items, Speed = "Priority" }) end
     for _, bad in ipairs({ "x", {}, { rice = 0 }, { rice = -5 }, { rice = 1.5 }, { rice = 0 / 0 }, { rice = 1e9 }, { gold = 5 }, { 5 }, { rice = "5" } }) do
         assert(not order(bad), "bad order accepted")
     end
     assert(not order(nil))
     local catalog = require(shared.IngredientCatalog)
-    local cost = 10 * catalog.GetPortionPrice("rice") + 5 * catalog.GetPortionPrice("egg")
+    local rules = require(shared.DeliveryRules)
+    local weight = 10 * 0.15 + 5 * 0.06
+    assert(rules.GetFee(weight, rules.GetSpeed("Slow")) == 14 and rules.GetFee(weight, rules.GetSpeed("Regular")) == 28 and rules.GetFee(50, rules.GetSpeed("Priority")) == 440)
+    for _, bad in ipairs({ "Rocket", 5, {} }) do assert(not call(cook, "OrderIngredients", { RestaurantId = cookId, Items = { rice = 5 }, Speed = bad })) end
+    assert(not call(cook, "OrderIngredients", { RestaurantId = cookId, Items = { rice = 5 } }))
+    local cost = 10 * catalog.GetPortionPrice("rice") + 5 * catalog.GetPortionPrice("egg") + 55
     economy.Cash, profile.Business.Balance = 10, cost - 11
     assert(not order({ rice = 10, egg = 5 }) and economy.Cash == 10, "too expensive")
     profile.Business.Balance = cost + 90
@@ -1157,18 +1166,26 @@ do
     local ok, why = order({ rice = 10, egg = 5 })
     assert(ok and economy.Cash == 0 and profile.Business.Balance == 100, tostring(why) .. economy.Cash .. " " .. profile.Business.Balance)
     assert(profile.Business.TotalExpenses == spent + cost and stock.rice == 0)
-    assert(not order({ rice = 5 }), "one van at a time")
-    assert(model(cook):GetAttribute("Delivery") == "Van")
-    local van, courier
-    run(9, function() van = van or model(cook):FindFirstChild("Van") end)
-    assert(van, "a van comes")
-    run(20, function() courier = courier or model(cook):FindFirstChild("Courier") return courier end)
+    assert(not order({ rice = 5 }), "one order at a time")
+    assert(model(cook):GetAttribute("Delivery") == "Truck")
+    run(1.1)
+    assert(model(cook):GetAttribute("DeliverySeconds") > 5 and model(cook):GetAttribute("DeliveryStops") == 0)
+    local trucks, courier = workspace.Trucks:GetChildren(), nil
+    assert(#trucks == 2)
+    run(60, function() courier = courier or model(cook):FindFirstChild("Courier") return courier end)
     assert(courier and courier:FindFirstChild("CarriedBox"), "somebody gets out with a box")
+    local near = 0
+    for _, truck in ipairs(trucks) do
+        local offset = truck:GetChildren()[1].Position - model(cook):GetAttribute("Center")
+        if math.abs(offset.X - 9) < 0.1 and math.abs(offset.Z + 40.5) < 0.1 then near = near + 1 end
+    end
+    assert(near == 1, "the truck waits in front of the shop")
     run(60, function() return model(cook):GetAttribute("Delivery") == "Box" end)
     local box = station(cook, "Cashier"):FindFirstChild("DeliveryBox")
     assert(box and stock.rice == 0, "it stands at the cashier")
-    run(40)
-    assert(not model(cook):FindFirstChild("Van") and not model(cook):FindFirstChild("Courier"), "and they drive on")
+    run(100)
+    assert(#workspace.Trucks:GetChildren() == 2 and not model(cook):FindFirstChild("Courier") and not model(cook):GetAttribute("DeliverySeconds"))
+    for _, truck in ipairs(trucks) do assert(truck:GetChildren()[1].Position.X == -340, "back at the warehouse") end
     -- A stranger cannot take it; the owner can, once
     local boxPrompt = box:GetChildren()[1].CollectPrompt
     boxPrompt.Triggered:Fire(stranger)
@@ -1206,6 +1223,140 @@ do
     for _, i in ipairs(data(cook).Ingredients) do assert(i.Have == 10 and i.Price >= 1, i.Id .. i.Have) end
     assert(data(cook).Building.Furniture[1].X == 5, "the layout does not move again")
     leave(cook)
+end
+
+-- One truck for everybody: Priority first, then the closest one, and nobody waits forever
+do
+    local people, order = {}, {}
+    local service, rules = require(folder.DeliveryService), require(shared.DeliveryRules)
+    local collected = {}
+    -- plot, speed. All of them are ready at the same time.
+    local PLOTS = { { 30, "Regular" }, { 33, "Slow" }, { 40, "Priority" }, { 31, "Regular" } }
+    for i, plan in ipairs(PLOTS) do
+        local p = join("Buyer" .. i, 70 + i)
+        claim(p, plan[1], "Thai", 1, true)
+        require(folder.PlayerProfileService):GetProfile(p).Economy.Cash = 5000
+        people[i] = p
+    end
+    local function buy(i, speed) return call(people[i], "OrderIngredients", { RestaurantId = data(people[i]).RestaurantId, Items = { ice = 5 }, Speed = speed }) end
+    for i in ipairs(PLOTS) do require(folder.RestaurantProfileService):GetRestaurant(data(people[i]).RestaurantId).Inventory.Ingredients.ice = 0 end
+    assert(buy(2, "Slow"))
+    run(100)
+    assert(buy(1, "Regular"))
+    run(65)
+    assert(buy(3, "Priority"))
+    run(15)
+    assert(model(people[2]):GetAttribute("DeliveryStops") >= 1, "the slow one waits for the others")
+    run(400, function()
+        for i, p in ipairs(people) do
+            if not collected[i] and model(p):GetAttribute("Delivery") == "Box" then collected[i] = true table.insert(order, i) end
+        end
+        return #order == 3
+    end)
+    assert(#order == 3, "everybody gets their order: " .. #order)
+    assert(table.concat(order, " ") == "3 1 2", "priority comes first, slow last: " .. table.concat(order, " "))
+    -- Many orders at once: the second truck helps
+    run(100)
+    for _, i in ipairs({ 4, 2, 1, 3 }) do
+        require(folder.RestaurantProfileService):GetRestaurant(data(people[i]).RestaurantId).Inventory = { Ingredients = {} }
+        assert(buy(i, "Priority"))
+    end
+    local moving = 0
+    run(60, function()
+        local now = 0
+        for _, truck in ipairs(workspace.Trucks:GetChildren()) do now = now + (truck:GetChildren()[1].Position.X ~= -340 and 1 or 0) end
+        moving = math.max(moving, now)
+    end)
+    run(120)
+    assert(moving == 2, "only " .. moving .. " truck")
+    for _, p in ipairs(people) do assert(model(p):GetAttribute("Delivery") == "Box") end
+    for _, p in ipairs(people) do leave(p) end
+    run(100)
+    -- The way: always on a road, straight ahead or a turn, never back, and to the front of the shop
+    local trucks = require(folder.TruckService)
+    local stops = {}
+    for x = -3, 3 do for z = -3, 3 do if x ~= 0 or z ~= 0 then table.insert(stops, { x * 90 + 9, z * 90 - 45 }) end end end
+    local function isRoad(v) return (v + 45) % 90 == 0 and math.abs(v) <= 315 end
+    local function check(way)
+        for i = 2, #way do
+            local a, b, c = way[i - 1], way[i], way[i + 1]
+            assert((a[1] == b[1]) ~= (a[2] == b[2]), "straight roads")
+            assert(a[1] == b[1] and isRoad(a[1]) or a[2] == b[2] and (isRoad(a[2]) or a[1] <= -315 and b[1] <= -315), "off the road")
+            if c then assert((a[1] == b[1]) ~= (b[1] == c[1]), "a turn at every corner") end
+        end
+        trucks.ToLanes(way)
+    end
+    for _, stop in ipairs(stops) do
+        local out = trucks.GetWayTo(nil, stop)
+        check(out)
+        local last = trucks.ToLanes(out)
+        assert(last[#last][1] == stop[1] and last[#last][2] == stop[2] + 4.5 and last[#last][3] == 1, "on the side of the shop")
+        check(trucks.GetWayHome(stop))
+        for _, other in ipairs(stops) do
+            local way = trucks.GetWayTo(stop, other)
+            check(way)
+            assert(way[#way - 1][1] < other[1] and way[2][1] > stop[1], "always to the east at a shop")
+        end
+    end
+end
+
+-- Goals: three a day, one of them for the kitchen, each paid once
+do
+    local service, profiles = require(folder.GoalService), require(folder.PlayerProfileService)
+    local fan = join("Fan", 80)
+    claim(fan, 18, "Thai", 1, true)
+    local kitchen = { ["Cook 3 gold dishes yourself"] = true, ["Cook 10 dishes yourself"] = true }
+    local ids = { "Gold", "Cook", "Sell", "Happy", "Tip", "Clean", "Box", "Decorate" }
+    for _ = 1, 60 do
+        profiles:GetProfile(fan).Goals = nil
+        local goals = data(fan).Goals
+        local cooking, texts = 0, {}
+        for _, goal in ipairs(goals.List) do
+            cooking = cooking + (kitchen[goal.Text] and 1 or 0)
+            assert(not texts[goal.Text] and goal.Count == 0 and not goal.IsDone)
+            texts[goal.Text] = true
+        end
+        assert(#goals.List == 3 and cooking == 1 and goals.SecondsLeft > 0)
+    end
+    local economy, reward = profiles:GetProfile(fan).Economy, 500
+    for _, goal in ipairs(data(fan).Goals.List) do reward = reward + goal.Reward end
+    local before = economy.Cash
+    for _ = 1, 40 do for _, id in ipairs(ids) do countGoal(service, fan, id) end end
+    countGoal(service, fan, "Nothing")
+    countGoal(service, nil, "Sell")
+    assert(economy.Cash == before + reward and lastToast[fan]:find("Goal done"), "each once, and the bonus")
+    for _, goal in ipairs(data(fan).Goals.List) do assert(goal.IsDone and goal.Count == goal.Target) end
+    run(1.1)
+    assert(fan:GetAttribute("GoalsDone") == "3/3")
+    leave(fan)
+    fan = join("Fan", 80)
+    claim(fan, 18, "Thai", 1, true)
+    assert(data(fan).Goals.List[1].IsDone, "saved")
+    profiles:GetProfile(fan).Goals.Day = profiles:GetProfile(fan).Goals.Day - 1
+    assert(not data(fan).Goals.List[1].IsDone, "new ones the next day")
+    -- They are counted where things happen
+    local seen = {}
+    service.Count = function(_, player, id) if player == fan then seen[id] = true end end
+    local fanId = data(fan).RestaurantId
+    profiles:GetProfile(fan).Economy.Cash = 5000
+    assert(call(fan, "PlaceFurniture", { RestaurantId = fanId, Id = "Plant", X = 14, Z = 9, R = 0 }) and seen.Decorate)
+    assert(call(fan, "ToggleOpen", { RestaurantId = fanId, IsOpen = true }))
+    for _ = 1, 12 do
+        run(300, function() return model(fan):GetAttribute("KitchenBills") > 0 end)
+        takeBill(fan, fan)
+        local bill = lastStatus[fan].Bill
+        for _ = 1, #bill.Dishes do
+            cookBill(fan, fan)
+            run(20, function() return bill.Customer.HumanoidRootPart:FindFirstChild("ServePrompt") end)
+            bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(fan)
+        end
+        run(8)
+        cleanAll(fan)
+        if seen.Gold and seen.Tip and seen.Happy and seen.Clean then break end
+    end
+    for _, id in ipairs({ "Cook", "Gold", "Sell", "Happy", "Tip", "Clean" }) do assert(seen[id], id .. " is never counted") end
+    service.Count = function() end
+    leave(fan)
 end
 
 -- Hiring

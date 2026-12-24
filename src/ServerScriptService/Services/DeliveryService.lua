@@ -1,14 +1,15 @@
 
--- Ingredients that the owner orders: a van brings them, the driver carries a box to the
--- cashier, and whoever has time puts it away.
+-- Ingredients that the owner orders: a truck brings them (see TruckService), the driver
+-- carries a box to the cashier, and whoever has time puts it away.
 --
--- profile.Inventory is { Ingredients, OnTheWay, Box }. OnTheWay is paid and in the van, Box
+-- profile.Inventory is { Ingredients, OnTheWay, Box }. OnTheWay is paid and still coming, Box
 -- stands at the cashier; both are stocks (see Stock) or nil. They are saved, so nothing is
 -- lost when somebody leaves in the middle.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local DeliveryRules = require(ReplicatedStorage.Shared.DeliveryRules)
 local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Money = require(ReplicatedStorage.Shared.Money)
@@ -18,6 +19,7 @@ local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local Sounds = require(script.Parent.Sounds)
 local Stock = require(script.Parent.Stock)
+local TruckService = require(script.Parent.TruckService)
 
 local DeliveryService = {
     -- Set by KitchenService
@@ -25,13 +27,6 @@ local DeliveryService = {
     OnMessage = nil, -- (model, text), for the owner
 }
 
-local PACKING_SECONDS = 8
-local ROAD_Z = -40.5 -- the lane in front of the plot, from its middle
-local STOP_X = 9
-local FAR = 120 -- studs to drive on both sides
-local NEAR = 24 -- from here the van is slow
-local FAST, SLOW = 42, 16 -- studs a second
-local VAN_HEIGHT = 0.12 -- of the road
 local WALK_SPEED = 12
 local UNLOAD_SECONDS = 1.5
 local CARRY_ANIMATION = "rbxassetid://507768375"
@@ -106,10 +101,10 @@ local function updateBox(model)
         addBox(model, cashier)
     end
 
-    model:SetAttribute("Delivery", hasBox and "Box" or profile and profile.Inventory.OnTheWay and "Van" or nil)
+    model:SetAttribute("Delivery", hasBox and "Box" or profile and profile.Inventory.OnTheWay and "Truck" or nil)
 end
 
--- From the van to the cashier
+-- From the truck to the cashier
 local function arrive(profile)
     local inventory = profile.Inventory
 
@@ -201,55 +196,16 @@ function DeliveryService:LetGo(npc)
     end
 end
 
----------------------------------------------------------------- the van
+---------------------------------------------------------------- the driver
 
--- All parts hang on the first one, which is anchored and moves like a character.
-local function createVan(model)
-    local van = PartModels.Van()
-    local root = van:FindFirstChildWhichIsA("BasePart")
-
-    for _, part in ipairs(van:GetChildren()) do
-        part.CanCollide = false
-
-        if part ~= root then
-            local weld = Instance.new("Weld")
-            weld.Part0 = root
-            weld.Part1 = part
-            weld.C0 = part.CFrame -- the root is at the origin
-            weld.Parent = part
-            part.Anchored = false
-            part.Massless = true
-        end
-    end
-
-    van.Name = "Van"
-    van.Parent = model
-
-    return van, root
-end
-
-local function bring(model, profile)
+-- The truck stands in front of the shop until this returns. truck is its root part.
+local function bring(model, profile, truck)
     local center = model:GetAttribute("Center")
-    local van, root = createVan(model)
 
-    local function toRoad(x)
-        local position = Vector3.new(center.X + x, VAN_HEIGHT, center.Z + ROAD_Z)
-
-        return CFrame.lookAt(position, position + Vector3.new(1, 0, 0))
-    end
-
-    root.CFrame = toRoad(STOP_X - FAR)
-    CollectionService:AddTag(root, "Npc") -- players see it move smoothly, see Npcs.client.lua
-
-    if not Npc.Move(van, root, toRoad(STOP_X - NEAR), (FAR - NEAR) / FAST)
-        or not Npc.Move(van, root, toRoad(STOP_X), NEAR / SLOW) then
-        return
-    end
-
-    Sounds.Play(root, "Ready")
+    Sounds.Play(truck, "Ready")
 
     -- The driver gets out on the side of the shop.
-    local door = center + Vector3.new(STOP_X, 3.5, ROAD_Z + 5)
+    local door = Vector3.new(truck.Position.X, center.Y + 3, truck.Position.Z + 5)
     local npc, humanoid = Npc.Create(model, "Courier", door, WALK_SPEED, Looks.Courier())
 
     DeliveryService:Carry(npc)
@@ -292,47 +248,38 @@ local function bring(model, profile)
     table.insert(back, door)
     Npc.Walk(npc, humanoid, back)
     npc:Destroy()
-
-    if Npc.Move(van, root, toRoad(STOP_X + NEAR), NEAR / SLOW) then
-        Npc.Move(van, root, toRoad(STOP_X + FAR), (FAR - NEAR) / FAST)
-    end
-
-    van:Destroy()
 end
 
-local function deliver(model, profile)
-    task.wait(PACKING_SECONDS)
-
-    if not model:IsDescendantOf(Workspace) then
-        return -- it is in the save, and at the cashier next time
-    end
-
-    local success, problem = pcall(bring, model, profile)
-
-    if not success then
-        warn("[Delivery]", problem)
-    end
-
-    -- Whatever went wrong on the way, it was paid.
-    if model:IsDescendantOf(Workspace) and profile.Inventory.OnTheWay then
-        arrive(profile)
-        updateBox(model)
-    end
+local function send(model, profile, speed)
+    TruckService:Add(model, speed, function(truck)
+        bring(model, profile, truck)
+    end, function()
+        -- Whatever went wrong on the way, it was paid.
+        if model:IsDescendantOf(Workspace) and profile.Inventory.OnTheWay then
+            arrive(profile)
+            updateBox(model)
+        end
+    end)
 end
 
 ---------------------------------------------------------------- ordering
 
--- wanted comes from the player: [ingredient id] = portions. Paid from the wallet, and the
--- rest from the till. Returns success and the problem.
-function DeliveryService:Order(model, profile, playerProfile, wanted)
+-- wanted and speedId come from the player: [ingredient id] = portions, and one of
+-- DeliveryRules.SPEEDS. Paid from the wallet, and the rest from the till. Returns success
+-- and the problem.
+function DeliveryService:Order(model, profile, playerProfile, wanted, speedId)
+    local speed = DeliveryRules.GetSpeed(speedId)
+
     if profile.Inventory.OnTheWay then
-        return false, "The van is already on its way. Wait until it has been here"
+        return false, "Your last order is still coming. Wait until it is here"
+    elseif not speed then
+        return false, "Choose how fast it should come"
     elseif type(wanted) ~= "table" then
         return false, "Choose what you need"
     end
 
     local order = {}
-    local cost = 0
+    local cost, weight = 0, 0
 
     for id, quantity in pairs(wanted) do
         local ingredient = type(id) == "string" and IngredientCatalog.Get(id)
@@ -346,11 +293,14 @@ function DeliveryService:Order(model, profile, playerProfile, wanted)
 
         order[id] = quantity
         cost += quantity * IngredientCatalog.GetPortionPrice(id)
+        weight += quantity * IngredientCatalog.GetPortionWeight(id)
     end
 
     if cost == 0 then
         return false, "Choose what you need"
     end
+
+    cost += DeliveryRules.GetFee(weight, speed)
 
     local economy, business = playerProfile.Economy, profile.Business
 
@@ -366,7 +316,7 @@ function DeliveryService:Order(model, profile, playerProfile, wanted)
     profile.Inventory.OnTheWay = order
     updateBox(model)
 
-    task.spawn(deliver, model, profile)
+    send(model, profile, speed)
 
     return true
 end
@@ -388,6 +338,7 @@ function DeliveryService:Describe(profile)
                 Id = ingredient.Id,
                 Name = ingredient.Name,
                 Price = IngredientCatalog.GetPortionPrice(ingredient.Id),
+                Weight = IngredientCatalog.GetPortionWeight(ingredient.Id),
                 Have = Stock.Of(profile)[ingredient.Id] or 0,
             })
         end
@@ -400,7 +351,7 @@ function DeliveryService:Init()
     Workspace.Restaurants.ChildAdded:Connect(function(model)
         local profile = getProfile(model)
 
-        -- The owner left while the van was on its way.
+        -- The owner left while the truck was on its way.
         if profile and profile.Inventory.OnTheWay then
             arrive(profile)
         end
@@ -423,9 +374,14 @@ function DeliveryService:Init()
                     updateBox(model)
                     model:SetAttribute("SoldOut", count)
 
+                    local seconds, stops = TruckService:Estimate(model)
+
+                    model:SetAttribute("DeliverySeconds", seconds and math.ceil(seconds))
+                    model:SetAttribute("DeliveryStops", stops)
+
                     if count > (soldOut[model] or 0) and not profile.Inventory.OnTheWay and not profile.Inventory.Box then
                         DeliveryService.OnMessage(model, count .. (count == 1 and " dish is" or " dishes are")
-                            .. " sold out. Order ingredients: MANAGE > Order")
+                            .. " sold out. Press ORDER to buy ingredients")
                     end
 
                     soldOut[model] = count

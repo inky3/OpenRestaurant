@@ -38,6 +38,10 @@ local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
 )
 
+local GoalService = require(
+    Services:WaitForChild("GoalService")
+)
+
 local HiringService = require(
     Services:WaitForChild("HiringService")
 )
@@ -90,6 +94,7 @@ local GameConfig = require(
     ReplicatedStorage.Shared.GameConfig
 )
 
+local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local RestaurantManagementService = {}
@@ -121,7 +126,10 @@ local function describeStaff(employees)
     local result = {}
 
     for _, employee in ipairs(employees) do
-        table.insert(result, EmployeeRules.Describe(employee))
+        local description = EmployeeRules.Describe(employee)
+
+        description.Key = EmployeeService:GetKey(employee)
+        table.insert(result, description)
     end
 
     return result
@@ -224,6 +232,7 @@ local function getRestaurantData(player)
             Name = profile.Identity.Name,
             Kind = profile.Kind,
             Slot = profile.Slot,
+            Goals = GoalService:Describe(player),
 
             Balance = profile.Business.Balance,
             TotalRevenue = profile.Business.TotalRevenue,
@@ -248,6 +257,8 @@ local function getRestaurantData(player)
             Employees = describeStaff(profile.Employees),
             Roles = EmployeeRules.ROLES,
             WageStep = EmployeeRules.WAGE_STEP,
+            MostStaff = EmployeeRules.MAX_EMPLOYEES + (#LayoutRules.STOREY_PRICES - 1) * EmployeeRules.EMPLOYEES_PER_STOREY,
+            StaffPerStorey = EmployeeRules.EMPLOYEES_PER_STOREY,
             Hiring = HiringService:Describe(workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId), profile),
         })
     end
@@ -570,6 +581,10 @@ function RestaurantManagementService:Init()
 
             model:SetAttribute("Problem", LayoutRules.GetProblem(building))
 
+            if action == "PlaceFurniture" and FurnitureCatalog.Get(data.Id).Category == "Decor" then
+                GoalService:Count(player, "Decorate")
+            end
+
             return true, getRestaurantData(player)
         end
 
@@ -611,7 +626,7 @@ function RestaurantManagementService:Init()
                 return false, "Restaurant building not found"
             end
 
-            local success, problem = DeliveryService:Order(model, profile, playerProfile, data.Items)
+            local success, problem = DeliveryService:Order(model, profile, playerProfile, data.Items, data.Speed)
 
             if not success then
                 return false, problem
