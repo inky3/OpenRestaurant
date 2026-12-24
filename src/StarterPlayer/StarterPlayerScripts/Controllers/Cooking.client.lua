@@ -264,11 +264,12 @@ tillButton.Name = "CollectTill"
 tillButton.Position = UDim2.new(1, -244, 0, 8)
 
 -- After picking one or more bills
-local startButton = makeButton("▶ START COOKING", UDim2.fromOffset(190, 36), GREEN, window, closeWindow)
-startButton.Position = UDim2.new(1, -244, 0, 8)
+local startButton = makeButton("▶ COOK", UDim2.fromOffset(100, 36), ACCENT, window, closeWindow)
+startButton.Position = UDim2.new(1, -352, 0, 8)
 startButton.Name = "StartCooking"
 
 local openWindow -- "Fridge", "Bills", "Cashier" or "Case"
+local hasPicked = false -- a bill, and the server has not answered yet
 
 -- What is in the fridge: for the menu, the rest, and what they never had
 local fridgeTab = "Menu"
@@ -374,6 +375,7 @@ end
 -- Each bill is a paper card: number, dish, what goes in, and how long is left.
 local function addBillCard(data, order)
     local card = makeButton("", UDim2.new(), PAPER, grid, function()
+        hasPicked = true
         event:FireServer("TakeBill", data.Number) -- the server sends the bills again
     end)
     card.Name = "Bill_" .. data.Number
@@ -439,7 +441,7 @@ local function showBills(data)
     openWindow = data.Till and "Cashier" or "Bills"
     takeAllButton.Visible = false
     tillButton.Visible = data.Till ~= nil
-    clearGrid(data.Till and "CASHIER  •  pick up to 5" or "PICK UP TO 5 BILLS", UDim2.new(0.5, -10, 0, 164))
+    clearGrid("PICK UP TO 5 BILLS", UDim2.new(0.5, -10, 0, 164))
 
     if data.Till then
         tillButton.Text = data.Till > 0 and "💰 COLLECT " .. Money(data.Till) or "The till is empty"
@@ -454,15 +456,14 @@ local function showBills(data)
         isFree = isFree or not bill.Taken
     end
 
-    -- The till button is in the same place, but cooking is what they came for.
-    if isMine then
-        startButton.Visible = true
-        tillButton.Visible = false
+    startButton.Visible = isMine
 
-        if not isFree then
-            closeWindow()
-        end
+    -- Nothing left to pick
+    if hasPicked and not isFree then
+        closeWindow()
     end
+
+    hasPicked = false
 end
 
 -- data: see CaseService:Describe. Green dishes can be cooked now.
