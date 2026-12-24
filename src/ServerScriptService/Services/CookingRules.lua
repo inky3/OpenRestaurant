@@ -11,6 +11,7 @@ CookingRules.PATIENCE_SECONDS = 240
 local BASE_TASTE = 3
 local GOOD_PAIR_BONUS = 0.4
 local BAD_PAIR_PENALTY = 1
+local FAIR_BASE, FAIR_FACTOR = 12, 2.3 -- the ingredients are about a third of the price
 local MAX_FAIR_PRICE = 400
 local FAST_SECONDS = 80 -- up to here the service is perfect
 
@@ -22,6 +23,7 @@ local STARS_MIN_STEP = 0.002 -- so that 5 stars can be reached, with perfect vis
 local SPOILED_QUALITY = 0.4 -- below this the food is raw or burnt
 local CARELESS_QUALITY = 0.6 -- up to here nobody gives a tip
 local SPOILED_PAY = 0.5 -- part of the price
+local CARELESS_PAY = 0.75
 local BAD_VISIT_STEP = 0.03 -- at least this many stars are lost
 local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
 
@@ -148,8 +150,15 @@ function CookingRules.GetFairPrice(recipe)
         cost += ingredient.Price * ingredient.PortionSize * item.Quantity
     end
 
-    -- Ingredients are free for now, so the cap stops giant dishes from printing money.
-    return math.min(20 + cost * 3, MAX_FAIR_PRICE)
+    return math.min(FAIR_BASE + cost * FAIR_FACTOR, MAX_FAIR_PRICE)
+end
+
+-- A price from before DataVersion 9, when the fair price was 20 + 3 * the ingredients
+function CookingRules.GetNewPrice(recipe)
+    local fair = CookingRules.GetFairPrice(recipe)
+    local oldFair = math.min(20 + (fair - FAIR_BASE) / FAIR_FACTOR * 3, MAX_FAIR_PRICE)
+
+    return math.floor(recipe.Price * fair / oldFair + 0.5)
 end
 
 -- 1 to 5: how good the recipe is when cooked perfectly.
@@ -216,6 +225,10 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decor, menuSiz
     -- However nice the place is, badly cooked food is a bad visit.
     review.Overall = math.max(1, CookingRules.GetOverall(review) * (0.6 + 0.4 * quality))
     review.Paid = price
+
+    if quality <= CARELESS_QUALITY then
+        review.Paid = math.floor(price * CARELESS_PAY)
+    end
 
     -- Raw or burnt: a bad review, half the price and nothing extra.
     if quality < SPOILED_QUALITY then

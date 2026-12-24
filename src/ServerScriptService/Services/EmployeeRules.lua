@@ -23,6 +23,9 @@ local EmployeeRules = {
 }
 
 local JOBS_PER_SKILL = 5
+local BASE_WAGE, WAGE_PER_SKILL = 20, 0.5 -- for a minute
+local ADVANCE_MINUTES = 10
+local MOOD_PER_PAY = 100 -- 10% less pay is 10 points
 local MOOD_STEP = 5 -- how much the mood moves at a time
 local BURN_CHANCE = 0.05
 
@@ -171,7 +174,12 @@ function EmployeeRules.GetAskedWage(employee)
 
     local step = EmployeeRules.WAGE_STEP
 
-    return math.max(EmployeeRules.MIN_WAGE, math.floor((10 + employee.Skill * 0.2) * pay / step + 0.5) * step)
+    return math.max(EmployeeRules.MIN_WAGE, math.floor((BASE_WAGE + employee.Skill * WAGE_PER_SKILL) * pay / step + 0.5) * step)
+end
+
+-- What has to be paid when they start. They work it off first.
+function EmployeeRules.GetAdvance(employee)
+    return EmployeeRules.GetAskedWage(employee) * ADVANCE_MINUTES
 end
 
 -- Speed 1 is somebody average who is paid what they ask for.
@@ -193,7 +201,7 @@ end
 
 -- The mood slowly follows the wage: 50 when it is what they ask for.
 function EmployeeRules.UpdateMood(employee)
-    local target = 50 + (employee.Wage / EmployeeRules.GetAskedWage(employee) - 1) * 60
+    local target = 50 + (employee.Wage / EmployeeRules.GetAskedWage(employee) - 1) * MOOD_PER_PAY
 
     for _, name in ipairs(employee.Traits) do
         target = target + (byName[name].Mood or 0)
@@ -255,12 +263,14 @@ function EmployeeRules.Describe(employee)
         Roles = employee.Roles,
         Wage = employee.Wage,
         AskedWage = asked,
+        Advance = EmployeeRules.GetAdvance(employee),
+        IsUnpaid = employee.IsUnpaid,
         Skill = skill[2],
         Cooking = skill[3],
         Speed = getLevel(SPEEDS, stats.Speed)[2],
         Mood = mood,
         Face = face,
-        Reason = employee.IsUnpaid and "was not paid" or employee.Wage < asked and "wants more pay"
+        Reason = employee.IsUnpaid and "does not work without pay" or employee.Wage < asked and "wants more pay"
             or employee.Wage > asked and "likes the pay" or "the pay is fair",
         Traits = traits,
     }

@@ -443,7 +443,7 @@ local function waitingCustomer(p)
 end
 local function dish(p, changes)
     local recipe = {
-        RestaurantId = data(p).RestaurantId, Name = "ข้าวผัดกะเพราไก่", Method = "Fry", Price = 90,
+        RestaurantId = data(p).RestaurantId, Name = "ข้าวผัดกะเพราไก่", Method = "Fry", Price = 60,
         Ingredients = {
             { IngredientId = "rice", Quantity = 1 }, { IngredientId = "chicken", Quantity = 1 },
             { IngredientId = "basil", Quantity = 1 }, { IngredientId = "chili", Quantity = 1 },
@@ -529,9 +529,9 @@ do
     for _, bad in ipairs({ { Price = -5 }, { Method = "Nuke" }, { Ingredients = {} }, { RecipeId = "nope" }, { Name = "" } }) do
         assert(not change(bad), "bad change accepted")
     end
-    assert(change({ Price = 80, Name = "Soup", Method = "Boil", Ingredients = { { IngredientId = "rice", Quantity = 2 } } }))
+    assert(change({ Price = 57, Name = "Soup", Method = "Boil", Ingredients = { { IngredientId = "rice", Quantity = 2 } } }))
     local soup = data(ink).Menu[1]
-    assert(#data(ink).Menu == 1 and soup.Name == "Soup" and soup.Price == 80 and #soup.Ingredients == 1 and soup.RecipeId == recipeId)
+    assert(#data(ink).Menu == 1 and soup.Name == "Soup" and soup.Price == 57 and #soup.Ingredients == 1 and soup.RecipeId == recipeId)
     assert(#soup.Steps == 3 and soup.Steps[2]:find("Boil on the stove for"))
     assert(change({ Name = "Coffee", Method = "Fresh", Ingredients = { { IngredientId = "coffee", Quantity = 1 } } }))
     assert(data(ink).Menu[1].Method == "Brew", "coffee is always brewed")
@@ -588,7 +588,7 @@ local prompt = customer.HumanoidRootPart.ServePrompt
 prompt.Triggered:Fire(ink)
 prompt.Triggered:Fire(ink)
 local d = data(ink)
-assert(d.Balance == 132 or d.Balance == 120, "the price, 50% for perfect cooking and maybe a 15% tip, paid once: " .. d.Balance)
+assert(d.Balance == 93 or d.Balance == 85, "the price, 50% for perfect cooking and maybe a 15% tip, paid once: " .. d.Balance)
 local earned = d.Balance
 assert(d.TotalOrders == 1 and #d.SalesHistory == 1 and d.Ratings.ReviewCount >= 1)
 assert(not ink.Character:FindFirstChild("Dish"), "the plate is gone")
@@ -747,6 +747,10 @@ local function setJob(index, role) -- only this one
     end
 end
 for _, bad in ipairs({ 0, 9, 1.5, "1", 0 / 0 }) do assert(not staff("Hire", { Id = bad }) and not staff("Decline", { Id = bad })) end
+do -- enough for the wages, whatever the guests pay
+    local wallet = require(folder.PlayerProfileService):GetProfile(ink).Economy
+    wallet.Cash = wallet.Cash + 10000
+end
 assert(hire(ink) and #data(ink).Employees == 1)
 assert(data(ink).Employees[1].Roles.Chef, "the first one cooks")
 local people = require(folder.RestaurantProfileService):GetRestaurant(id).Employees
@@ -778,8 +782,8 @@ do
     assert(hire(ink) and data(ink).Employees[2].Roles.Waiter, "the next free job")
     assert(not staff("SetRole", { Index = 2, Role = "King", IsOn = true }) and not staff("SetRole", { Index = 7, Role = "Chef", IsOn = true }))
     setJob(2, "Cleaner")
-    run(400)
-    assert(data(ink).TotalOrders > full + 4 and people[2].Jobs >= 4, "clean tables bring guests")
+    run(800)
+    assert(data(ink).TotalOrders > full + 4 and people[2].Jobs >= 4, "clean tables bring guests " .. data(ink).TotalOrders - full .. " " .. people[2].Jobs)
     -- A waiter brings what the chef and the player cooked
     setJob(2, "Waiter")
     local jobs = people[2].Jobs
@@ -793,14 +797,14 @@ do
     cookBill(ink, ink)
     assert(not lastStatus[ink].Bill and lastToast[ink]:find("waiter"), "handed over")
     local told = false
-    run(40, function() told = told or lastToast[ink]:find(" DISH ") end)
+    run(120, function() told = told or lastToast[ink]:find(" DISH ") end)
     assert(data(ink).TotalOrders == served + 1 and people[2].Jobs == mine + 1 and told, lastToast[ink])
     -- A cashier makes guests wait longer
     setJob(2, "Cashier")
-    run(60)
+    run(200, function() return model(ink):GetAttribute("HasCashier") end)
     assert(model(ink):GetAttribute("HasCashier"), "stands at the till")
     local left = 0
-    run(300, function()
+    run(900, function()
         for _, order in ipairs(customers:GetOrders(model(ink))) do left = math.max(left, customers:GetSecondsLeft(order)) end
         return left > require(folder.CookingRules).PATIENCE_SECONDS and people[2].Jobs > mine + 1
     end)
@@ -829,6 +833,7 @@ end
 -- Wages
 for _, bad in ipairs({ 0, 7, 105, -5, "20", 0 / 0 }) do assert(not staff("SetWage", { Index = 1, Wage = bad })) end
 assert(staff("SetWage", { Index = 1, Wage = 5 }) and staff("SetWage", { Index = 2, Wage = 100 }))
+people[2].Skill = 20
 run(300)
 do
     local rules = require(folder.EmployeeRules)
@@ -840,12 +845,19 @@ do
     owner.Economy.Cash, profile.Business.Balance = 0, 0
     people[2].Wage = 100000
     run(16)
-    assert(people[2].IsUnpaid and data(ink).Employees[2].Reason == "was not paid")
-    people[2].Wage = 20
+    assert(people[2].IsUnpaid and data(ink).Employees[2].Reason == "does not work without pay")
+    local jobs = people[2].Jobs
+    run(60)
+    assert(people[2].Jobs <= jobs + 1, "no pay, no work")
+    people[2].Wage, people[2].Owed = 20, 5
     owner.Economy.Cash = 50
     profile.Business.Balance = 0
     run(16)
     assert(not people[2].IsUnpaid, "the wallet helps out")
+    -- What was paid in advance comes first
+    people[2].Owed = -100
+    run(60)
+    assert(people[2].Owed > -100 and people[2].Owed < 0 and not people[2].IsUnpaid)
     owner.Economy.Cash, profile.Business.Balance = cash, balance
 end
 assert(staff("Fire", { Index = 1 }))
@@ -1313,11 +1325,16 @@ do
     assert(not profile.Inventory.Box and profile.Inventory.Ingredients.rice >= rice + 40, "the chef puts it away")
     -- A save from when food was free
     profile.DataVersion, profile.Inventory = 7, { Ingredients = {} }
+    local dish, rules = profile.Menu.Items[1], require(folder.CookingRules)
+    local newPrice = math.floor(rules.GetFairPrice(dish))
+    dish.Price = math.floor(math.min(20 + (rules.GetFairPrice(dish) - 12) / 2.3 * 3, 400))
+    assert(dish.Price > newPrice + 5)
     leave(cook)
     cook = join("Cook", 50)
     workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
     assert(call(cook, "ClaimPlot", { Slot = 1, Kind = "Thai" }) and call(cook, "ToggleOpen", { RestaurantId = data(cook).RestaurantId, IsOpen = true }))
     assert(#data(cook).Ingredients >= 7)
+    assert(math.abs(data(cook).Menu[1].Price - newPrice) <= 1, "old prices follow the new ones")
     for _, i in ipairs(data(cook).Ingredients) do assert(i.Have == 10 and i.Price >= 1, i.Id .. i.Have) end
     assert(data(cook).Building.Furniture[1].X == 5, "the layout does not move again")
     leave(cook)
@@ -1566,7 +1583,13 @@ do
     run(15)
     first, npc = people()[1], applicant()
     local wallet = economy.Cash
-    assert(act("Hire", { Id = first.Id }) and economy.Cash == wallet and #data(boss).Employees == 1 and data(boss).Employees[1].Name == first.Name)
+    local advance = first.Advance
+    assert(advance == first.AskedWage * 10 and advance >= 100)
+    economy.Cash = advance - 1
+    local hired, why = act("Hire", { Id = first.Id })
+    assert(not hired and why:find("to start") and economy.Cash == advance - 1 and #data(boss).Employees == 0, "no money, no staff")
+    economy.Cash = wallet
+    assert(act("Hire", { Id = first.Id }) and economy.Cash == wallet - advance and #data(boss).Employees == 1 and data(boss).Employees[1].Name == first.Name)
     assert(not npc:IsDescendantOf(workspace) and data(boss).Employees[1].Roles.Chef)
     -- Nobody waits forever
     run(3000, applicant)
@@ -1972,11 +1995,10 @@ wall("12,9,N", "Door")
 assert(Layout.GetIndoor(walled, 1)["12,12"], "a doorway keeps the roof")
 local path = assert(Layout.FindPath(walled, walled.Furniture[1]), "customers use the door")
 for i = 2, #path do assert(path[i].X == path[i - 1].X or path[i].Z == path[i - 1].Z, "straight lines only") end
-for _, kind in ipairs({ "WoodDoor", "GlassDoor", "Saloon", "Noren", "GlassWall", "Shoji", "Fence", "FairyLights" }) do
-    wall("12,9,N", kind)
-    local isDoor = kind == "WoodDoor" or kind == "GlassDoor" or kind == "Saloon" or kind == "Noren"
-    assert((Layout.FindPath(walled, walled.Furniture[1]) ~= nil) == (isDoor or kind == "FairyLights"), kind)
-    assert((next(Layout.GetIndoor(walled, 1)) ~= nil) == (kind ~= "Fence" and kind ~= "FairyLights"), kind)
+for _, entry in ipairs(require(shared.BuildCatalog).Walls) do
+    wall("12,9,N", entry.Id)
+    assert((Layout.FindPath(walled, walled.Furniture[1]) ~= nil) == not entry.Blocks, entry.Id)
+    assert((next(Layout.GetIndoor(walled, 1)) ~= nil) == entry.Closes, entry.Id)
 end
 wall("12,9,N")
 assert(not next(Layout.GetIndoor(walled, 1)), "a gap opens the roof")
@@ -1989,7 +2011,7 @@ for _ = 1, 500 do
     local stats = EmployeeRules.GetStats(c)
     assert(#c.Traits >= 1 and #c.Traits <= 3)
     assert(stats.Speed > 0.4 and stats.Speed < 2 and stats.Skill >= 0 and stats.Skill <= 100 and stats.BurnChance >= 0)
-    assert(c.Wage >= 5 and c.Wage <= 40 and c.Wage % 5 == 0)
+    assert(c.Wage >= 15 and c.Wage <= 100 and c.Wage % 5 == 0)
 end
 do
     local function person(skill, wage, ...)
@@ -2000,9 +2022,9 @@ do
     end
     local function speed(...) return EmployeeRules.GetStats(person(...)).Speed end
     assert(math.abs(speed(50) - 1) < 1e-9, "average")
-    assert(speed(50, 40) > speed(50) and speed(50, 5) < speed(50), "pay makes them fast or slow")
+    assert(speed(50, 60) > speed(50) and speed(50, 5) < speed(50), "pay makes them fast or slow")
     assert(speed(90) > speed(30) and speed(50, nil, "Bored") < 1 and speed(50, nil, "Fast hands") > 1.2)
-    assert(EmployeeRules.GetAskedWage(person(50)) == 20 and EmployeeRules.GetAskedWage(person(50, nil, "Greedy")) == 30)
+    assert(EmployeeRules.GetAskedWage(person(50)) == 45 and EmployeeRules.GetAskedWage(person(50, nil, "Greedy")) == 65)
     local function count(skill)
         local n = { GOOD = 0, COMMON = 0, POOR = 0 }
         for _ = 1, 4000 do local name = EmployeeRules.RollGrade(skill).Name n[name] = n[name] + 1 end -- never PERFECT

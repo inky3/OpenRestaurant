@@ -1,7 +1,7 @@
 -- See RestaurantKinds for Kind, Building and the first dishes. Slot and Economy (the
 -- wallet) are set by RestaurantProfileService.
 local RestaurantProfileTemplate = {
-    DataVersion = 8,
+    DataVersion = 9,
 
     Identity = {
         RestaurantId = "",

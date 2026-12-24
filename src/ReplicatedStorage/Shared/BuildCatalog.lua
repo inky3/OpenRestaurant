@@ -31,6 +31,11 @@ local BuildCatalog = {
     Walls = {
         { Id = "Wall", Name = "Wall", Price = 15, Icon = "🧱", Blocks = true, Closes = true },
         { Id = "Window", Name = "Window", Price = 25, Icon = "🖼", Blocks = true, Closes = true },
+        { Id = "BigWindow", Name = "Big window", Price = 40, Icon = "🌇", Blocks = true, Closes = true },
+        { Id = "ShutterWindow", Name = "Window with shutters", Price = 40, Icon = "🏠", Blocks = true, Closes = true },
+        { Id = "FlowerWindow", Name = "Window with flowers", Price = 50, Icon = "🌷", Blocks = true, Closes = true },
+        { Id = "StainedGlass", Name = "Colorful window", Price = 60, Icon = "🌈", Blocks = true, Closes = true },
+        { Id = "LampWall", Name = "Wall with lamps", Price = 45, Icon = "💡", Blocks = true, Closes = true },
         { Id = "GlassWall", Name = "Glass wall", Price = 45, Icon = "🪟", Blocks = true, Closes = true },
         { Id = "Shoji", Name = "Japanese paper wall", Price = 40, Icon = "🏯", Blocks = true, Closes = true },
         { Id = "Door", Name = "Doorway", Price = 20, Icon = "🚪", Blocks = false, Closes = true },
@@ -38,9 +43,14 @@ local BuildCatalog = {
         { Id = "GlassDoor", Name = "Glass door", Price = 80, Icon = "🚪", Blocks = false, Closes = true },
         { Id = "Saloon", Name = "Saloon door", Price = 60, Icon = "🤠", Blocks = false, Closes = true },
         { Id = "Noren", Name = "Japanese curtain door", Price = 50, Icon = "🎏", Blocks = false, Closes = true },
+        { Id = "PaintedDoor", Name = "Door with a window", Price = 70, Icon = "🚪", Blocks = false, Closes = true },
+        { Id = "BarnDoor", Name = "Barn door", Price = 70, Icon = "🐴", Blocks = false, Closes = true },
+        { Id = "SlidingDoor", Name = "Japanese sliding door", Price = 70, Icon = "⛩", Blocks = false, Closes = true },
+        { Id = "BeadCurtain", Name = "Bead curtain", Price = 50, Icon = "📿", Blocks = false, Closes = true },
         { Id = "Awning", Name = "Awning", Price = 20, Icon = "🎪", Blocks = false, Closes = false },
         { Id = "Fence", Name = "Garden fence", Price = 12, Icon = "🏡", Blocks = true, Closes = false },
         { Id = "FairyLights", Name = "Fairy lights", Price = 35, Icon = "✨", Blocks = false, Closes = false },
+        { Id = "HangingLamps", Name = "Hanging lamps", Price = 45, Icon = "🛎", Blocks = false, Closes = false },
     },
 
     Papers = {

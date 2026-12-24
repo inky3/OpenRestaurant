@@ -699,6 +699,104 @@ function Furniture.Candles()
     return model
 end
 
+function Furniture.GardenLight()
+    local model = Instance.new("Model")
+
+    disc(model, 0.7, 0.1, { 0, 0.05, 0 }, STONE, Material.Slate)
+    disc(model, 0.22, 1.5, { 0, 0.8, 0 }, BLACK, Material.Metal)
+    addLight(disc(model, 0.5, 0.5, { 0, 1.75, 0 }, Color3.fromRGB(255, 232, 180), Material.Neon), Color3.fromRGB(255, 226, 170), 10)
+    disc(model, 0.95, 0.12, { 0, 2.05, 0 }, BLACK, Material.Metal)
+
+    return model
+end
+
+function Furniture.TikiTorch()
+    local model = Instance.new("Model")
+    local bamboo = Color3.fromRGB(196, 160, 92)
+
+    disc(model, 1, 0.2, { 0, 0.1, 0 }, STONE, Material.Slate)
+    disc(model, 0.24, 4.4, { 0, 2.3, 0 }, bamboo, Material.Wood)
+
+    for _, y in ipairs({ 1.3, 2.5, 3.7 }) do
+        disc(model, 0.32, 0.1, { 0, y, 0 }, DARK_WOOD, Material.Wood)
+    end
+
+    disc(model, 0.62, 0.3, { 0, 4.4, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 0.8, 0.8, { 0, 4.9, 0 }, bamboo, Material.Wood)
+
+    local flame = ball(model, 0.55, { 0, 5.4, 0 }, Color3.fromRGB(255, 160, 60), Material.Neon)
+    ball(model, 0.34, { 0, 5.78, 0 }, Color3.fromRGB(255, 206, 96), Material.Neon)
+    addLight(flame, Color3.fromRGB(255, 160, 80), 14)
+
+    return model
+end
+
+-- Hangs over the place in front of it
+function Furniture.ArcLamp()
+    local model = Instance.new("Model")
+
+    disc(model, 1.5, 0.24, { -1.1, 0.12, 0 }, STONE, Material.Marble)
+
+    local x, y = -1.1, 0.2
+
+    for index = 0, 9 do
+        local turn = math.rad(90 - index * 12)
+        local length = index == 0 and 3.6 or 0.52
+        add(model, { length + 0.05, 0.12, 0.12 }, { x + math.cos(turn) * length / 2, y + math.sin(turn) * length / 2, 0 },
+            BRASS, Material.Metal, { 0, 0, math.deg(turn) })
+        x += math.cos(turn) * length
+        y += math.sin(turn) * length
+    end
+
+    disc(model, 0.5, 0.3, { x, y - 0.1, 0 }, BRASS, Material.Metal)
+    disc(model, 1.7, 0.7, { x, y - 0.55, 0 }, WHITE)
+    addLight(disc(model, 1.5, 0.06, { x, y - 0.92, 0 }, Color3.fromRGB(255, 228, 176), Material.Neon), Color3.fromRGB(255, 220, 170), 16)
+
+    return model
+end
+
+function Furniture.LavaLamp()
+    local model = Instance.new("Model")
+    local pink = Color3.fromRGB(255, 96, 140)
+
+    disc(model, 1.5, 0.16, { 0, 2.1, 0 }, WOOD, Material.Wood)
+    disc(model, 0.22, 2, { 0, 1.05, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 1.1, 0.12, { 0, 0.06, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 0.72, 0.4, { 0, 2.38, 0 }, STEEL, Material.Metal)
+    disc(model, 0.62, 1.5, { 0, 3.3, 0 }, Color3.fromRGB(120, 70, 180), Material.Glass).Transparency = 0.55
+    disc(model, 0.5, 0.26, { 0, 4.16, 0 }, STEEL, Material.Metal)
+
+    local blob = ball(model, 0.42, { 0, 2.86, 0 }, pink, Material.Neon)
+    ball(model, 0.32, { 0.08, 3.4, 0 }, pink, Material.Neon)
+    ball(model, 0.22, { -0.08, 3.82, 0 }, pink, Material.Neon)
+    addLight(blob, Color3.fromRGB(255, 120, 190), 11)
+
+    return model
+end
+
+function Furniture.DiscoBall()
+    local model = Instance.new("Model")
+    local center = Vector3.new(0, 4.6, 0)
+    local colors = { Color3.fromRGB(255, 150, 210), Color3.fromRGB(150, 210, 255), WHITE, Color3.fromRGB(255, 226, 140) }
+
+    disc(model, 1.5, 0.2, { 0, 0.1, 0 }, BLACK, Material.Metal)
+    disc(model, 0.16, 3.6, { 0, 1.9, 0 }, STEEL, Material.Metal)
+
+    local mirror = ball(model, 1.7, { center.X, center.Y, center.Z }, STEEL, Material.Metal)
+
+    for row = -2, 2 do
+        for index = 0, 7 do
+            local up, turn = row * 32, index * 45 + row * 20
+            local tile = add(model, { 0.36, 0.36, 0.06 }, { 0, 0, 0 }, colors[(index + row) % #colors + 1], Material.Neon)
+            tile.CFrame = CFrame.new(center) * CFrame.Angles(0, math.rad(turn), 0) * CFrame.Angles(math.rad(up), 0, 0) * CFrame.new(0, 0, -0.85)
+        end
+    end
+
+    addLight(mirror, Color3.fromRGB(230, 170, 255), 18)
+
+    return model
+end
+
 function Furniture.Cactus()
     local model = Instance.new("Model")
     local green = Color3.fromRGB(86, 150, 78)

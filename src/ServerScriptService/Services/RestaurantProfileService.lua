@@ -14,6 +14,8 @@ local RestaurantProfileTemplate = require(
     script.Parent:WaitForChild("RestaurantProfileTemplate")
 )
 
+local CookingRules = require(script.Parent:WaitForChild("CookingRules"))
+local EmployeeRules = require(script.Parent:WaitForChild("EmployeeRules"))
 local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
 local StandardMenu = require(script.Parent:WaitForChild("StandardMenu"))
 local Stock = require(script.Parent:WaitForChild("Stock"))
@@ -247,6 +249,19 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         or profile.Building.Level == 1 and RestaurantKinds.Get(profile.Kind).Build().Roofs or {}
     profile.Inventory = profile.Inventory or {}
     profile.Inventory.Ingredients = profile.Inventory.Ingredients or {}
+
+    -- Since version 9 dishes are cheaper and staff costs more.
+    if profile.DataVersion < 9 then
+        for _, recipe in ipairs(profile.Menu.Items) do
+            recipe.Price = CookingRules.GetNewPrice(recipe)
+        end
+
+        for _, employee in ipairs(profile.Employees) do
+            EmployeeRules.Upgrade(employee)
+            employee.Wage = math.max(employee.Wage, EmployeeRules.GetAskedWage(employee))
+        end
+    end
+
     StandardMenu.Start(profile)
 
     -- Before version 8 ingredients were free.
@@ -256,7 +271,7 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         end
     end
 
-    profile.DataVersion = 8
+    profile.DataVersion = 9
     profile.Ratings.Stars = profile.Ratings.Stars or 0
 
     local restaurantId = profile.Identity.RestaurantId

@@ -755,6 +755,17 @@ local function renderStaff()
         end
     end
 
+    if #employees > 0 then
+        local wages = 0
+
+        for _, person in ipairs(employees) do
+            wages += person.Wage
+        end
+
+        addNote(body, "💰 Wages: " .. Money(wages) .. " a minute while you are open. Your money pays them for "
+            .. math.floor((restaurant.PlayerCash + restaurant.Balance) / wages) .. " minutes.")
+    end
+
     renderFriends()
 
     if employees[shown] then
@@ -789,7 +800,9 @@ local function addApplicant(person)
         addTrait(card, trait, { Position = UDim2.new(0.4, 0, 0, 14 + (place - 1) * 34), Size = UDim2.new(0.6, -168, 0, 28) })
     end
 
-    Look.Button(card, "HIRE", Look.GREEN, { Name = "HIRE", Size = UDim2.fromOffset(140, 54), Position = UDim2.new(1, -154, 0, 12), TextSize = 22 }, function()
+    local canPay = person.Advance <= selectedRestaurant.PlayerCash
+
+    Look.Button(card, "HIRE  " .. Money(person.Advance), canPay and Look.GREEN or Look.SAND, { Name = "HIRE", Size = UDim2.fromOffset(140, 54), Position = UDim2.new(1, -154, 0, 12), TextSize = 20 }, function()
         act("Hire", { Id = person.Id })
     end)
     Look.Button(card, "NO, THANKS", Look.SAND, { Name = "Decline", Size = UDim2.fromOffset(140, 40), Position = UDim2.new(1, -154, 0, 74), TextSize = 16 }, function()
@@ -873,6 +886,8 @@ end
 
 local function renderHire()
     local hiring = selectedRestaurant.Hiring
+
+    addNote(body, "💰 You pay the first 10 minutes when you hire somebody. After that wages come from the till, and without money nobody works.")
 
     if hiring.Room == 0 then
         for _, place in ipairs(HiringRules.PLACES) do

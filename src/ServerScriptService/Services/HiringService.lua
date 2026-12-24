@@ -293,12 +293,21 @@ function HiringService:Hire(model, profile, id)
 
     local person = list[index]
     local visitor = npcs[person]
+    local advance = EmployeeRules.GetAdvance(person)
+
+    if profile.Economy.Cash < advance then
+        return false, person.Name .. " wants " .. Money(advance) .. " to start: the pay for the first 10 minutes"
+    end
+
     local success, problem = EmployeeService:Hire(model, profile, person, visitor and visitor.Look)
 
     if not success then
         return false, problem
     end
 
+    person.Owed = -advance
+    profile.Economy.Cash -= advance
+    Ledger.Pay(profile, "Staff", advance)
     table.remove(list, index)
     updateCount(model, profile)
 

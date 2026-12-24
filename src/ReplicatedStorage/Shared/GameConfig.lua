@@ -1,7 +1,7 @@
 
 local GameConfig = {
     -- Shown in the corner of the screen, to see which code Studio is running
-    VERSION = "24 Dec, 14:29",
+    VERSION = "24 Dec, 15:07",
 
     -- Server
     MAX_PLAYERS = 20,

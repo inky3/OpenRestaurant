@@ -130,8 +130,32 @@ end
 
 local GLASS = Color3.fromRGB(190, 222, 226)
 local PAPER = Color3.fromRGB(255, 246, 226)
+local LAMP = Color3.fromRGB(255, 226, 170)
+local SHUTTER = Color3.fromRGB(70, 122, 104)
+local LEAVES = Color3.fromRGB(72, 132, 68)
+local FLOWERS = { Color3.fromRGB(240, 92, 110), Color3.fromRGB(255, 200, 80), Color3.fromRGB(250, 160, 200) }
 local BULBS = {
     Color3.fromRGB(255, 214, 120), Color3.fromRGB(255, 140, 130), Color3.fromRGB(130, 210, 180), Color3.fromRGB(150, 170, 255),
+}
+
+-- The two leaves of a door. They always stand open, so nobody gets stuck. draw gets
+-- place(x, y): a spot on the leaf, and sign: on which side the hinges are.
+local function forEachLeaf(ends, draw)
+    for side, isEnd in ipairs(ends) do
+        if isEnd then
+            local sign = side == 1 and -1 or 1
+            local hinge = CFrame.new(sign * 0.95, 0, 0.1) * CFrame.Angles(0, math.rad(sign * 78), 0)
+
+            draw(function(x, y)
+                return hinge * CFrame.new(-sign * 0.95 + x, y, 0)
+            end, sign)
+        end
+    end
+end
+
+-- { from, to } are the heights of the glass
+local WINDOWS = {
+    Window = { 2.8, 7 }, BigWindow = { 1, 8.4 }, ShutterWindow = { 2.8, 7 }, FlowerWindow = { 2.8, 7 }, StainedGlass = { 1.8, 8 },
 }
 
 -- What hangs in a doorway, for one cell. add(size, place, color, material) returns the part,
@@ -139,39 +163,94 @@ local BULBS = {
 local DOORS = {
     Door = function() end,
 
-    -- They always stand open, so nobody gets stuck.
     WoodDoor = function(add, color, ends)
+        forEachLeaf(ends, function(place, sign)
+            add({ 1.9, 7.2, 0.2 }, place(0, 3.65), color, Enum.Material.Wood)
+            add({ 1.3, 2.4, 0.26 }, place(0, 5.4), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
+            add({ 1.3, 2.4, 0.26 }, place(0, 2), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
+            add({ 0.2, 0.2, 0.5 }, place(-sign * 0.75, 3.7), BULBS[1], Enum.Material.Metal)
+        end)
+    end,
+
+    GlassDoor = function(add, color, ends)
+        forEachLeaf(ends, function(place, sign)
+            add({ 1.7, 6.7, 0.1 }, place(0, 3.65), GLASS, Enum.Material.Glass).Transparency = 0.6
+
+            for _, x in ipairs({ -0.9, 0.9 }) do
+                add({ 0.16, 7.2, 0.2 }, place(x, 3.65), color, Enum.Material.Metal)
+            end
+
+            for _, y in ipairs({ 0.2, 7.15 }) do
+                add({ 1.9, 0.3, 0.2 }, place(0, y), color, Enum.Material.Metal)
+            end
+
+            add({ 0.12, 1.6, 0.5 }, place(-sign * 0.65, 3.7), BULBS[1], Enum.Material.Metal)
+        end)
+    end,
+
+    PaintedDoor = function(add, color, ends)
+        forEachLeaf(ends, function(place, sign)
+            add({ 1.9, 3.9, 0.2 }, place(0, 2), color, Enum.Material.Wood)
+            add({ 1.9, 0.4, 0.2 }, place(0, 7.05), color, Enum.Material.Wood)
+            add({ 1.4, 3, 0.1 }, place(0, 5.4), GLASS, Enum.Material.Glass).Transparency = 0.5
+            add({ 1.4, 0.12, 0.16 }, place(0, 5.4), PAPER, Enum.Material.Wood)
+            add({ 0.12, 3, 0.16 }, place(0, 5.4), PAPER, Enum.Material.Wood)
+            add({ 1.3, 2.6, 0.26 }, place(0, 1.9), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
+            add({ 0.2, 0.2, 0.5 }, place(-sign * 0.75, 3.6), BULBS[1], Enum.Material.Metal)
+
+            for _, x in ipairs({ -0.82, 0.82 }) do
+                add({ 0.26, 3, 0.2 }, place(x, 5.4), color, Enum.Material.Wood)
+            end
+        end)
+    end,
+
+    BarnDoor = function(add, color, ends)
+        forEachLeaf(ends, function(place)
+            add({ 1.9, 7.2, 0.14 }, place(0, 3.65), color, Enum.Material.WoodPlanks)
+
+            for _, y in ipairs({ 0.25, 3.65, 7.05 }) do
+                add({ 1.9, 0.3, 0.26 }, place(0, y), PAPER, Enum.Material.Wood)
+            end
+
+            for _, x in ipairs({ -0.82, 0.82 }) do
+                add({ 0.26, 7.1, 0.26 }, place(x, 3.65), PAPER, Enum.Material.Wood)
+            end
+
+            for _, y in ipairs({ 1.95, 5.35 }) do
+                for _, turn in ipairs({ 64, -64 }) do
+                    add({ 3.5, 0.24, 0.22 }, place(0, y) * CFrame.Angles(0, 0, math.rad(turn)), PAPER, Enum.Material.Wood)
+                end
+            end
+        end)
+    end,
+
+    -- Pushed to the sides
+    SlidingDoor = function(add, _, ends)
         for side, isEnd in ipairs(ends) do
             if isEnd then
-                local sign = side == 1 and -1 or 1
-                local hinge = CFrame.new(sign * 0.95, 0, 0.1) * CFrame.Angles(0, math.rad(sign * 78), 0)
+                local center = side == 1 and -0.6 or 0.6
 
-                add({ 1.9, 7.2, 0.2 }, hinge * CFrame.new(-sign * 0.95, 3.65, 0), color, Enum.Material.Wood)
-                add({ 1.3, 2.4, 0.26 }, hinge * CFrame.new(-sign * 0.95, 5.4, 0), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
-                add({ 1.3, 2.4, 0.26 }, hinge * CFrame.new(-sign * 0.95, 2, 0), color:Lerp(PAPER, 0.25), Enum.Material.Wood)
-                add({ 0.2, 0.2, 0.5 }, hinge * CFrame.new(-sign * 1.7, 3.7, 0), BULBS[1], Enum.Material.Metal)
+                add({ 0.8, 7.2, 0.08 }, CFrame.new(center, 3.7, 0), PAPER, Enum.Material.Fabric)
+
+                for _, x in ipairs({ -0.36, 0, 0.36 }) do
+                    add({ x == 0 and 0.06 or 0.1, 7.3, 0.18 }, CFrame.new(center + x, 3.7, 0), TRIM, Enum.Material.Wood)
+                end
+
+                for _, y in ipairs({ 0.1, 1.9, 3.7, 5.5, 7.3 }) do
+                    add({ 0.8, 0.1, 0.16 }, CFrame.new(center, y, 0), TRIM, Enum.Material.Wood)
+                end
             end
         end
     end,
 
-    GlassDoor = function(add, color, ends)
-        for side, isEnd in ipairs(ends) do
-            if isEnd then
-                local sign = side == 1 and -1 or 1
-                local hinge = CFrame.new(sign * 0.95, 0, 0.1) * CFrame.Angles(0, math.rad(sign * 78), 0)
-
-                add({ 1.7, 6.7, 0.1 }, hinge * CFrame.new(-sign * 0.95, 3.65, 0), GLASS, Enum.Material.Glass).Transparency = 0.6
-
-                for _, x in ipairs({ -0.9, 0.9 }) do
-                    add({ 0.16, 7.2, 0.2 }, hinge * CFrame.new(-sign * 0.95 + x, 3.65, 0), color, Enum.Material.Metal)
-                end
-
-                for _, y in ipairs({ 0.2, 7.15 }) do
-                    add({ 1.9, 0.3, 0.2 }, hinge * CFrame.new(-sign * 0.95, y, 0), color, Enum.Material.Metal)
-                end
-
-                add({ 0.12, 1.6, 0.5 }, hinge * CFrame.new(-sign * 1.6, 3.7, 0), BULBS[1], Enum.Material.Metal)
+    BeadCurtain = function(add, color)
+        for number, x in ipairs({ -0.8, -0.4, 0, 0.4, 0.8 }) do
+            for bead = 0, 3 do
+                local beadColor = (number + bead) % 2 == 0 and color or BULBS[(number + bead) % #BULBS + 1]
+                add({ 0.16, 0.9, 0.16 }, CFrame.new(x, 6.9 - bead * 1.1 - number % 2 * 0.3, 0), beadColor, Enum.Material.SmoothPlastic)
             end
+
+            add({ 0.05, 4.4, 0.05 }, CFrame.new(x, 5.2, 0), TRIM, Enum.Material.Fabric)
         end
     end,
 
@@ -199,8 +278,8 @@ local DOORS = {
 }
 
 -- ends: { left, right }, true where there is no wall of the same kind next to it. hasRoof: if
--- there is a roof on one of its sides
-local function drawWall(folder, base, wall, index, ends, hasRoof)
+-- there is a roof on one of its sides. out: 1 or -1, the direction of the street
+local function drawWall(folder, base, wall, index, ends, hasRoof, out)
     local paper = BuildCatalog.Get("Papers", wall.Paper)
     local color, material = toColor(paper.Color), Enum.Material[paper.Material]
 
@@ -219,14 +298,79 @@ local function drawWall(folder, base, wall, index, ends, hasRoof)
         return part
     end
 
+    local function light(part, range)
+        local lamp = Instance.new("PointLight")
+        lamp.Color = Color3.fromRGB(255, 216, 160)
+        lamp.Range = range
+        lamp.Parent = part
+    end
+
+    local window = WINDOWS[wall.Kind]
+
     if wall.Kind == "Wall" then
         piece(0, WALL_HEIGHT, WALL_THICKNESS)
-    elseif wall.Kind == "Window" then
-        piece(0, 2.8, WALL_THICKNESS)
-        piece(7, WALL_HEIGHT, WALL_THICKNESS)
-        piece(2.7, 2.95, WALL_THICKNESS + 0.3, TRIM, Enum.Material.Wood)
-        piece(6.9, 7.1, WALL_THICKNESS + 0.1, TRIM, Enum.Material.Wood)
-        piece(2.95, 6.9, 0.12, Color3.fromRGB(190, 222, 226), Enum.Material.Glass).Transparency = 0.6
+    elseif wall.Kind == "LampWall" then
+        piece(0, WALL_HEIGHT, WALL_THICKNESS)
+
+        for _, z in ipairs({ -1, 1 }) do
+            extra({ 0.4, 0.9, 0.12 }, CFrame.new(0, 6, z * 0.25), TRIM, Enum.Material.Wood)
+            extra({ 0.14, 0.14, 0.5 }, CFrame.new(0, 5.8, z * 0.45), BULBS[1], Enum.Material.Metal)
+
+            local bulb = extra({ 0.5, 0.75, 0.5 }, CFrame.new(0, 6.3, z * 0.7), LAMP, Enum.Material.Neon)
+
+            if index % 2 == 0 then
+                light(bulb, 10)
+            end
+        end
+    elseif window then
+        local from, to = window[1], window[2]
+
+        piece(0, from, WALL_THICKNESS)
+        piece(to, WALL_HEIGHT, WALL_THICKNESS)
+        piece(from - 0.1, from + 0.15, WALL_THICKNESS + 0.3, TRIM, Enum.Material.Wood)
+        piece(to - 0.1, to + 0.1, WALL_THICKNESS + 0.1, TRIM, Enum.Material.Wood)
+
+        if wall.Kind == "StainedGlass" then
+            local height = (to - from - 0.25) / 4
+
+            for number = 0, 7 do
+                local column, row = number % 2, math.floor(number / 2)
+                extra({ 0.92, height - 0.08, 0.12 }, CFrame.new(column - 0.5, from + 0.15 + (row + 0.5) * height, 0),
+                    BULBS[(number + row + index * 2) % #BULBS + 1], Enum.Material.Glass).Transparency = 0.25
+            end
+
+            piece(from, to, 0.06, TRIM, Enum.Material.Glass).Transparency = 0.8
+        else
+            piece(from + 0.15, to - 0.1, 0.12, GLASS, Enum.Material.Glass).Transparency = 0.6
+        end
+
+        if wall.Kind == "BigWindow" then
+            extra({ 0.12, to - from, 0.24 }, CFrame.new(-0.94, (from + to) / 2, 0), TRIM, Enum.Material.Wood)
+            extra({ 2, 0.12, 0.2 }, CFrame.new(0, to - 1.6, 0), TRIM, Enum.Material.Wood)
+        elseif wall.Kind == "ShutterWindow" then
+            extra({ 0.1, to - from, 0.2 }, CFrame.new(0, (from + to) / 2, 0), PAPER, Enum.Material.Wood)
+            extra({ 2, 0.1, 0.2 }, CFrame.new(0, (from + to) / 2, 0), PAPER, Enum.Material.Wood)
+
+            for side, isWindowEnd in ipairs(ends) do
+                if isWindowEnd then
+                    local x = side == 1 and -1.45 or 1.45
+
+                    extra({ 0.9, to - from, 0.14 }, CFrame.new(x, (from + to) / 2, out * 0.3), SHUTTER, Enum.Material.Wood)
+
+                    for number = 1, 5 do
+                        extra({ 0.7, 0.42, 0.2 }, CFrame.new(x, from + number * 0.7, out * 0.3), SHUTTER:Lerp(PAPER, 0.2), Enum.Material.Wood)
+                    end
+                end
+            end
+        elseif wall.Kind == "FlowerWindow" then
+            extra({ 1.9, 0.6, 0.7 }, CFrame.new(0, from - 0.3, out * 0.6), TRIM, Enum.Material.Wood)
+            extra({ 1.8, 0.4, 0.6 }, CFrame.new(0, from + 0.15, out * 0.6), LEAVES, Enum.Material.Grass)
+
+            for number, x in ipairs({ -0.7, -0.25, 0.2, 0.65 }) do
+                extra({ 0.32, 0.32, 0.32 }, CFrame.new(x, from + 0.45 + number % 2 * 0.12, out * (0.5 + number % 2 * 0.2)),
+                    FLOWERS[(index + number) % #FLOWERS + 1], Enum.Material.SmoothPlastic).Shape = Enum.PartType.Ball
+            end
+        end
     elseif wall.Kind == "GlassWall" then
         piece(0, 0.5, WALL_THICKNESS)
         piece(7.8, WALL_HEIGHT, WALL_THICKNESS)
@@ -266,16 +410,37 @@ local function drawWall(folder, base, wall, index, ends, hasRoof)
                 BULBS[(index + number) % #BULBS + 1], Enum.Material.Neon)
 
             if number == 2 and index % 3 == 0 then
-                local light = Instance.new("PointLight")
-                light.Color = Color3.fromRGB(255, 216, 160)
-                light.Range = 12
-                light.Parent = bulb
+                light(bulb, 12)
             end
         end
 
         for side, isEnd in ipairs(ends) do
             if isEnd then
                 extra({ 0.24, 7.8, 0.24 }, CFrame.new(side == 1 and -0.9 or 0.9, 3.9, 0), TRIM, Enum.Material.Wood)
+            end
+        end
+    elseif wall.Kind == "HangingLamps" then
+        local top = WALL_HEIGHT - 0.1
+
+        extra({ 0.06, top - 7.6, 0.06 }, CFrame.new(0, (top + 7.6) / 2, 0), TRIM, Enum.Material.Metal)
+        extra({ 0.5, 0.3, 0.5 }, CFrame.new(0, 7.65, 0), color, material)
+        extra({ 1.1, 0.4, 1.1 }, CFrame.new(0, 7.3, 0), color, material)
+
+        local bulb = extra({ 0.6, 0.6, 0.6 }, CFrame.new(0, 7, 0), LAMP, Enum.Material.Neon)
+        bulb.Shape = Enum.PartType.Ball
+
+        if index % 2 == 0 then
+            light(bulb, 14)
+        end
+
+        -- Without a ceiling they hang from a beam.
+        if not hasRoof then
+            extra({ 2, 0.2, 0.2 }, CFrame.new(0, top, 0), TRIM, Enum.Material.Wood)
+
+            for side, isEnd in ipairs(ends) do
+                if isEnd then
+                    extra({ 0.24, top, 0.24 }, CFrame.new(side == 1 and -0.9 or 0.9, top / 2, 0), TRIM, Enum.Material.Wood)
+                end
             end
         end
     else
@@ -300,7 +465,7 @@ local function drawWall(folder, base, wall, index, ends, hasRoof)
     end
 
     -- Skirting board
-    if wall.Kind == "Wall" or wall.Kind == "Window" then
+    if wall.Kind == "Wall" or wall.Kind == "LampWall" or window then
         piece(0, 0.35, WALL_THICKNESS + 0.12, TRIM, Enum.Material.Wood)
     end
 end
@@ -356,9 +521,11 @@ local function drawWalls(model, building)
         piece:SetAttribute("Storey", (LayoutRules.SplitZ(z)))
         piece.Parent = folder
 
-        local hasRoof = roofs[x .. "," .. z] or roofs[side == "N" and x .. "," .. z - 1 or x - 1 .. "," .. z]
+        local isInside = roofs[x .. "," .. z]
+        local isInsideBefore = roofs[side == "N" and x .. "," .. z - 1 or x - 1 .. "," .. z]
 
-        drawWall(piece, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) }, hasRoof)
+        drawWall(piece, base, wall, side == "N" and x or z, { isEnd(-1), isEnd(1) }, isInside or isInsideBefore,
+            isInsideBefore and not isInside and 1 or -1)
     end
 
     Npc.LetThrough(folder)

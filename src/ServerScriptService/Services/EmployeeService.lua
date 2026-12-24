@@ -27,12 +27,13 @@ local EmployeeService = {}
 
 local WALK_SPEED = 11
 local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
-local SECONDS_PER_DISH = 45 -- with walking, at normal speed
+local SECONDS_PER_DISH = 55 -- with walking, at normal speed
 local BURNT_QUALITY = 0.15
 local PAY_SECONDS = 15 -- wages are for a minute, but paid in small parts
 local CARRY_ANIMATION = "rbxassetid://507768375"
 
--- A player who cooks well is faster than a chef.
+-- A player who cooks well is much faster than a chef.
+local PACE = 1.35 -- times the seconds below
 local WORK = {
     Bills = { Seconds = 1, Text = "📝 Reading the bill" },
     Storage = { Seconds = 3, Text = "🧺 Getting ingredients", Sound = "OpenFridge" },
@@ -114,7 +115,7 @@ local function doWork(worker, name, station, method)
         Sounds.Cook(station, method)
     end
 
-    task.wait(WORK[name].Seconds / EmployeeRules.GetStats(worker.Employee).Speed
+    task.wait(WORK[name].Seconds * PACE / EmployeeRules.GetStats(worker.Employee).Speed
         / (station and station:GetAttribute("Speed") or 1))
 
     if method then
@@ -397,7 +398,12 @@ local function work(model, profile, employee, index)
     while npc:IsDescendantOf(Workspace) and isEmployed(profile, employee) and employee.Roles.Chef == isChef do
         humanoid.WalkSpeed = WALK_SPEED * EmployeeRules.GetStats(employee).Speed
 
-        local success, isDone = pcall(doNextJob, worker)
+        -- Without money nobody works, but they stay and wait for it.
+        local success, isDone = true, false
+
+        if not employee.IsUnpaid then
+            success, isDone = pcall(doNextJob, worker)
+        end
 
         if not success then
             warn("[Employee]", isDone)
@@ -405,12 +411,12 @@ local function work(model, profile, employee, index)
             EmployeeRules.OnJobDone(employee)
         end
 
-        if not employee.Roles.Cashier then
+        if employee.IsUnpaid or not employee.Roles.Cashier then
             leaveTill(worker)
         end
 
         local _, face = EmployeeRules.GetMood(employee)
-        Npc.Say(npc, employee.Name .. " " .. face)
+        Npc.Say(npc, employee.Name .. " " .. (employee.IsUnpaid and "💸 No pay, no work!" or face))
         task.wait(1)
     end
 
@@ -435,9 +441,12 @@ end
 
 -- From the till, or else from the owner's wallet
 local function payWage(profile, ownerProfile, employee)
-    employee.Owed = (employee.Owed or 0) + employee.Wage * PAY_SECONDS / 60
+    -- Below 0 is what was paid in advance.
+    if not employee.IsUnpaid then
+        employee.Owed = (employee.Owed or 0) + employee.Wage * PAY_SECONDS / 60
+    end
 
-    local amount = math.floor(employee.Owed)
+    local amount = math.max(0, math.floor(employee.Owed))
     local business = profile.Business
 
     if business.Balance >= amount then
@@ -446,7 +455,6 @@ local function payWage(profile, ownerProfile, employee)
         ownerProfile.Economy.Cash -= amount
     else
         employee.IsUnpaid = true
-        employee.Owed = 0
         return
     end
 
