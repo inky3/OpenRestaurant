@@ -761,6 +761,18 @@ local function addLight(part, color, range)
     light.Parent = part
 end
 
+-- The rest of these two is in CozyModels2.
+local function lampOf(size, y, color)
+    return function()
+        local model = Instance.new("Model")
+        addLight(ball(model, size, { 0, y, 0 }, color, Material.Neon), color, 14)
+        return model
+    end
+end
+
+Furniture.MushroomLamp = lampOf(0.6, 2, Color3.fromRGB(255, 176, 120))
+Furniture.CloudLamp = lampOf(0.6, 3.5, Color3.fromRGB(255, 240, 200))
+
 function Furniture.Candles()
     local model = Instance.new("Model")
 

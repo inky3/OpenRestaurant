@@ -224,6 +224,7 @@ function methods:LogOnboardingFunnelStepEvent(p, step, name)
     table.insert(funnel[p.Name], name)
 end
 function methods:RegisterCollisionGroup() end
+function methods:IsServer() return true end
 function methods:CollisionGroupSetCollidable() end
 workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
@@ -257,6 +258,7 @@ function methods:UpdateAsync(k, change)
     return clone(v)
 end
 
+local lastFocus = {}
 local lastToast, lastStatus, lastBills, lastTill, lastApplicant = {}, {}, {}, {}, {}
 local flights, lastCase, firstTimes = {}, {}, {}
 function methods:FireAllClients(kind, data)
@@ -264,7 +266,7 @@ function methods:FireAllClients(kind, data)
     table.insert(flights, data)
 end
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {}, Applicant = lastApplicant, OpenCase = lastCase, FirstTime = firstTimes })[kind][p] = kind == "OpenBills" and data.Bills or data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = lastFocus, Applicant = lastApplicant, OpenCase = lastCase, FirstTime = firstTimes })[kind][p] = kind == "OpenBills" and data.Bills or data
     if kind == "OpenBills" then lastTill[p] = data.Till end
 end
 
@@ -290,7 +292,7 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildBill", "BuildCatalog", "CozyData", "CozyModels", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "InviteFriends", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "Rankings", "SkillCheck" }) do
+for _, name in ipairs({ "BuildBill", "BuildCatalog", "CozyData", "CozyData2", "CozyModels", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "InviteFriends", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "Rankings", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
@@ -385,6 +387,13 @@ local function use(p, step, owner)
     local station = station(owner or p, step)
     p.Character:PivotTo(CFrame.new(station.Position))
     station.StationPrompt.Triggered:Fire(p)
+    -- The cards: one tap, or all of them for a plate
+    for _, line in ipairs(step ~= "Storage" and lastStatus[p] and lastStatus[p].Bill and lastStatus[p].Bill.Lines or {}) do
+        if line.Place == step then
+            services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, "AddItem", line.Id)
+            if step ~= "Plate" then break end
+        end
+    end
 end
 local function send(p, action, value) services.ReplicatedStorage.KitchenEvent.OnServerEvent:Fire(p, action, value) end
 local function useAt(p, owner, step, special)
@@ -427,7 +436,10 @@ local function cookBill(p, owner)
         actions = actions + 1
         assert(actions < 100, "the guide goes in circles at " .. tostring(step(p)))
         local current, special = step(p), lastStatus[p].Bill.Special
-        if lastStatus[p].Bill.Text:find("green zone") then
+        if current == "Storage" then
+            useAt(p, owner, "Storage", special)
+            if not special then send(p, "TakeAll") end
+        elseif lastStatus[p].Bill.Text:find("green zone") then
             local s = station(owner, current, special)
             p.Character:PivotTo(CFrame.new(s.Position))
             useAt(p, owner, current, special) -- takes the food off when it is ready
@@ -537,7 +549,7 @@ do
     assert(change({ Price = 57, Name = "Soup", Method = "Boil", Ingredients = { { IngredientId = "rice", Quantity = 2 } } }))
     local soup = data(ink).Menu[1]
     assert(#data(ink).Menu == 1 and soup.Name == "Soup" and soup.Price == 57 and #soup.Ingredients == 1 and soup.RecipeId == recipeId)
-    assert(#soup.Steps == 2 and soup.Steps[1]:find("Boil on the stove for"))
+    assert(#soup.Steps == 3 and soup.Steps[2]:find("Boil on the stove for"))
     assert(change({ Name = "Coffee", Method = "Fresh", Ingredients = { { IngredientId = "coffee", Quantity = 1 } } }))
     assert(data(ink).Menu[1].Method == "Brew", "coffee is always brewed")
     local wallet = require(folder.PlayerProfileService):GetProfile(ink).Economy
@@ -569,12 +581,15 @@ assert(lastToast[ink]:find("bill"), "no cooking without a bill")
 send(ink, "TakeBill", 1)
 assert(not lastStatus[ink].Bill, "bills are only at the cashier")
 takeBill(ink, ink)
-assert(step(ink) == "Prep" and #lastStatus[ink].Bill.Lines == 4)
+assert(step(ink) == "Storage" and #lastStatus[ink].Bill.Lines == 4)
+use(ink, "Prep")
 send(ink, "AddItem", "chicken")
-assert(not lastStatus[ink].Holding, "the cards are only at a station")
+assert(not lastStatus[ink].Holding and lastToast[ink]:find("fridge"), "first take it from the fridge")
 send(ink, "TakeIngredient", "rice")
 assert(not lastStatus[ink].Holding, "food is only at the fridge")
+lastFocus[ink] = nil
 use(ink, "Storage")
+assert(not lastFocus[ink], "the close-up view would close the fridge")
 for _, bad in ipairs({ "gold", 5, {} }) do send(ink, "TakeIngredient", bad) end
 assert(not lastStatus[ink].Holding)
 customer = nil
@@ -675,7 +690,7 @@ run(60)
 use(ink, "Stove")
 assert(lastStatus[ink].Holding and lastStatus[ink].Bill.Text:find("burnt"), lastStatus[ink].Bill.Text)
 send(ink, "ThrowAway")
-assert(step(ink) == "Prep", "start again")
+assert(step(ink) == "Storage", "start again")
 run(9)
 assert(not station(ink, "Stove").Fry.Playing, "an empty pan is quiet")
 useAt(stranger, ink, "Stove")
@@ -953,7 +968,7 @@ do
     root:SetAttribute("MoveTo", { Position = oldGoal.Position, Rotation = any })
     CFrame.new = function(p) return setmetatable({ Position = p }, { __mul = function(a) return a end }) end
     function methods:GetService(name)
-        if name == "RunService" then return { RenderStepped = connect } end
+        if name == "RunService" then return { RenderStepped = connect, IsServer = function() return true end } end
         if name == "CollectionService" then return { GetInstanceAddedSignal = function() return signal() end, GetTagged = function() return { fake } end } end
         return oldGet(self, name)
     end
@@ -1918,7 +1933,7 @@ do
     assert(rules.GetGuide(bread, places, { Mixer = true }) == "Stove")
     places.Hands = {}
     at, text, lines, special = rules.GetGuide(bread, places, { Mixer = true })
-    assert(at == "Prep" and special == "Mixer" and lines[1].IsMissing, "flour goes from the fridge into the mixer")
+    assert(at == "Storage" and special == nil and lines[1].IsMissing, "flour comes from the fridge")
 end
 
 -- Several bills at once, in the order they were picked
@@ -2008,7 +2023,7 @@ do
     assert(not (lastStatus[baker] or {}).Bill)
     local stock = profile.Inventory.Ingredients[food.Ingredients[1].IngredientId]
     send(baker, "CookForCase", food.RecipeId)
-    assert(lastStatus[baker].Bill.Step == "Prep" and not lastStatus[baker].Bill.SecondsLeft)
+    assert(lastStatus[baker].Bill.Step == "Storage" and not lastStatus[baker].Bill.SecondsLeft)
     local flown = #flights
     local actions = 0
     while step(baker) ~= "Case" do
@@ -2016,6 +2031,7 @@ do
         assert(actions < 100, step(baker))
         local current, special = step(baker), lastStatus[baker].Bill.Special
         useAt(baker, baker, current, special)
+        if current == "Storage" and not special then send(baker, "TakeAll") end
         send(baker, "AddItem", "gold") send(baker, "AddItem", 5)
         for _, line in ipairs(lastStatus[baker].Bill.Lines) do if line.Place == current then send(baker, "AddItem", line.Id) end end
         if step(baker) == current and lastStatus[baker].Bill.Text:find("green zone") then press(baker, station(baker, current, special), 100) end
@@ -2089,7 +2105,7 @@ local function seatSpots(entry)
     return spots
 end
 for _, item in ipairs(require(shared.FurnitureCatalog).All) do
-    assert(item.Template or require(shared.PartModels).Furniture[item.Id], item.Id .. " looks like nothing")
+    assert(item.Template or item.Group == "Cozy" or require(shared.PartModels).Furniture[item.Id], item.Id .. " looks like nothing")
     assert(not item.Seats or item.Template or #SEATS[item.Id] == item.Seats, item.Id)
     for turn = 0, 3 do
         local entry = { Uid = 1, Id = item.Id, X = 8, Z = 8, R = turn }
@@ -2337,5 +2353,9 @@ assert(taste("Fresh", "chicken", "basil") == 1, "raw chicken is terrible")
 
 for id in pairs(require(shared.PartModels).Food) do assert(require(shared.IngredientCatalog).Get(id)) end
 for _, item in ipairs(require(shared.IngredientCatalog).All) do assert(#require(shared.PartModels).Food[item.Id]():GetChildren() > 0 and #require(shared.PartModels).Raw[item.Id]():GetChildren() > 0) end
+
+-- The cozy decoration is only for sale once its models are imported.
+assert(services.ReplicatedStorage.FurnitureModels:FindFirstChild("Lantern") and not services.ReplicatedStorage.FurnitureModels:FindFirstChild("Teddy"))
+for _, item in ipairs(require(shared.FurnitureCatalog).All) do assert(item.Group ~= "Cozy" or require(shared.CozyData2)["Furniture_" .. item.Id], item.Id) end
 
 realPrint("game_flow: all checks passed")

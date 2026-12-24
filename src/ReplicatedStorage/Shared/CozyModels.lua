@@ -1,24 +1,26 @@
 
 -- The smooth models. They are meshes, so they have to be imported once in Studio:
--- CozyModels.fbx becomes a model with that name. Without it the game shows the models
--- that PartModels builds from blocks. CozyData has the size and place of every mesh.
+-- CozyModels.fbx and CozyModels2.fbx become models with those names. Without them the game
+-- shows the models that PartModels builds from blocks. The data has the size and place of
+-- every mesh.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local CozyData = require(script.Parent.CozyData)
+local SOURCES = { -- the later ones win
+    { Name = "CozyModels", Data = require(script.Parent.CozyData) },
+    { Name = "CozyModels2", Data = require(script.Parent.CozyData2) },
+}
 
 local CozyModels = {}
-
-local NAME = "CozyModels"
 
 -- People walk through these.
 local OPEN = { Furniture_FlowerArch = true, Furniture_Torii = true, Furniture_Parasol = true, Furniture_PaperUmbrella = true }
 
-local meshes -- [name] = MeshPart
-local turn -- how the whole import was turned
+local found -- [name] = { Mesh, Data, Turn }, Turn is how the whole import was turned
 
 -- The importer may turn everything. Three small markers in the file show how.
-local function getTurn()
+local function getTurn(meshes)
     local origin, right, up = meshes.Marker_O, meshes.Marker_X, meshes.Marker_Y
 
     if not origin or not right or not up then
@@ -29,34 +31,46 @@ local function getTurn()
 end
 
 local function load()
-    local folder = ReplicatedStorage:FindFirstChild(NAME) or Workspace:FindFirstChild(NAME)
+    local all = {}
 
-    if not folder then
-        return
-    end
+    for _, source in ipairs(SOURCES) do
+        local folder = ReplicatedStorage:FindFirstChild(source.Name) or Workspace:FindFirstChild(source.Name)
+        local meshes = {}
 
-    -- The importer leaves it in the world.
-    if folder.Parent == Workspace then
-        folder.Parent = ReplicatedStorage
-    end
+        -- The importer leaves it in the world.
+        if folder and folder.Parent == Workspace then
+            folder.Parent = ReplicatedStorage
+        end
 
-    meshes = {}
+        for _, part in ipairs(folder and folder:GetDescendants() or {}) do
+            if part:IsA("MeshPart") then
+                meshes[part.Name] = part
+            end
+        end
 
-    for _, part in ipairs(folder:GetDescendants()) do
-        if part:IsA("MeshPart") then
-            meshes[part.Name] = part
+        local turn = getTurn(meshes)
+
+        for name, data in pairs(source.Data) do
+            if meshes[name] then
+                all[name] = { Mesh = meshes[name], Data = data, Turn = turn }
+            end
         end
     end
 
-    turn = getTurn()
+    return all
 end
 
 function CozyModels.Has(name)
-    if not meshes then
-        load()
+    if found then
+        return found[name] ~= nil
     end
 
-    return meshes ~= nil and meshes[name] ~= nil and CozyData[name] ~= nil
+    local all = load()
+
+    -- A player who is still joining may only have some of them yet.
+    found = (RunService:IsServer() or game:IsLoaded()) and all or nil
+
+    return all[name] ~= nil
 end
 
 local function isSolid(part)
@@ -71,12 +85,13 @@ function CozyModels.Dress(model, name)
         return model
     end
 
-    local data = CozyData[name]
-    local mesh = meshes[name]:Clone()
+    local entry = (found or load())[name]
+    local data = entry.Data
+    local mesh = entry.Mesh:Clone()
 
     -- The importer decides about the scale, so the size comes from the data.
     mesh.Size = mesh.Size * (Vector3.new(data[1], data[2], data[3]).Magnitude / mesh.Size.Magnitude)
-    mesh.CFrame = CFrame.new(data[4], data[5], data[6]) * turn:Inverse() * mesh.CFrame.Rotation
+    mesh.CFrame = CFrame.new(data[4], data[5], data[6]) * entry.Turn:Inverse() * mesh.CFrame.Rotation
     mesh.Color = Color3.new(1, 1, 1) -- the colors are in the mesh
     mesh.Material = Enum.Material.SmoothPlastic
     mesh.Anchored = true

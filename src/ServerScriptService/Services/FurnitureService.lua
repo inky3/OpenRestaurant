@@ -57,6 +57,8 @@ local function buildItem(item, tier)
         built = PartModels.Furniture[item.Id]()
     elseif isCozy then
         built = CozyModels.Dress(Instance.new("Model"), "Furniture_" .. item.Id)
+    elseif not item.Template then
+        built = PartModels.Furniture.Barrel() -- the import is gone, but somebody has bought it
     else
         built = cloneTemplate(item.Template, item.Scale, item.Yaw)
     end
@@ -86,9 +88,11 @@ function FurnitureService:Init()
     folder.Name = "FurnitureModels"
 
     for _, item in ipairs(FurnitureCatalog.All) do
-        local built = buildItem(item)
-        built.Name = item.Id
-        built.Parent = folder
+        if item.Group ~= "Cozy" or CozyModels.Has("Furniture_" .. item.Id) then
+            local built = buildItem(item)
+            built.Name = item.Id
+            built.Parent = folder
+        end
     end
 
     folder.Parent = ReplicatedStorage

@@ -221,8 +221,8 @@ local function sendStatus(player)
     local status = { Holding = #cook.Items > 0 or cook.Plate ~= nil }
     local order = cook.Order
 
-    -- For the fridge window, and for the cards in the close-up view
-    if cook.Station and cook.Station:IsDescendantOf(Workspace) then
+    -- For the fridge window
+    if cook.Station and cook.Station:GetAttribute("Step") == "Storage" and cook.Station:IsDescendantOf(Workspace) then
         local profile = getProfile(getModel(cook.Station))
         status.Stock = Stock.Of(profile)
         status.OnMenu = {}
@@ -470,6 +470,13 @@ local function takeIngredient(player, id)
         return
     end
 
+    local special = IngredientCatalog.Get(id).Special
+
+    if special == "DisplayCase" and getSpecials(getModel(getCook(player).Station))[special] then
+        toast(player, "Take that from the cake cabinet")
+        return
+    end
+
     local problem = addToHands(getCook(player), id)
 
     if problem then
@@ -493,12 +500,11 @@ local function takeAll(player)
     end
 
     local _, _, lines = getGuide(player)
-    local special = cook.Station:GetAttribute("Special")
     local count = 0
     local problem
 
     for _, line in ipairs(lines) do
-        if line.IsMissing and (not special or IngredientCatalog.Get(line.Id).Special == special) then
+        if line.IsMissing and line.Special == cook.Station:GetAttribute("Special") then
             local lineProblem = addToHands(cook, line.Id)
 
             problem = problem or lineProblem
@@ -590,9 +596,7 @@ local function askForCut(station)
         station:GetAttribute("Special") == "Mixer" and "Mix!" or station:GetAttribute("Special") == "Grinder" and "Grind!" or "Cut!")
 end
 
--- Puts the next uncut food on the board. If there is only food for another station, it
--- returns the name of that one.
--- Does the player's bill need something at this station now?
+-- Does the player hold something on the bill that goes in here next?
 local function isWanted(player, station)
     local order = getCook(player).Order
 
@@ -600,11 +604,19 @@ local function isWanted(player, station)
         return false
     end
 
-    local step, _, _, special = getGuide(player)
+    local _, _, lines = getGuide(player)
 
-    return step == station:GetAttribute("Step") and special == station:GetAttribute("Special")
+    for _, line in ipairs(lines) do
+        if not line.IsMissing and line.Place == station:GetAttribute("Step") and line.Special == station:GetAttribute("Special") then
+            return true
+        end
+    end
+
+    return false
 end
 
+-- Puts the next uncut food on the board. If there is only food for another station, it
+-- returns the name of that one.
 -- id: only this ingredient, or nil for the first one that fits
 local function fillBoard(player, station, id)
     local cook = getCook(player)
@@ -645,7 +657,7 @@ local function chop(player, station, pressedAt, id)
         if boards[station] then
             Sounds.Play(station, "PickUp")
             updateHands(player)
-        elseif other or not isWanted(player, station) then
+        else
             toast(player, other and "Use the " .. other .. " for that" or "You have nothing to cut")
         end
 
@@ -962,7 +974,7 @@ local function useStove(player, station, pressedAt, id)
         toast(player, "This dish is served fresh, without cooking")
     elseif unchopped then
         toast(player, (unchopped.Id == "flour" and "Mix the " or "Chop the ") .. IngredientCatalog.Get(unchopped.Id).Name:lower() .. " first")
-    elseif not isWanted(player, station) then
+    else
         toast(player, "You have nothing to cook")
     end
 end
@@ -1098,16 +1110,17 @@ local function showPlate(player, station)
 
     DishModel.ShowOn(station, {}, getPanOffset(station))
 
-    if cook.Plate and isWanted(player, station) then
+    if cook.Plate and getGuide(player) == "Plate" then
         DishModel.PutDown(station.Food, cook.Plate, nil, station.CFrame * getPanOffset(station), SCALE * 0.7)
     end
 end
 
-local function putOnPlate(player, station)
+-- id: only this ingredient, or nil for everything that is prepared
+local function putOnPlate(player, station, id)
     local cook = getCook(player)
     local recipe = cook.Order and cook.Order.Recipe
     local plate = cook.Plate or {}
-    local left = {}
+    local left, moved = {}, {}
 
     for _, item in ipairs(cook.Items) do
         local isWanted = not recipe
@@ -1116,12 +1129,11 @@ local function putOnPlate(player, station)
             isWanted = isWanted or wanted.IngredientId == item.Id
         end
 
-        table.insert(isWanted and (not recipe or KitchenRules.IsPrepared(recipe, item)) and plate or left, item)
+        table.insert(isWanted and (not id or item.Id == id) and (not recipe or KitchenRules.IsPrepared(recipe, item))
+            and moved or left, item)
     end
 
-    if #left == #cook.Items and isWanted(player, station) then
-        return -- they pick from the cards
-    elseif #left == #cook.Items then
+    if #moved == 0 then
         local _, text = nil, "You have no food to put on a plate"
 
         if recipe then
@@ -1132,7 +1144,11 @@ local function putOnPlate(player, station)
         return
     end
 
-    fly(cook.Items, getRoot(player), station)
+    for _, item in ipairs(moved) do
+        table.insert(plate, item)
+    end
+
+    fly(moved, getRoot(player), station)
     cook.Items = left
     cook.Plate = plate
     Sounds.Play(station, "Plate")
@@ -1280,6 +1296,8 @@ local function onStation(player, station, pressedAt)
         Sounds.Play(station, "OpenFridge")
         sendStatus(player)
         event:FireClient(player, "OpenFridge")
+    elseif not pressedAt and not boards[station] and isWanted(player, station) then
+        Sounds.Play(station, "PickUp") -- they pick from the cards, see addItem
     elseif step == "Prep" then
         chop(player, station, pressedAt)
     elseif step == "Stove" then
@@ -1298,8 +1316,7 @@ local function onStation(player, station, pressedAt)
     end
 end
 
--- A card in the close-up view: from the hands or the fridge into the pan, on the board or
--- on the plate.
+-- A card in the close-up view: from the hands into the pan, on the board or on the plate.
 local function addItem(player, id)
     local cook = getCook(player)
     local station = cook.Station
@@ -1321,15 +1338,8 @@ local function addItem(player, id)
     if not line then
         toast(player, "That is not in this dish")
         return
-    elseif line.Place ~= step or not isWanted(player, station) then
+    elseif line.Place ~= step or line.Special ~= station:GetAttribute("Special") then
         toast(player, line.Place and "First " .. line.State or "That is already done")
-        return
-    end
-
-    local problem = line.IsMissing and addToHands(cook, id)
-
-    if problem then
-        toast(player, problem)
         return
     end
 
@@ -1338,7 +1348,7 @@ local function addItem(player, id)
     elseif step == "Stove" then
         useStove(player, station, nil, id)
     else
-        putOnPlate(player, station)
+        putOnPlate(player, station, id)
     end
 
     sendStatusToKitchen(model)

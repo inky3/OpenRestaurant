@@ -255,11 +255,10 @@ end
 -- of items. has: { [special station] = true } for those in this restaurant.
 -- Returns the step, a sentence, one line per ingredient, and the special station for the
 -- step, or nil for the ordinary one. A line is { Id, Name, State, Done, IsMissing, Prep, Heat,
--- Place, OnBoard }: Prep and Heat are if it has to be cut and cooked at all, and Place is the step
--- where it goes in next, or nil while it is there. Nobody has to walk to the fridge: at a
--- station they add what is in their hands, and also what is still in the fridge.
+-- Place, Special, OnBoard }: Prep and Heat are if it has to be cut and cooked at all, and Place
+-- and Special are the station where it goes next, or nil while it is there.
 function KitchenRules.GetGuide(recipe, places, has)
-    local todo = { Chop = {}, Heat = {}, Plate = {} }
+    local todo = { Take = {}, Chop = {}, Heat = {}, Plate = {} }
     local lines = {}
     local onBoard, inPan, withFriend, isBurnt
     local cooker = KitchenRules.GetSpecial(recipe, "Stove")
@@ -283,15 +282,20 @@ function KitchenRules.GetGuide(recipe, places, has)
             line.State, inPan = "cooking", true
         elseif not item and find(places.Friends, id) then
             line.State, withFriend = "a friend has it", true
+        elseif not item then
+            -- Beans and flour come from the fridge; their special station is for later.
+            job.Special = not ingredient.Chop and not ingredient.Mix and job.Special or nil
+            line.IsMissing, line.Place, line.Special = true, "Storage", job.Special
+            line.State = job.Special and "take it from the cake cabinet" or "take it from the fridge"
+            table.insert(todo.Take, job)
         else
-            isBurnt = isBurnt or item ~= nil and item.Heat >= BURNT
-            line.IsMissing = item == nil
+            isBurnt = isBurnt or item.Heat >= BURNT
 
-            if line.Prep and not (item and item.Chopped) then
-                line.State, line.Place = getCutVerb(id, 1) .. " it", "Prep"
+            if line.Prep and not item.Chopped then
+                line.State, line.Place, line.Special = getCutVerb(id, 1) .. " it", "Prep", job.Special
                 table.insert(todo.Chop, job)
-            elseif line.Heat and not (item and item.Heat >= READY) then
-                line.State, line.Place = recipe.Method:lower() .. " it", "Stove"
+            elseif line.Heat and item.Heat < READY then
+                line.State, line.Place, line.Special = recipe.Method:lower() .. " it", "Stove", cooker
                 table.insert(todo.Heat, job)
             else
                 line.State, line.Place = "put it on a plate", "Plate"
@@ -317,6 +321,9 @@ function KitchenRules.GetGuide(recipe, places, has)
 
     if isBurnt then
         return nil, "It is burnt! THROW IT AWAY and start again, or plate it for half the price", lines
+    elseif #todo.Take > 0 then
+        local names, special = getJobs(todo.Take)
+        return "Storage", "Take: " .. names, lines, special
     elseif onBoard then
         return "Prep", "Hit the gold or the green zone: " .. onBoard.Name, lines, onBoard.Special
     elseif #todo.Chop > 0 then
@@ -341,7 +348,7 @@ end
 
 -- How to make a dish, for the recipe book: a list of sentences. See GetGuide for has.
 function KitchenRules.Describe(recipe, has)
-    local cut, heat = {}, {}
+    local take, cut, heat = {}, {}, {}
     local steps = {}
 
     local function add(list, key, item)
@@ -353,6 +360,8 @@ function KitchenRules.Describe(recipe, has)
         local ingredient = IngredientCatalog.Get(item.IngredientId)
         local special = has[ingredient.Special or ""] and ingredient.Special or nil
 
+        add(take, not ingredient.Chop and not ingredient.Mix and special or "Fridge", item)
+
         if KitchenRules.NeedsPrep(item.IngredientId, has) then
             add(cut, special or "PrepCounter", item)
         end
@@ -363,6 +372,7 @@ function KitchenRules.Describe(recipe, has)
     end
 
     for _, step in ipairs({
+        { "Take from the ", take.Fridge, "Fridge" }, { "Take from the ", take.DisplayCase, "DisplayCase" },
         { "Cut at the ", cut.PrepCounter, "PrepCounter" }, { "Grind in the ", cut.Grinder, "Grinder" },
         { "Mix in the ", cut.Mixer, "Mixer" },
     }) do

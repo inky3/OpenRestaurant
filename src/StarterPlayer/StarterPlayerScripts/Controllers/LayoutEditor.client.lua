@@ -41,7 +41,7 @@ local TABS = {
 }
 
 -- What the Decoration tab can show, see Group in FurnitureCatalog
-local GROUPS = { "All", "Lights", "Plants", "Chairs", "Japan", "More" }
+local GROUPS = { "All", "Cozy", "Lights", "Plants", "Chairs", "Japan", "More" }
 
 local editing = false
 local busy = false
@@ -912,7 +912,7 @@ local function addFurnitureCards(category)
     local pictures = ReplicatedStorage:WaitForChild("FurnitureModels")
 
     for _, item in ipairs(FurnitureCatalog.All) do
-        if item.Category == category
+        if item.Category == category and pictures:FindFirstChild(item.Id) -- see "Cozy" in FurnitureCatalog
             and (category ~= "Decor" or openGroup == "All" or openGroup == (item.Group or "More")) then
             local isLocked = (item.Level or 1) > restaurant.Building.Level
 

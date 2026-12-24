@@ -872,9 +872,9 @@ useButton.Modal = true
 FitScreen(useButton)
 useButton.Visible = false
 
--- The cards on the left: what goes in here next, and the rest of the menu. They fall into
+-- The cards on the left: what is in their hands, first what goes in here next. They fall into
 -- the pan, on the board or on the plate. The slots at the bottom show what is in already.
-local CARD, CARD_GAP, MAX_CARDS = 84, 8, 9
+local CARD, CARD_GAP = 84, 8
 local SLOT = 56
 local KEYS = { Prep = "Prep", Stove = "Heat" } -- of the lines that belong to a step
 local ingredientsById = {}
@@ -915,10 +915,14 @@ round(slots, 14)
 create("UIStroke", { Color = Color3.fromRGB(104, 164, 108), Thickness = 3 }, slots)
 FitScreen(slots)
 
-local function addCard(id, line, order)
+local function isNextHere(line)
+    return line.Place == focus:GetAttribute("Step") and line.Special == focus:GetAttribute("Special")
+end
+
+local function addCard(line, order)
+    local id = line.Id
     local ingredient = ingredientsById[id]
-    local left = status.Stock and status.Stock[id] or 0
-    local isNext = line ~= nil and line.Place == focus:GetAttribute("Step")
+    local isNext = isNextHere(line)
     local card = makeButton(ingredient.Name, UDim2.new(), isNext and Color3.fromRGB(255, 246, 226) or Color3.fromRGB(120, 112, 140), cards, function()
         event:FireServer("AddItem", id)
     end)
@@ -937,9 +941,9 @@ local function addCard(id, line, order)
     FoodPicture(card, id, UDim2.new(1, -8, 1, -20), UDim2.fromOffset(4, 0))
 
     local badge = makeLabel({
-        Name = "Count", Text = line and line.Place and not line.IsMissing and "✋" or tostring(left), TextSize = 14,
+        Name = "Count", Text = line.Name:match("x%d+$"), TextSize = 14,
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -10, 0, 10), Size = UDim2.fromOffset(38, 24),
-        BackgroundColor3 = left == 0 and RED or Color3.fromRGB(176, 104, 66), ZIndex = 3,
+        BackgroundColor3 = Color3.fromRGB(176, 104, 66), ZIndex = 3,
     }, card)
     round(badge, 12)
 end
@@ -956,18 +960,18 @@ local function showCookView()
     local data = status.Bill
     local step = focus and focus:GetAttribute("Step")
     local todo, rest, mine = {}, {}, {}
-    local isOnBill = {}
     local isCutting = false
 
     clear(cards)
     clear(slots)
 
     for _, line in ipairs(data and data.Lines or {}) do
-        isOnBill[line.Id] = true
         isCutting = isCutting or line.OnBoard
 
-        if line.Place == step then
+        if focus and isNextHere(line) then
             table.insert(todo, line)
+        elseif line.Place and not line.IsMissing then
+            table.insert(rest, line)
         end
 
         if step == "Plate" or line[KEYS[step]] then
@@ -976,8 +980,7 @@ local function showCookView()
     end
 
     -- While a skill check is on, there is only the board or the pan.
-    isAdding = focus ~= nil and #todo > 0 and data.Step == step and data.Special == focus:GetAttribute("Special")
-        and not isCutting
+    isAdding = #todo > 0 and not isCutting
     cookView.Visible = isAdding
     throwButton.Visible = status.Holding and not isAdding -- it is in the same place
 
@@ -986,14 +989,11 @@ local function showCookView()
     end
 
     for index, line in ipairs(todo) do
-        addCard(line.Id, line, index)
+        addCard(line, index)
     end
 
-    for _, ingredient in ipairs(IngredientCatalog.All) do
-        if status.OnMenu and status.OnMenu[ingredient.Id] and not isOnBill[ingredient.Id] and #todo + #rest < MAX_CARDS then
-            table.insert(rest, ingredient.Id)
-            addCard(ingredient.Id, nil, #todo + #rest)
-        end
+    for index, line in ipairs(rest) do
+        addCard(line, #todo + index)
     end
 
     local width = #mine * (SLOT + 8) + 60 + 84
@@ -1001,8 +1001,8 @@ local function showCookView()
     slots.Size = UDim2.fromOffset(width, 84)
 
     for index, line in ipairs(mine) do
-        local isIn = step == "Plate" and line.Done or step == "Stove" and line.Place ~= "Stove" and line.Place ~= "Prep"
-            or step == "Prep" and line.Place ~= "Prep"
+        local isIn = step == "Plate" and line.Done or step ~= "Plate" and not line.IsMissing
+            and line.Place ~= "Prep" and (step == "Prep" or line.Place ~= "Stove")
         local slot = create("Frame", {
             Name = "Slot_" .. line.Id, Position = UDim2.fromOffset(12 + (index - 1) * (SLOT + 8), 14), Size = UDim2.fromOffset(SLOT, SLOT),
             BackgroundColor3 = isIn and Color3.fromRGB(255, 246, 226) or Color3.fromRGB(120, 176, 124),
@@ -1130,7 +1130,7 @@ task.spawn(function()
 
         if focus and os.clock() - focusAt > 0.5 then
             local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            local isDone = status.Bill and (status.Bill.Step ~= focus:GetAttribute("Step")
+            local isDone = not isAdding and status.Bill and (status.Bill.Step ~= focus:GetAttribute("Step")
                 or status.Bill.Special ~= focus:GetAttribute("Special"))
 
             if isDone or not humanoid or humanoid.Health <= 0 or not focus:IsDescendantOf(Workspace)
@@ -1156,19 +1156,10 @@ event.OnClientEvent:Connect(function(kind, data)
         end
 
         if window.Visible and openWindow == "Fridge" then
-            -- Close by itself when everything on the bill is taken.
-            local isMissing = false
-
-            for _, line in ipairs(data.Bill and data.Bill.Lines or {}) do
-                isMissing = isMissing or line.IsMissing
-            end
-
-            if data.Bill and not isMissing then
-                closeWindow()
-            else
-                showFridge()
-            end
+            showFridge() -- it stays open until they close it
         end
+    elseif kind == "OpenFridge" and window.Visible and openWindow == "Fridge" then
+        closeWindow() -- E opens it, and E closes it
     elseif kind == "OpenFridge" then
         fridgeTab = "Menu"
         showFridge()
