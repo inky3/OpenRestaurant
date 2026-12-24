@@ -16,6 +16,7 @@ local Money = require(ReplicatedStorage.Shared.Money)
 local Npc = require(script.Parent.Npc)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local Sounds = require(script.Parent.Sounds)
 local Stock = require(script.Parent.Stock)
 
 -- What the staff does. Everybody can have several jobs (see EmployeeRules.ROLES), but does
@@ -32,10 +33,10 @@ local CARRY_ANIMATION = "rbxassetid://507768375"
 -- A player who cooks well is faster than a chef.
 local WORK = {
     Bills = { Seconds = 1, Text = "📝 Reading the bill" },
-    Storage = { Seconds = 3, Text = "🧺 Getting ingredients" },
-    Prep = { Seconds = 6, Text = "🔪 Chopping" },
-    Stove = { Seconds = 9, Text = "🔥 Cooking" },
-    Plate = { Seconds = 3, Text = "🍽 Plating" },
+    Storage = { Seconds = 3, Text = "🧺 Getting ingredients", Sound = "OpenFridge" },
+    Prep = { Seconds = 6, Text = "🔪 Chopping", Sound = "Chop" },
+    Stove = { Seconds = 9, Text = "🔥 Cooking", Sound = "IntoPan" },
+    Plate = { Seconds = 3, Text = "🍽 Plating", Sound = "Plate" },
     Print = { Seconds = 2, Text = "🧾 Printing the bills" },
     Unpack = { Seconds = 2, Text = "📦 Putting it away" },
     Clean = { Seconds = 3, Text = "🧽 Cleaning" },
@@ -97,11 +98,24 @@ local function findStation(worker, step, special)
     )
 end
 
--- station: the part they work at, or nil. Better ones are faster.
-local function doWork(worker, name, station)
+-- station: the part they work at, or nil. Better ones are faster. method: how they cook.
+local function doWork(worker, name, station, method)
     Npc.Say(worker.Npc, WORK[name].Text)
+
+    if WORK[name].Sound then
+        Sounds.Play(station or worker.Npc:FindFirstChild("HumanoidRootPart"), WORK[name].Sound)
+    end
+
+    if method then
+        Sounds.Cook(station, method)
+    end
+
     task.wait(WORK[name].Seconds / EmployeeRules.GetStats(worker.Employee).Speed
         / (station and station:GetAttribute("Speed") or 1))
+
+    if method then
+        Sounds.Cook(station)
+    end
 end
 
 local function takePlate(worker, dish)
@@ -207,7 +221,7 @@ local function cook(worker, order)
             return nil
         end
 
-        doWork(worker, step, part)
+        doWork(worker, step, part, step == "Stove" and order.Recipe.Method or nil)
 
         if step == "Stove" and math.random() < stats.BurnChance then
             dish = { Plate = DishModel.GetChefItems(order.Recipe, true), Quality = BURNT_QUALITY, Problem = "It is burnt." }

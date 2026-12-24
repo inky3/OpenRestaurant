@@ -68,6 +68,12 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, slot, k
 
     BuildingService:Build(model, restaurantProfile.Building)
 
+    -- Where the voices of the guests come from, see Sounds
+    local ambience = createPart(model, "Ambience", Vector3.new(1, 1, 1), center + Vector3.new(0, 6, 0), Color3.new())
+    ambience.Transparency = 1
+    ambience.CanCollide = false
+    ambience.CanQuery = false
+
     -- Owner sign between the street and the lot.
     local darkWood = Color3.fromRGB(74, 45, 31)
     local sign = createPart(model, "OwnerSign", Vector3.new(16, 3, 0.4),

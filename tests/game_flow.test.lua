@@ -602,6 +602,8 @@ do -- skill checks come every few seconds until the food is ready, each worth it
     local before = stove:GetAttribute("CheckFrom")
     for _, bad in ipairs({ "x", 0 / 0, now - 50, now + 50, false }) do send(ink, "Use", bad) end
     assert(before and stove:GetAttribute("CheckFrom") == before, "bad times are ignored")
+    assert(stove.Fry.Playing and stove.Fry.Volume > 0 and not stove:FindFirstChild("Boil"), "it sizzles")
+    assert(model(ink).Ambience.Talk.Volume > 0 and model(ink).Ambience.Clinks.Playing, "guests talk")
     local starts, points = {}, { 100, 70, 45, 20 }
     local putIn = now
     while not stove:GetAttribute("IsReady") do
@@ -639,6 +641,7 @@ assert(lastStatus[ink].Holding and lastStatus[ink].Bill.Text:find("burnt"), last
 send(ink, "ThrowAway")
 assert(step(ink) == "Storage", "start again")
 run(9)
+assert(not station(ink, "Stove").Fry.Playing, "an empty pan is quiet")
 useAt(stranger, ink, "Stove")
 cookBill(stranger, ink)
 local before = data(ink).Balance
@@ -664,6 +667,7 @@ assert(not edit("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }), "no e
 call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = false })
 assert(not edit("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }), "no editing with customers inside")
 run(400)
+assert(model(ink).Ambience.Talk.Volume == 0, "nobody there, nobody talks")
 assert(edit("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }))
 assert(data(ink).PlayerCash == 1000 + earned - 60 + extra)
 for _, bad in ipairs({ { X = 14, Z = 9 }, { X = 10, Z = 1 }, { X = 4, Z = 5 }, { X = 17, Z = 5 }, { X = 14, Z = 11 }, { X = 14.5, Z = 9 },

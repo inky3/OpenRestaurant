@@ -26,6 +26,7 @@ local CustomerService = {
 
 local WALK_SPEED = 12
 local EATING_SECONDS = 6
+local BITES = 3 -- that can be heard
 local MAX_SALES_HISTORY = 50
 local DRINK_CHANCE = 0.45 -- to go with the food
 local SECOND_DISH_CHANCE = 0.3
@@ -651,7 +652,15 @@ local function visit(model, profile, visitor, party, wantedDish)
 
         if order.Review then
             Npc.Say(npc, string.format("%.1f ★  %s", order.Review.Overall, order.Review.Comment))
-            task.wait(EATING_SECONDS)
+
+            for _ = 1, BITES do
+                -- Drinks come first, so this one is food if there is any.
+                if not CookingRules.IsDrink(recipes[#recipes]) then
+                    Sounds.Play(seat, "Eat")
+                end
+
+                task.wait(EATING_SECONDS / BITES)
+            end
         else
             CookingRules.AddReview(profile.Ratings, { Service = 1 })
             CustomerService.OnOrderCancelled(order)
@@ -780,7 +789,7 @@ function CustomerService:Clean(model, seat)
     end
 
     getState(model).DirtySeats[seat] = nil
-    Sounds.Play(seat, "Plate")
+    Sounds.Play(seat, "Clean")
 
     return true
 end
@@ -924,6 +933,8 @@ function CustomerService:Serve(order, dish)
         Model = showOnTable(order.Model, order.Seat, #order.OnTable + 1, dish.Plate, dish.Grade and dish.Grade.Name),
     })
 
+    Sounds.Play(order.Seat, "Plate")
+
     local payer = order.Customer:FindFirstChild("HumanoidRootPart")
 
     if payer then
@@ -996,6 +1007,7 @@ function CustomerService:Init()
                     model:SetAttribute("Stars", profile.Ratings.Stars)
                     model:SetAttribute("Balance", profile.Business.Balance)
                     model:SetAttribute("Visitors", getState(model).Visitors)
+                    Sounds.Ambience(model.Ambience, getState(model).Visitors)
 
                     local dirtyCount = 0
 

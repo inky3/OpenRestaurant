@@ -680,6 +680,7 @@ local function updatePan(station)
     sign.Enabled = pan ~= nil
     spot.Steam.Enabled = pan ~= nil
     spot.PointLight.Enabled = pan ~= nil
+    Sounds.Cook(station, pan and pan.Method)
 
     if station:FindFirstChild("Pour") then
         station.Pour.Transparency = pan and 0.1 or 1
