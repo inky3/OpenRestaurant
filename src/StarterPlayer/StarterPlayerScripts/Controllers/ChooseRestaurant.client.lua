@@ -6,44 +6,23 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Look = require(Shared:WaitForChild("Look"))
 local Money = require(Shared:WaitForChild("Money"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
-local CREAM = Color3.fromRGB(255, 250, 240)
-local INK = Color3.fromRGB(45, 35, 75)
-local WHITE = Color3.fromRGB(255, 255, 255)
+local WHITE = Look.WHITE
 
-local function create(class, properties, parent)
-    local object = Instance.new(class)
-
-    for key, value in pairs(properties) do
-        object[key] = value
-    end
-
-    object.Parent = parent
-    return object
-end
-
-local function round(object, radius)
-    create("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
-end
+local create = Look.Create
 
 local function addText(parent, text, size, height, color)
-    return create("TextLabel", {
-        Size = UDim2.new(1, 0, 0, height),
-        BackgroundTransparency = 1,
-        Text = text,
-        TextSize = size,
-        TextColor3 = color or INK,
-        TextWrapped = true,
-        Font = Enum.Font.GothamBold,
-    }, parent)
+    return Look.Text(parent, text, size, color, {
+        Size = UDim2.new(1, 0, 0, height), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center,
+    })
 end
 
 local gui = create("ScreenGui", {
@@ -53,43 +32,16 @@ local gui = create("ScreenGui", {
     Enabled = false,
 }, player:WaitForChild("PlayerGui"))
 
-local window = create("Frame", {
-    Size = UDim2.new(0.94, 0, 0.94, 0),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = CREAM,
-}, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(1080, 660) }, window)
-FitScreen(window)
-round(window, 18)
+local window = Look.Window(gui, "Choose", UDim2.new(0.95, 0, 0.95, 0), Vector2.new(1080, 660))
+local title = window.Title
+local subtitle = addText(window.Content, "", 16, 44, Look.MUTED)
+window.Wallet.Visible = false -- every profile has its own
+window.Show(nil, Look.INDIGO)
+window.Frame.Visible = true -- the whole gui is turned on and off instead
 
-local title = addText(window, "", 26, 40)
-title.Position = UDim2.fromOffset(0, 14)
-local subtitle = addText(window, "", 15, 40, Color3.fromRGB(122, 108, 145))
-subtitle.Position = UDim2.fromOffset(0, 52)
-
-local cancel = create("TextButton", {
-    Size = UDim2.fromOffset(40, 40),
-    Position = UDim2.new(1, -52, 0, 12),
-    BackgroundColor3 = Color3.fromRGB(214, 57, 57),
-    Text = "X",
-    TextColor3 = WHITE,
-    TextSize = 18,
-    Font = Enum.Font.GothamBold,
-}, window)
-round(cancel, 10)
-
-local back = create("TextButton", {
-    Size = UDim2.fromOffset(92, 40),
-    Position = UDim2.fromOffset(12, 12),
-    BackgroundColor3 = WHITE,
-    Text = "← BACK",
-    TextColor3 = INK,
-    TextSize = 15,
-    Font = Enum.Font.GothamBold,
-    Visible = false,
-}, window)
-round(back, 10)
+local back = Look.Button(window.Frame, "← BACK", Look.SAND, {
+    Name = "Back", Size = UDim2.fromOffset(110, 42), Position = UDim2.new(1, -176, 0, 9), Visible = false,
+}, function() end)
 
 local busy = false
 local slot -- the profile that was chosen, while the player chooses what to open in it
@@ -112,7 +64,7 @@ local function stop()
     player:SetAttribute("Switching", nil)
 end
 
-cancel.Activated:Connect(function()
+window.Close.Activated:Connect(function()
     stop()
 
     if player:GetAttribute("ClaimingPlot") then
@@ -140,20 +92,20 @@ local function choose(chosenSlot, kind)
         stop()
     else
         subtitle.Text = tostring(problem)
-        subtitle.TextColor3 = Color3.fromRGB(214, 57, 57)
+        subtitle.TextColor3 = Look.RED
     end
 end
 
 local function makeList(cellWidth, cellHeight)
     local list = create("ScrollingFrame", {
-        Size = UDim2.new(1, -24, 1, -106),
-        Position = UDim2.fromOffset(12, 96),
+        Size = UDim2.new(1, -24, 1, -52),
+        Position = UDim2.fromOffset(12, 44),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 6,
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    }, window)
+    }, window.Content)
     create("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, list)
     create("UIGridLayout", {
         CellSize = UDim2.new(cellWidth, -14, 0, cellHeight),
@@ -166,49 +118,34 @@ end
 
 -- A card with food on a shelf, a title, a text and a button
 local function addCard(list, id, kind, name, text, note, buttonText, callback)
-    local card = create("Frame", { Name = "Card", BackgroundColor3 = WHITE }, list)
-    round(card, 14)
-    create("UIStroke", { Color = kind.Color, Thickness = 3 }, card)
+    local card = Look.Card(list, { Name = "Card" })
+    card.UIStroke.Color = kind.Color
+    card.UIStroke.Thickness = 3
 
     local shelf = create("Frame", {
         Size = UDim2.new(1, -16, 0, 70),
         Position = UDim2.fromOffset(8, 8),
         BackgroundColor3 = kind.Color:Lerp(WHITE, 0.6),
     }, card)
-    round(shelf, 10)
+    Look.Round(shelf, 10)
 
     for place, picture in ipairs(kind.Pictures) do
         FoodPicture(shelf, picture, UDim2.new(1 / 3, 0, 1, 0), UDim2.fromScale((place - 1) / 3, 0))
     end
 
-    addText(card, name, 18, 26).Position = UDim2.fromOffset(0, 82)
+    addText(card, name, 19, 26).Position = UDim2.fromOffset(0, 82)
 
-    local description = addText(card, text, 13, 0, Color3.fromRGB(92, 80, 118))
+    local description = addText(card, text, 14, 0, Look.MUTED)
     description.Position = UDim2.fromOffset(10, 108)
     description.Size = UDim2.new(1, -20, 1, -188)
     description.TextYAlignment = Enum.TextYAlignment.Top
-    description.Font = Enum.Font.GothamMedium
+    description.Font = Look.BODY
 
-    addText(card, note, 13, 20, Color3.fromRGB(122, 108, 145)).Position = UDim2.new(0, 0, 1, -76)
+    addText(card, note, 14, 20, Look.INK).Position = UDim2.new(0, 0, 1, -76)
 
-    local button = create("TextButton", {
-        Name = "Choose_" .. id,
-        Size = UDim2.new(1, -20, 0, 42),
-        Position = UDim2.new(0, 10, 1, -50),
-        BackgroundColor3 = kind.Color,
-        Text = buttonText,
-        TextColor3 = INK,
-        TextSize = 17,
-        Font = Enum.Font.GothamBold,
-        BackgroundTransparency = callback and 0 or 0.6,
-        Active = callback ~= nil,
-    }, card)
-    round(button, 10)
-    button.Modal = true -- frees the mouse in first person
-
-    if callback then
-        button.Activated:Connect(callback)
-    end
+    Look.Button(card, buttonText, callback and Look.GREEN or Look.SAND, {
+        Name = "Choose_" .. id, Size = UDim2.new(1, -20, 0, 46), Position = UDim2.new(0, 10, 1, -54), TextSize = 18,
+    }, callback or function() end)
 end
 
 local profiles = makeList(0.5, 268)
@@ -227,7 +164,7 @@ end
 local function show(newTitle, text)
     title.Text = newTitle
     subtitle.Text = text
-    subtitle.TextColor3 = Color3.fromRGB(122, 108, 145)
+    subtitle.TextColor3 = Look.MUTED
     profiles.Visible = slot == nil
     kinds.Visible = slot ~= nil
     back.Visible = slot ~= nil and not player:GetAttribute("StartingOver")

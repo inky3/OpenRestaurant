@@ -8,8 +8,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 
 local EmployeeRules = {
-    MAX_EMPLOYEES = 5,
-    EMPLOYEES_PER_STOREY = 2, -- for every storey above the first
     MAX_TRAITS = 3,
 
     WAGE_STEP = 5,

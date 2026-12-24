@@ -268,12 +268,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildCatalog", "DeliveryRules", "DishModel", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "PartModels", "SkillCheck" }) do
+for _, name in ipairs({ "BuildBill", "BuildCatalog", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "GoalService", "HiringService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "GoalService", "HiringService", "Ledger", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "TruckService", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -329,8 +329,21 @@ local function hire(p)
     local profile = require(folder.RestaurantProfileService):GetRestaurant(call(p, "GetData") and select(2, call(p, "GetData"))[1].RestaurantId)
     return require(folder.EmployeeService):Hire(workspace.Restaurants["Restaurant_" .. p.UserId], profile, require(folder.EmployeeRules).CreateCandidate(20, 85))
 end
-call = function(p, action, data)
+local rawCall = function(p, action, data)
     return services.ReplicatedStorage.RestaurantManagementFunction.OnServerInvoke(p, action, data)
+end
+-- Every change of the building is saved and paid at once, except in the part about the bill.
+local EDITS = {}
+for _, action in ipairs({ "PlaceFurniture", "MoveFurniture", "SellFurniture", "UpgradeFurniture", "BuildFloor", "BuildRoof", "BuildWalls", "Upgrade", "BuyStorey" }) do EDITS[action] = true end
+call = function(p, action, data)
+    if not EDITS[action] then return rawCall(p, action, data) end
+    local only = { RestaurantId = data.RestaurantId }
+    local ok, result = rawCall(p, "StartEdit", only)
+    if not ok then return ok, result end
+    ok, result = rawCall(p, action, data)
+    if ok then ok, result = rawCall(p, "SaveEdit", only) end
+    if not ok then assert(rawCall(p, "CancelEdit", only)) end
+    return ok, result
 end
 -- Ingredients have a part of the test for themselves; everywhere else there is enough.
 fillStock = function(p)
@@ -724,6 +737,13 @@ cleanAll(ink)
 for _ = 1, 40 do run(10) cleanAll(ink) end
 assert(countStaff() == 1 and data(ink).TotalOrders >= orders + 4, "a chef alone cooks and serves: " .. data(ink).TotalOrders - orders)
 assert(data(ink).TotalExpenses > 0 and people[1].Jobs > 3, "paid by the minute")
+do
+    local today, count = data(ink).Today, 0
+    for _, sold in pairs(today.Dishes) do count = count + sold.Amount end
+    assert(today.Costs.Staff > 0 and today.Sales == data(ink).TotalRevenue and count == today.Sales)
+    today.Day = 1
+    assert(data(ink).Today.Sales == 0 and data(ink).TotalRevenue > 0, "a new day")
+end
 -- Nobody sits at a dirty table
 do
     local customers = require(folder.CustomerService)
@@ -973,6 +993,54 @@ assert(edit("BuildRoof", { Cells = { { X = 14, Z = 9 } }, Id = "Straw" }) and da
 assert(not edit("BuildRoof", { Cells = { { X = 14, Z = 9 } }, Id = "Oak" }), "a floor is not a roof")
 assert(edit("BuildRoof", { Cells = { { X = 14, Z = 9 } } }) and not data(ink).Building.Roofs["14,9"])
 
+-- The bill: nothing is paid until SAVE, and nothing unpaid is ever kept
+do
+    local function raw(action, d) d = d or {} d.RestaurantId = id return rawCall(ink, action, d) end
+    local compare = require(shared.BuildBill).Compare
+    local function bill() return compare(data(ink).BuildingBefore, data(ink).Building) end
+    local wallet, size = cash(), #data(ink).Building.Furniture
+    assert(not raw("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }) and not raw("SaveEdit") and not raw("CancelEdit"), "not without BUILD")
+    assert(raw("StartEdit") and bill().Total == 0 and #bill().Lines == 0)
+    assert(raw("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }) and raw("PlaceFurniture", { Id = "Plant", X = 15, Z = 9, R = 0 }))
+    assert(raw("BuildFloor", { Cells = { { X = 14, Z = 8 } }, Id = "Marble" }))
+    local b = bill()
+    assert(cash() == wallet and b.Categories.Decoration == 120 and b.Categories.Floors == 12 and b.Total == 132 and #b.Lines == 2 and b.Lines[1].Count == 2)
+    assert(not call(ink, "ToggleOpen", { RestaurantId = id, IsOpen = true }), "not open with unpaid things")
+    -- Selling something new takes it off the bill, storing it does not
+    local furniture = data(ink).Building.Furniture
+    local first, second = furniture[#furniture - 1], furniture[#furniture]
+    assert(raw("SellFurniture", { Uid = second.Uid }) and bill().Total == 72)
+    assert(raw("StoreFurniture", { Uid = first.Uid }) and bill().Total == 72 and #data(ink).Building.Storage == 1 and not raw("StoreFurniture", { Uid = first.Uid }))
+    assert(raw("BuildFloor", { Cells = { { X = 14, Z = 8 } } }) and bill().Total == 60, "laid and taken away")
+    -- Leaving now keeps the old building, in the save as well
+    local saved = require(folder.RestaurantProfileService):GetRestaurant(id)
+    assert(#saved.BuildingBefore.Furniture == size and #saved.BuildingBefore.Storage == 0)
+    assert(raw("CancelEdit") and #data(ink).Building.Furniture == size and #data(ink).Building.Storage == 0 and cash() == wallet)
+    -- Too expensive
+    assert(raw("StartEdit") and raw("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 }))
+    saved.Economy.Cash = 59
+    local ok, why = raw("SaveEdit")
+    assert(not ok and why:find("1G more") and cash() == 59)
+    saved.Economy.Cash = 60
+    assert(raw("SaveEdit") and cash() == 0 and not data(ink).BuildingBefore)
+    -- What is paid can be put away and comes back for free
+    local plant = data(ink).Building.Furniture[#data(ink).Building.Furniture]
+    assert(raw("StartEdit") and raw("StoreFurniture", { Uid = plant.Uid }) and raw("SaveEdit") and cash() == 0)
+    assert(not model(ink).Furniture:FindFirstChild("Item_" .. plant.Uid))
+    assert(raw("StartEdit") and not raw("PlaceFurniture", { Uid = 999, X = 14, Z = 8, R = 0 }))
+    -- The new one gets another number than the one that was sold
+    assert(raw("SellFurniture", { Uid = plant.Uid }) and raw("PlaceFurniture", { Id = "Plant", X = 14, Z = 8, R = 0 }) and bill().Total == 30 and #bill().Lines == 2)
+    assert(raw("CancelEdit") and raw("StartEdit") and raw("PlaceFurniture", { Uid = plant.Uid, X = 14, Z = 8, R = 0 }) and bill().Total == 0)
+    assert(raw("SaveEdit") and #data(ink).Building.Storage == 0 and #data(ink).Building.Furniture == size + 1)
+    assert(call(ink, "SellFurniture", { RestaurantId = id, Uid = plant.Uid }) and cash() == 30)
+    -- Somebody who crashed while building
+    raw("StartEdit") raw("PlaceFurniture", { Id = "Plant", X = 14, Z = 9, R = 0 })
+    local copy = saved.BuildingBefore
+    assert(#copy.Furniture == size and #saved.Building.Furniture == size + 1)
+    raw("CancelEdit")
+    saved.Economy.Cash = wallet
+end
+
 -- Growing: from level 3 customers order at the table and bills are printed
 local PlayerProfiles = require(folder.PlayerProfileService)
 PlayerProfiles:GetProfile(ink).Economy.Cash = 100
@@ -1089,6 +1157,16 @@ do
     assert(call(big, "MoveFurniture", { RestaurantId = bigId, Uid = stove.Uid, X = stove.X, Z = stove.Z, R = stove.R }) and station(big, "Stove"):GetAttribute("Speed") == 1.3)
     economy.Cash = 0
     assert(call(big, "SellFurniture", { RestaurantId = bigId, Uid = stove.Uid }) and economy.Cash == 2200, "half of everything")
+    -- Leaving while building: what was not paid is gone, what was there is back
+    do
+        local only, size = { RestaurantId = bigId }, #data(big).Building.Furniture
+        assert(rawCall(big, "StartEdit", only) and rawCall(big, "PlaceFurniture", { RestaurantId = bigId, Id = "Stove", X = stove.X, Z = stove.Z, R = stove.R }))
+        assert(rawCall(big, "SellFurniture", { RestaurantId = bigId, Uid = data(big).Building.Furniture[1].Uid }) and economy.Cash == 2200)
+        leave(big)
+        big = join("Big", 40)
+        claim(big, 12, "Cafe")
+        assert(#data(big).Building.Furniture == size and not data(big).BuildingBefore and data(big).PlayerCash >= 2200 and data(big).PlayerCash < 2400)
+    end
     leave(big)
 end
 do -- decoration: more kinds of things look better than many of the same
@@ -1166,6 +1244,8 @@ do
     local ok, why = order({ rice = 10, egg = 5 })
     assert(ok and economy.Cash == 0 and profile.Business.Balance == 100, tostring(why) .. economy.Cash .. " " .. profile.Business.Balance)
     assert(profile.Business.TotalExpenses == spent + cost and stock.rice == 0)
+    local costs = data(cook).Today.Costs
+    assert(costs.Delivery == 55 and costs.Food == cost - 55, "the Money page")
     assert(not order({ rice = 5 }), "one order at a time")
     assert(model(cook):GetAttribute("Delivery") == "Truck")
     run(1.1)
@@ -1447,9 +1527,15 @@ do
         assert(employees.CreateCandidate(10, 45).Skill <= 45)
     end
     -- A full team
-    while #profile.Employees < 5 do assert(hire(boss)) end
+    assert(rules.CountPlaces(1.9, 1) == 2 and rules.CountPlaces(3, 1) == 4 and rules.CountPlaces(1, 2) == 3 and rules.CountPlaces(5, 3) == #rules.PLACES)
+    profile.Ratings.Stars = 0
+    while #profile.Employees < 2 do assert(hire(boss)) end
     local ok, why = hire(boss)
-    assert(not ok and why:find("room for 5"))
+    assert(not ok and why:find("room for 2"))
+    profile.Ratings.Stars = 2
+    assert(hire(boss) and not hire(boss))
+    profile.Ratings.Stars = 0
+    assert(#data(boss).Employees == 3 and data(boss).Hiring.Room == 0, "nobody has to go")
     economy = require(folder.PlayerProfileService):GetProfile(boss).Economy
     economy.Cash = 1e6
     assert(act("StartHiring", { Way = "Online", Minutes = 60 }))

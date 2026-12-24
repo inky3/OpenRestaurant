@@ -14,6 +14,7 @@ local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Money = require(ReplicatedStorage.Shared.Money)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
+local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
@@ -300,7 +301,8 @@ function DeliveryService:Order(model, profile, playerProfile, wanted, speedId)
         return false, "Choose what you need"
     end
 
-    cost += DeliveryRules.GetFee(weight, speed)
+    local food, fee = cost, DeliveryRules.GetFee(weight, speed)
+    cost += fee
 
     local economy, business = playerProfile.Economy, profile.Business
 
@@ -312,7 +314,8 @@ function DeliveryService:Order(model, profile, playerProfile, wanted, speedId)
 
     economy.Cash -= (cost - fromTill)
     business.Balance -= fromTill
-    business.TotalExpenses += cost
+    Ledger.Pay(profile, "Food", food)
+    Ledger.Pay(profile, "Delivery", fee)
     profile.Inventory.OnTheWay = order
     updateBox(model)
 

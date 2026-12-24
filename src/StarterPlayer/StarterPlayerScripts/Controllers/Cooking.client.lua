@@ -96,11 +96,12 @@ end
 
 local hint = makeLabel({
     Size = UDim2.fromOffset(360, 54),
-    TextSize = 17,
+    TextSize = 18,
     Position = UDim2.new(0.5, 0, 0, 8),
     AnchorPoint = Vector2.new(0.5, 0),
+    Font = Enum.Font.FredokaOne,
 }, gui)
-round(hint, 8)
+round(hint, 14)
 FitScreen(hint)
 
 local toastLabel = makeLabel({
@@ -110,9 +111,10 @@ local toastLabel = makeLabel({
     AnchorPoint = Vector2.new(0.5, 0),
     BackgroundColor3 = ACCENT,
     TextColor3 = BACKGROUND,
+    Font = Enum.Font.FredokaOne,
     Visible = false,
 }, gui)
-round(toastLabel, 8)
+round(toastLabel, 14)
 FitScreen(toastLabel)
 
 local bill = create("Frame", {

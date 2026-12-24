@@ -10,6 +10,7 @@ local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 local GoalService = require(script.Parent.GoalService)
+local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
@@ -952,8 +953,12 @@ function CustomerService:Serve(order, dish)
 
     local business = profile.Business
     business.Balance += amount - review.Cut
-    business.TotalExpenses += review.Cut
-    business.TotalRevenue += amount
+    Ledger.Sell(profile, order.Recipe.Name, amount)
+
+    if review.Cut > 0 then
+        Ledger.Pay(profile, "Friends", review.Cut)
+    end
+
     business.TotalOrders += 1
 
     CookingRules.AddReview(profile.Ratings, review)

@@ -1,6 +1,14 @@
 -- The ways to find staff, for the server and the management window. Every is how many minutes
 -- it takes on average until somebody comes, and Skill is { worst, best }.
 local HiringRules = {
+    -- What every place for an employee needs. Nobody has to go when the stars go down.
+    PLACES = {
+        { Stars = 0, Storey = 1 }, { Stars = 0, Storey = 1 },
+        { Stars = 2, Storey = 1 }, { Stars = 3, Storey = 1 },
+        { Stars = 0, Storey = 2 }, { Stars = 3.5, Storey = 2 }, { Stars = 4, Storey = 2 },
+        { Stars = 0, Storey = 3 }, { Stars = 4.5, Storey = 3 },
+    },
+
     -- People who just ask. The second number is for a restaurant without any staff.
     WalkIn = { Every = 6, EveryAlone = 2.5, Skill = { 10, 45 } },
 
@@ -25,6 +33,19 @@ local HiringRules = {
 local ROLE_FACTOR = 1.2
 local ONLY_GOOD_FACTOR = 1.5
 local PRICE_STEP = 50
+
+-- How many people can work in a restaurant
+function HiringRules.CountPlaces(stars, storeys)
+    local count = 0
+
+    for _, place in ipairs(HiringRules.PLACES) do
+        if stars >= place.Stars and storeys >= place.Storey then
+            count += 1
+        end
+    end
+
+    return count
+end
 
 function HiringRules.GetSkillWish(least)
     for _, wish in ipairs(HiringRules.SKILL_WISHES) do

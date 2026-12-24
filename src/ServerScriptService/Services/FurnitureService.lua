@@ -3,15 +3,12 @@ local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
-local Money = require(ReplicatedStorage.Shared.Money)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
 
 local FurnitureService = {}
-
-local SELL_SHARE = 0.5
 
 -- Copies an imported model, standing on the origin.
 local function cloneTemplate(name, scale, yaw)
@@ -192,8 +189,31 @@ function FurnitureService:Build(model, building)
     end
 end
 
-function FurnitureService:Place(model, building, playerProfile, id, x, z, r)
+-- before is the building as it was paid for. A new thing must not get the uid of an old
+-- one, or the bill takes them for the same.
+local function getFreeUid(building, before)
+    local uid = 1
+
+    for _, list in ipairs({ building.Furniture, building.Storage, before.Furniture, before.Storage }) do
+        for _, entry in ipairs(list) do
+            uid = math.max(uid, entry.Uid + 1)
+        end
+    end
+
+    return uid
+end
+
+-- Places something new, or something from the storage if there is a uid.
+function FurnitureService:Place(model, building, before, id, x, z, r, uid)
     local layout = building.Furniture
+    local stored, index = findEntry(building.Storage, uid)
+
+    if uid ~= nil and not stored then
+        return false, "Furniture not found"
+    end
+
+    id = stored and stored.Id or id
+
     local allowed, problem = LayoutRules.CanPlace(building, id, x, z, r)
 
     if not allowed then
@@ -204,21 +224,13 @@ function FurnitureService:Place(model, building, playerProfile, id, x, z, r)
         return false, "Your restaurant is full"
     end
 
-    local price = FurnitureCatalog.Get(id).Price
+    local entry = stored or { Uid = getFreeUid(building, before), Id = id }
 
-    if playerProfile.Economy.Cash < price then
-        return false, "You need " .. Money(price) .. " in your wallet"
+    if stored then
+        table.remove(building.Storage, index)
     end
 
-    local uid = 1
-
-    for _, entry in ipairs(layout) do
-        uid = math.max(uid, entry.Uid + 1)
-    end
-
-    local entry = { Uid = uid, Id = id, X = x, Z = z, R = r }
-
-    playerProfile.Economy.Cash -= price
+    entry.X, entry.Z, entry.R = x, z, r
     table.insert(layout, entry)
     addToRestaurant(model, entry)
 
@@ -245,17 +257,13 @@ function FurnitureService:Move(model, building, uid, x, z, r)
     return true
 end
 
-function FurnitureService:Upgrade(model, building, playerProfile, uid)
+function FurnitureService:Upgrade(model, building, uid)
     local entry = findEntry(building.Furniture, uid)
-    local price = entry and FurnitureCatalog.GetUpgradePrice(entry)
 
-    if not price then
+    if not entry or not FurnitureCatalog.GetUpgradePrice(entry) then
         return false, "This cannot get any better"
-    elseif playerProfile.Economy.Cash < price then
-        return false, "You need " .. Money(price) .. " in your wallet"
     end
 
-    playerProfile.Economy.Cash -= price
     entry.Tier = (entry.Tier or 1) + 1
     model.Furniture["Item_" .. uid]:Destroy()
     addToRestaurant(model, entry)
@@ -263,17 +271,39 @@ function FurnitureService:Upgrade(model, building, playerProfile, uid)
     return true
 end
 
-function FurnitureService:Sell(model, building, playerProfile, uid)
-    local layout = building.Furniture
-    local entry, index = findEntry(layout, uid)
+-- Takes something out of the restaurant. Returns its entry.
+local function takeAway(model, building, uid)
+    local entry, index = findEntry(building.Furniture, uid)
+
+    if entry then
+        table.remove(building.Furniture, index)
+        model.Furniture["Item_" .. uid]:Destroy()
+    end
+
+    return entry
+end
+
+-- From the restaurant or from the storage
+function FurnitureService:Sell(model, building, uid)
+    local _, index = findEntry(building.Storage, uid)
+
+    if index then
+        table.remove(building.Storage, index)
+    elseif not takeAway(model, building, uid) then
+        return false, "Furniture not found"
+    end
+
+    return true
+end
+
+function FurnitureService:Store(model, building, uid)
+    local entry = takeAway(model, building, uid)
 
     if not entry then
         return false, "Furniture not found"
     end
 
-    table.remove(layout, index)
-    model.Furniture["Item_" .. entry.Uid]:Destroy()
-    playerProfile.Economy.Cash += math.floor(FurnitureCatalog.GetValue(entry) * SELL_SHARE)
+    table.insert(building.Storage, entry)
 
     return true
 end

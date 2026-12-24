@@ -9,8 +9,10 @@ local DeliveryService = require(script.Parent.DeliveryService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureService = require(script.Parent.FurnitureService)
+local HiringRules = require(ReplicatedStorage.Shared.HiringRules)
 local KitchenRules = require(script.Parent.KitchenRules)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
 local Money = require(ReplicatedStorage.Shared.Money)
 local Npc = require(script.Parent.Npc)
@@ -451,7 +453,7 @@ local function payWage(profile, ownerProfile, employee)
 
     employee.IsUnpaid = nil
     employee.Owed -= amount
-    business.TotalExpenses += amount
+    Ledger.Pay(profile, "Staff", amount)
 end
 
 local function payEverybody()
@@ -480,7 +482,7 @@ function EmployeeService:GetKey(employee)
 end
 
 function EmployeeService:GetMaximum(profile)
-    return EmployeeRules.MAX_EMPLOYEES + (profile.Building.Storeys - 1) * EmployeeRules.EMPLOYEES_PER_STOREY
+    return HiringRules.CountPlaces(profile.Ratings.Stars, (profile.BuildingBefore or profile.Building).Storeys)
 end
 
 -- person is from HiringService. look is what they look like, or nil.
@@ -488,7 +490,7 @@ function EmployeeService:Hire(model, profile, person, look)
     local maximum = EmployeeService:GetMaximum(profile)
 
     if #profile.Employees >= maximum then
-        return false, "You have room for " .. maximum .. " people"
+        return false, "You have room for " .. maximum .. " people. Get more stars or another floor"
     end
 
     -- Who was looked for a job gets it, everybody else what nobody does yet.

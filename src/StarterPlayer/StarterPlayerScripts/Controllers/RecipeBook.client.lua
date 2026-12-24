@@ -6,27 +6,24 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
-local DishModel = require(Shared:WaitForChild("DishModel"))
-local FitScreen = require(Shared:WaitForChild("FitScreen"))
+local Money = require(Shared:WaitForChild("Money"))
+local DishPhoto = require(Shared:WaitForChild("DishPhoto"))
 local FoodPicture = require(Shared:WaitForChild("FoodPicture"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local IngredientCatalog = require(Shared:WaitForChild("IngredientCatalog"))
-local Photo = require(Shared:WaitForChild("Photo"))
+local Look = require(Shared:WaitForChild("Look"))
 local RestaurantKinds = require(Shared:WaitForChild("RestaurantKinds"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild("RestaurantManagementFunction")
 
-local PAPER = Color3.fromRGB(255, 250, 238)
-local PAGE = Color3.fromRGB(246, 234, 212)
-local COVER = Color3.fromRGB(150, 74, 58)
-local INK = Color3.fromRGB(62, 44, 40)
-local FADED = Color3.fromRGB(140, 116, 100)
-local WHITE = Color3.fromRGB(255, 255, 255)
-local GREEN = Color3.fromRGB(84, 190, 120)
-local YELLOW = Color3.fromRGB(255, 200, 80)
-local RED = Color3.fromRGB(226, 96, 88)
+local PAGE = Look.CREAM -- of cards on a white page
+local COVER = Look.BLUE
+local INK = Look.INK
+local FADED = Look.MUTED
+local GREEN = Look.GREEN
+local YELLOW = Look.YELLOW
+local RED = Look.RED
 
 local restaurant -- data from the server
 local tab = "Menu" -- or "Shop"
@@ -34,38 +31,20 @@ local selectedId -- RecipeId or ShopId of the dish on the right page
 local draft -- { RecipeId, Name, Price, Method, Quantities } while editing; no RecipeId is a new dish
 local busy = false
 
-local function create(class, properties, parent)
-    local object = Instance.new(class)
-
-    for key, value in pairs(properties) do
-        object[key] = value
-    end
-
-    object.Parent = parent
-    return object
-end
-
-local function round(object, radius)
-    create("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
-end
+local create = Look.Create
+local render, startDraft
 
 local function makeButton(name, text, color, properties, parent, callback)
-    local button = create("TextButton", {
-        Name = name,
-        BackgroundColor3 = color,
-        Text = text,
-        TextColor3 = (color == COVER or color == RED) and WHITE or INK,
-        TextSize = 15,
-        TextWrapped = true,
-        Font = Enum.Font.GothamBold,
-    }, parent)
+    local button = Look.Button(parent, text, color, { Name = name, Size = properties.Size or UDim2.new(), TextSize = 17 }, callback, 44)
 
     for key, value in pairs(properties) do
         button[key] = value
     end
 
-    round(button, 8)
-    button.Activated:Connect(callback)
+    -- The edge would lie over a text at the bottom.
+    if properties.TextYAlignment then
+        button.UIGradient:Destroy()
+    end
 
     return button
 end
@@ -76,30 +55,34 @@ local gui = create("ScreenGui", {
     DisplayOrder = 4,
 }, player:WaitForChild("PlayerGui"))
 
-local window = create("Frame", {
-    Name = "Book",
-    Size = UDim2.new(0.92, 0, 0.86, 0),
-    Position = UDim2.fromScale(0.5, 0.5),
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    BackgroundColor3 = COVER,
-    Visible = false,
-}, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(1080, 740) }, window)
-FitScreen(window)
-round(window, 14)
+local TABS = {
+    { Name = "MenuTab", Label = "My menu", Icon = "📖" },
+    { Name = "ShopTab", Label = "Buy", Icon = "🛒" },
+    GameConfig.CUSTOM_DISHES and { Name = "NewDish", Label = "New dish", Icon = "✏️" } or nil,
+}
+
+local window = Look.Window(gui, "Book", UDim2.new(0.95, 0, 0.93, 0), Vector2.new(1080, 700), TABS, function(name)
+    tab, selectedId, draft = name == "ShopTab" and "Shop" or "Menu", nil, nil
+
+    if name == "NewDish" then
+        startDraft()
+    else
+        render()
+    end
+end)
 
 local function makePage(name, position, size)
     return create("ScrollingFrame", {
         Name = name,
         Position = position,
         Size = size,
-        BackgroundColor3 = PAPER,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 6,
         ScrollBarImageColor3 = COVER,
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
-    }, window)
+    }, window.Content)
 end
 
 local function addPadding(parent, size)
@@ -109,12 +92,14 @@ local function addPadding(parent, size)
     }, parent)
 end
 
-local list = makePage("List", UDim2.fromOffset(12, 60), UDim2.new(0.55, -18, 1, -72))
-local page = makePage("Page", UDim2.new(0.55, 0, 0, 60), UDim2.new(0.45, -12, 1, -72))
-addPadding(list, 12)
+local list = makePage("List", UDim2.fromOffset(8, 6), UDim2.new(0.58, -12, 1, -12))
+local paper = Look.Card(window.Content, { Name = "Paper", Size = UDim2.new(0.42, -10, 1, -20), Position = UDim2.new(0.58, 0, 0, 10) })
+local page = makePage("Page", UDim2.new(), UDim2.fromScale(1, 1))
+page.Parent = paper
+addPadding(list, 6)
 addPadding(page, 14)
 create("UIGridLayout", {
-    CellSize = UDim2.fromOffset(150, 176),
+    CellSize = UDim2.fromOffset(160, 176),
     CellPadding = UDim2.fromOffset(10, 10),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, list)
@@ -139,32 +124,21 @@ local function addText(text, size, color, font)
         TextColor3 = color or INK,
         TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Font = font or Enum.Font.GothamMedium,
+        Font = font or size >= 17 and Look.FONT or Look.BODY,
     }, page)
 end
 
 local function addWideButton(name, text, color, callback)
-    return makeButton(name, text, color, { Size = UDim2.new(1, 0, 0, 44) }, page, callback)
+    return makeButton(name, text, color, { Size = UDim2.new(1, 0, 0, 48) }, page, callback)
 end
 
 local function showProblem(text)
-    local label = page:FindFirstChild("Problem") or addText("", 15, RED, Enum.Font.GothamBold)
+    local label = page:FindFirstChild("Problem") or addText("", 15, RED, Look.FONT)
     label.Name = "Problem"
     label.LayoutOrder = -2
     label.Text = text
     page.CanvasPosition = Vector2.new(0, 0)
 end
-
--- recipe needs a Method and Ingredients.
-local function addDishPhoto(parent, recipe, size, position)
-    recipe.Name = recipe.Name or "Dish"
-
-    local items = DishModel.GetChefItems(recipe)
-
-    return Photo(parent, DishModel.CreateTool("Dish", items, DishModel.GetContainer(items)), size, position)
-end
-
-local render
 
 -- Sends a change to the server, and shows the new book or the problem.
 local function request(action, data)
@@ -229,7 +203,11 @@ end
 
 local function addCard(dish, order)
     local isSelected = dish == getSelected() and not draft
-    local card = makeButton("Dish_" .. getId(dish), "", isSelected and YELLOW or PAGE, { LayoutOrder = order }, list, function()
+    local card = create("TextButton", { Name = "Dish_" .. getId(dish), Text = "", BackgroundColor3 = Look.WHITE, LayoutOrder = order }, list)
+
+    Look.Round(card, 14)
+    Look.Stroke(card, isSelected and COVER or Look.LINE, isSelected and 4 or 2)
+    card.Activated:Connect(function()
         selectedId = getId(dish)
         draft = nil
         render()
@@ -244,18 +222,18 @@ local function addCard(dish, order)
             TextSize = size,
             TextColor3 = color or INK,
             TextWrapped = true,
-            Font = Enum.Font.GothamBold,
+            Font = Look.FONT,
         }, card)
     end
 
-    addDishPhoto(card, dish, UDim2.new(1, -10, 0, 106), UDim2.fromOffset(5, 4))
-    addLabel(dish.Name, 14, 110, 36)
+    DishPhoto(card, dish, UDim2.new(1, -10, 0, 106), UDim2.fromOffset(5, 4))
+    addLabel(dish.Name, 16, 110, 36)
 
     if tab == "Menu" then
-        addLabel(dish.IsSoldOut and "SOLD OUT" or Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 14, 148, 20,
-            dish.IsSoldOut and Color3.fromRGB(200, 60, 50) or FADED)
+        addLabel(dish.IsSoldOut and "SOLD OUT" or Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 16, 148, 20,
+            dish.IsSoldOut and RED or FADED)
     else
-        addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 " .. Money(dish.Cost), 14, 148, 20,
+        addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 " .. Money(dish.Cost), 16, 148, 20,
             dish.IsOnMenu and GREEN or FADED)
     end
 end
@@ -269,10 +247,10 @@ local function addPhotoFrame(recipe)
         BackgroundColor3 = PAGE,
         LayoutOrder = -1, -- on top, also when it is made again
     }, page)
-    round(frame, 12)
+    Look.Round(frame, 12)
 
     if #recipe.Ingredients > 0 then
-        addDishPhoto(frame, recipe, UDim2.fromScale(1, 1), UDim2.new())
+        DishPhoto(frame, recipe, UDim2.fromScale(1, 1), UDim2.new())
     end
 
     return frame
@@ -298,7 +276,7 @@ local function getStars(count)
     return string.rep("★", count) .. string.rep("☆", 5 - count)
 end
 
-local function startDraft(dish)
+startDraft = function(dish)
     draft = { Name = "", Price = "", Method = "Fresh", Quantities = {} }
 
     if dish then
@@ -314,7 +292,7 @@ end
 
 local function renderDish(dish)
     addPhotoFrame(dish)
-    addText(dish.Name, 24, INK, Enum.Font.GothamBold)
+    addText(dish.Name, 26, INK)
 
     if dish.IsPopular then
         addText("❤️ Guests come here for dishes like this", 14, COVER)
@@ -323,11 +301,11 @@ local function renderDish(dish)
     addText("Difficulty  " .. getStars(dish.Difficulty) .. "\nTaste  " .. getStars(math.floor(dish.Taste + 0.5)), 15, FADED)
 
     if tab == "Shop" then
-        addText("“" .. dish.Idea .. "”", 16, INK, Enum.Font.GothamMedium)
+        addText("“" .. dish.Idea .. "”", 16, INK, Look.BODY)
         addText("Sells for about " .. Money(dish.FairPrice), 15, FADED)
 
         if dish.IsOnMenu then
-            addText("✓ This dish is on your menu", 16, GREEN, Enum.Font.GothamBold)
+            addText("✓ This dish is on your menu", 16, GREEN, Look.FONT)
             return
         end
 
@@ -347,7 +325,7 @@ local function renderDish(dish)
     end
 
     addText("Price " .. Money(dish.Price) .. "   (a fair price is " .. Money(dish.FairPrice) .. ")\nIngredients cost " .. Money(dish.IngredientCost) .. " a dish", 15, FADED)
-    addText("INGREDIENTS", 14, COVER, Enum.Font.GothamBold)
+    addText("INGREDIENTS", 17, COVER)
 
     local grid = addIngredientGrid()
 
@@ -358,7 +336,7 @@ local function renderDish(dish)
         FoodPicture(tile, item.IngredientId, UDim2.new(1, -8, 1, -30), UDim2.fromOffset(4, 2))
     end
 
-    addText("HOW TO COOK IT", 14, COVER, Enum.Font.GothamBold)
+    addText("HOW TO COOK IT", 17, COVER)
 
     for index, step in ipairs(dish.Steps) do
         addText(index .. ".  " .. step, 15)
@@ -398,10 +376,10 @@ local function addInput(name, text, placeholder)
         PlaceholderColor3 = FADED,
         TextColor3 = INK,
         TextSize = 17,
-        Font = Enum.Font.GothamBold,
+        Font = Look.FONT,
         ClearTextOnFocus = false,
     }, page)
-    round(input, 8)
+    Look.Round(input, 10)
 
     input.FocusLost:Connect(function()
         draft[name] = input.Text
@@ -412,7 +390,7 @@ end
 
 -- How a dish is cooked and what is in it. onChanged is called after every change.
 local function addDishInputs(onChanged)
-    addText("HOW IS IT COOKED?", 14, COVER, Enum.Font.GothamBold)
+    addText("HOW IS IT COOKED?", 17, COVER)
 
     local methods = create("Frame", {
         Name = "Methods",
@@ -437,7 +415,7 @@ local function addDishInputs(onChanged)
             end)
     end
 
-    addText("WHAT IS IN IT?  Click to add, − to take out.", 14, COVER, Enum.Font.GothamBold)
+    addText("WHAT IS IN IT?  Click to add, − to take out.", 17, COVER)
     addText("Guests here mostly order " .. RestaurantKinds.Get(restaurant.Kind).Popular.Text .. ".", 13, FADED)
 
     local grid = addIngredientGrid()
@@ -520,47 +498,22 @@ end
 
 ---------------------------------------------------------------- the book
 
-local function makeTab(name, x, width, callback)
-    return makeButton(name, "", PAPER, {
-        Size = UDim2.fromOffset(width, 38), Position = UDim2.fromOffset(x, 11),
-    }, window, callback)
-end
+window.Close.Activated:Connect(function()
+    player:SetAttribute("BookOpen", nil)
+end)
 
-local menuTab = makeTab("MenuTab", 12, 150, function()
-    tab, selectedId, draft = "Menu", nil, nil
-    render()
-end)
-local shopTab = makeTab("ShopTab", 170, 170, function()
-    tab, selectedId, draft = "Shop", nil, nil
-    render()
-end)
-local newTab = makeTab("NewDish", 348, 130, function()
-    tab = "Menu"
-    startDraft()
-end)
-newTab.Text = "+ NEW DISH"
-newTab.Visible = GameConfig.CUSTOM_DISHES
-
-local unlockButton = makeTab("UnlockAll", 486, 160, function()
+local unlockButton = Look.Button(window.Frame, "UNLOCK ALL DISHES", Look.SAND, {
+    Name = "UnlockAll", Size = UDim2.fromOffset(190, 38), Position = UDim2.new(1, -440, 0, 10), TextSize = 16,
+}, function()
     if request("SkipLessons", {}) then
         render()
     end
 end)
-unlockButton.Text = "UNLOCK ALL DISHES"
-unlockButton.TextSize = 13
-
-local closeButton = makeButton("Close", "X", RED, {
-    Size = UDim2.fromOffset(38, 38), Position = UDim2.new(1, -50, 0, 11), Modal = true, -- frees the mouse
-}, window, function()
-    player:SetAttribute("BookOpen", nil)
-end)
-closeButton.TextSize = 18
 
 render = function()
-    menuTab.Text = "MY MENU (" .. #restaurant.Menu .. ")"
-    shopTab.Text = "🛒 BUY RECIPES"
-    menuTab.BackgroundColor3 = tab == "Menu" and YELLOW or PAPER
-    shopTab.BackgroundColor3 = tab == "Shop" and YELLOW or PAPER
+    window.Title.Text = tab == "Shop" and "🛒  Buy recipes" or "📖  My menu (" .. #restaurant.Menu .. ")"
+    window.Wallet.Text = "👛 " .. Money(restaurant.PlayerCash)
+    window.Show(draft and not draft.RecipeId and "NewDish" or tab .. "Tab", COVER)
     unlockButton.Visible = restaurant.HasLessons
 
     clear(list)
@@ -576,13 +529,13 @@ render = function()
     elseif getSelected() then
         renderDish(getSelected())
     else
-        addText("Your menu is empty. Get a dish from BUY RECIPES.", 17)
+        addText("Your menu is empty. Get a dish from BUY.", 17)
     end
 end
 
 local function update()
     if not player:GetAttribute("BookOpen") then
-        window.Visible = false
+        window.Frame.Visible = false
         return
     end
 
@@ -597,7 +550,7 @@ local function update()
 
     restaurant = result[1]
     draft = nil
-    window.Visible = true
+    window.Frame.Visible = true
     render()
 end
 

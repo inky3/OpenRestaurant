@@ -42,6 +42,7 @@ local GoalService = require(
     Services:WaitForChild("GoalService")
 )
 
+local Ledger = require(script.Parent.Ledger)
 local HiringService = require(
     Services:WaitForChild("HiringService")
 )
@@ -94,7 +95,6 @@ local GameConfig = require(
     ReplicatedStorage.Shared.GameConfig
 )
 
-local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local RestaurantManagementService = {}
@@ -111,11 +111,15 @@ local BUILD_ACTIONS = {
     MoveFurniture = true,
     SellFurniture = true,
     UpgradeFurniture = true,
+    StoreFurniture = true,
     BuildFloor = true,
     BuildRoof = true,
     BuildWalls = true,
     Upgrade = true,
     BuyStorey = true,
+    StartEdit = true,
+    SaveEdit = true,
+    CancelEdit = true,
     StartOver = true,
     SwitchRestaurant = true,
 }
@@ -237,6 +241,7 @@ local function getRestaurantData(player)
             Balance = profile.Business.Balance,
             TotalRevenue = profile.Business.TotalRevenue,
             TotalExpenses = profile.Business.TotalExpenses,
+            Today = Ledger.GetToday(profile),
             TotalOrders = profile.Business.TotalOrders,
             TotalCustomers = profile.Business.TotalCustomers,
             IsOpen = profile.Business.IsOpen,
@@ -246,6 +251,7 @@ local function getRestaurantData(player)
             RecipeShop = describeShop(profile),
             HasLessons = not StandardMenu.IsFinished(profile),
             Building = profile.Building,
+            BuildingBefore = profile.BuildingBefore, -- only while they build
             SalesHistory = profile.SalesHistory,
             Transactions = profile.Transactions or {},
 
@@ -257,8 +263,6 @@ local function getRestaurantData(player)
             Employees = describeStaff(profile.Employees),
             Roles = EmployeeRules.ROLES,
             WageStep = EmployeeRules.WAGE_STEP,
-            MostStaff = EmployeeRules.MAX_EMPLOYEES + (#LayoutRules.STOREY_PRICES - 1) * EmployeeRules.EMPLOYEES_PER_STOREY,
-            StaffPerStorey = EmployeeRules.EMPLOYEES_PER_STOREY,
             Hiring = HiringService:Describe(workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId), profile),
         })
     end
@@ -279,6 +283,8 @@ end
 local function getOpenProblem(profile)
     if #profile.Menu.Items == 0 then
         return "Add a dish to your recipe book first"
+    elseif profile.BuildingBefore then
+        return "Save your building first"
     end
 
     return LayoutRules.GetProblem(profile.Building)
@@ -537,38 +543,68 @@ function RestaurantManagementService:Init()
                 return true, getRestaurantData(player)
             end
 
+            if action == "StartEdit" then
+                RestaurantProfileService:StartEdit(profile)
+                return true, getRestaurantData(player)
+            elseif not profile.BuildingBefore then
+                return false, "Press BUILD first"
+            elseif action == "CancelEdit" then
+                RestaurantProfileService:CancelEdit(profile)
+                model:SetAttribute("Level", profile.Building.Level)
+                model:SetAttribute("Problem", LayoutRules.GetProblem(profile.Building))
+                BuildingService:Build(model, profile.Building)
+
+                return true, getRestaurantData(player)
+            elseif action == "SaveEdit" then
+                local bill, saveProblem = RestaurantProfileService:SaveEdit(profile)
+
+                if not bill then
+                    return false, saveProblem
+                end
+
+                for _, line in ipairs(bill.Lines) do
+                    for _ = 1, line.Category == "Decoration" and line.What == "New" and line.Count or 0 do
+                        GoalService:Count(player, "Decorate")
+                    end
+                end
+
+                return true, getRestaurantData(player)
+            end
+
             local success, problem
 
             local building = profile.Building
 
             if action == "PlaceFurniture" then
                 success, problem = FurnitureService:Place(
-                    model, building, playerProfile, data.Id, data.X, data.Z, data.R
+                    model, building, profile.BuildingBefore, data.Id, data.X, data.Z, data.R, data.Uid
                 )
             elseif action == "MoveFurniture" then
                 success, problem = FurnitureService:Move(
                     model, building, data.Uid, data.X, data.Z, data.R
                 )
             elseif action == "SellFurniture" then
-                success, problem = FurnitureService:Sell(model, building, playerProfile, data.Uid)
+                success, problem = FurnitureService:Sell(model, building, data.Uid)
+            elseif action == "StoreFurniture" then
+                success, problem = FurnitureService:Store(model, building, data.Uid)
             elseif action == "UpgradeFurniture" then
-                success, problem = FurnitureService:Upgrade(model, building, playerProfile, data.Uid)
+                success, problem = FurnitureService:Upgrade(model, building, data.Uid)
             elseif action == "BuildFloor" then
                 success, problem = BuildingService:BuildCells(
-                    model, building, playerProfile, "Floors", data.Cells, data.Id
+                    model, building, "Floors", data.Cells, data.Id
                 )
             elseif action == "BuildRoof" then
                 success, problem = BuildingService:BuildCells(
-                    model, building, playerProfile, "Roofs", data.Cells, data.Id
+                    model, building, "Roofs", data.Cells, data.Id
                 )
             elseif action == "BuildWalls" then
                 success, problem = BuildingService:BuildWalls(
-                    model, building, playerProfile, data.Edges, data.Kind, data.Paper
+                    model, building, data.Edges, data.Kind, data.Paper
                 )
             elseif action == "BuyStorey" then
-                success, problem = BuildingService:BuyStorey(building, playerProfile)
+                success, problem = BuildingService:BuyStorey(building)
             else
-                success, problem = BuildingService:Upgrade(model, building, playerProfile)
+                success, problem = BuildingService:Upgrade(model, building)
             end
 
             if not success then
@@ -580,10 +616,6 @@ function RestaurantManagementService:Init()
             end
 
             model:SetAttribute("Problem", LayoutRules.GetProblem(building))
-
-            if action == "PlaceFurniture" and FurnitureCatalog.Get(data.Id).Category == "Decor" then
-                GoalService:Count(player, "Decorate")
-            end
 
             return true, getRestaurantData(player)
         end

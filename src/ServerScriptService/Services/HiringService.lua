@@ -16,6 +16,7 @@ local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Money = require(ReplicatedStorage.Shared.Money)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local EmployeeService = require(script.Parent.EmployeeService)
+local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
@@ -267,7 +268,7 @@ function HiringService:Start(profile, way, minutes, wish)
     end
 
     profile.Economy.Cash -= price
-    profile.Business.TotalExpenses += price
+    Ledger.Pay(profile, "Ads", price)
     hiring[way] = wish and { Seconds = minutes * 60, Wish = wish } or minutes * 60
 
     return true
@@ -342,7 +343,7 @@ function HiringService:Describe(model, profile)
         Poster = hiring.Poster,
         Online = hiring.Online,
         Agency = hiring.Agency and hiring.Agency.Seconds,
-        Room = EmployeeService:GetMaximum(profile) - #profile.Employees,
+        Room = math.max(0, EmployeeService:GetMaximum(profile) - #profile.Employees), -- stars can go down
     }
 end
 

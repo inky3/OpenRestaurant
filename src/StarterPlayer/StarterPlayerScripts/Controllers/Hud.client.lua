@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FitScreen = require(Shared:WaitForChild("FitScreen"))
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local Look = require(Shared:WaitForChild("Look"))
 local Money = require(Shared:WaitForChild("Money"))
 
 local player = Players.LocalPlayer
@@ -76,7 +77,8 @@ local function addButton(name, icon, text, color, callback)
         Text = "",
     }, bar)
     round(button, 16)
-    create("UIStroke", { Color = WHITE, Thickness = 3 }, button)
+    Look.Stroke(button, WHITE, 3)
+    Look.Edge(button, 80)
 
     create("TextLabel", {
         Name = "Icon",
@@ -186,7 +188,7 @@ local function addPill(name, color, x, y, width)
         Font = FONT,
     }, money)
     round(pill, 18)
-    create("UIStroke", { Color = WHITE, Thickness = 3 }, pill)
+    Look.Stroke(pill, WHITE, 3)
 
     return pill
 end

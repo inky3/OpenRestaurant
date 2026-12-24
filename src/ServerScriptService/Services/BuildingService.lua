@@ -2,7 +2,6 @@
 -- Floors, walls and roofs that players build on their plot.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local Money = require(ReplicatedStorage.Shared.Money)
 local BuildCatalog = require(ReplicatedStorage.Shared.BuildCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local FurnitureService = require(script.Parent.FurnitureService)
@@ -15,7 +14,6 @@ local SCALE = LayoutRules.SCALE
 local WALL_HEIGHT = 9 -- before scaling, like all sizes in drawWall
 local WALL_THICKNESS = 0.4
 local MAX_PIECES = LayoutRules.COLUMNS * LayoutRules.ROWS
-local REFUND_SHARE = 0.5
 local LIGHT_EVERY = 5 -- cells
 
 local TRIM = Color3.fromRGB(74, 45, 31)
@@ -410,18 +408,10 @@ function BuildingService:Build(model, building)
     FurnitureService:Build(model, building)
 end
 
-local function pay(playerProfile, cost)
-    if cost > playerProfile.Economy.Cash then
-        return false, "You need " .. Money(cost) .. " in your wallet"
-    end
-
-    playerProfile.Economy.Cash -= cost
-
-    return true
-end
+-- Nothing here takes money. The player pays for all changes at once, see BuildBill.
 
 -- group is "Floors" or "Roofs". cells: { { X, Z }, ... }. id nil removes them.
-function BuildingService:BuildCells(model, building, playerProfile, group, cells, id)
+function BuildingService:BuildCells(model, building, group, cells, id)
     local piece = type(id) == "string" and BuildCatalog.Get(group, id)
     local placed = building[group]
 
@@ -431,7 +421,6 @@ function BuildingService:BuildCells(model, building, playerProfile, group, cells
 
     local occupied = LayoutRules.GetOccupied(building)
     local changes = {}
-    local cost = 0
 
     for _, cell in ipairs(cells) do
         if type(cell) ~= "table" or not LayoutRules.CanBuildFloor(building, cell.X, cell.Z) then
@@ -439,23 +428,12 @@ function BuildingService:BuildCells(model, building, playerProfile, group, cells
         end
 
         local place = cell.X .. "," .. cell.Z
-        local old = placed[place]
 
         if group == "Floors" and not id and occupied[place] and LayoutRules.SplitZ(cell.Z) > 1 then
             return false, "Move the furniture off that floor first"
         end
 
-        if old ~= id and not changes[place] then
-            changes[place] = true
-            cost += (piece and piece.Price or 0)
-                - (old and math.floor(BuildCatalog.Get(group, old).Price * REFUND_SHARE) or 0)
-        end
-    end
-
-    local success, problem = pay(playerProfile, cost)
-
-    if not success then
-        return false, problem
+        changes[place] = true
     end
 
     for place in pairs(changes) do
@@ -469,7 +447,7 @@ function BuildingService:BuildCells(model, building, playerProfile, group, cells
 end
 
 -- edges: { { X, Z, Side }, ... }. kind nil removes the walls.
-function BuildingService:BuildWalls(model, building, playerProfile, edges, kind, paper)
+function BuildingService:BuildWalls(model, building, edges, kind, paper)
     local wall = type(kind) == "string" and BuildCatalog.Get("Walls", kind)
 
     if type(edges) ~= "table" or #edges > MAX_PIECES or (kind ~= nil and not wall)
@@ -479,7 +457,6 @@ function BuildingService:BuildWalls(model, building, playerProfile, edges, kind,
 
     local occupied = LayoutRules.GetOccupied(building)
     local changes = {}
-    local cost = 0
 
     for _, edge in ipairs(edges) do
         if type(edge) ~= "table"
@@ -487,21 +464,7 @@ function BuildingService:BuildWalls(model, building, playerProfile, edges, kind,
             return false, "A wall cannot go there"
         end
 
-        local place = edge.X .. "," .. edge.Z .. "," .. edge.Side
-        local old = building.Walls[place]
-        local same = old and wall and old.Kind == kind and old.Paper == paper
-
-        if (old or wall) and not same and not changes[place] then
-            changes[place] = true
-            cost += (wall and wall.Price or 0)
-                - (old and math.floor(BuildCatalog.Get("Walls", old.Kind).Price * REFUND_SHARE) or 0)
-        end
-    end
-
-    local success, problem = pay(playerProfile, cost)
-
-    if not success then
-        return false, problem
+        changes[edge.X .. "," .. edge.Z .. "," .. edge.Side] = true
     end
 
     for place in pairs(changes) do
@@ -520,35 +483,21 @@ function BuildingService:RedrawFloors(model, building)
     drawRoof(model, building)
 end
 
-function BuildingService:BuyStorey(building, playerProfile)
-    local price = LayoutRules.STOREY_PRICES[building.Storeys + 1]
-
-    if not price then
+function BuildingService:BuyStorey(building)
+    if not LayoutRules.STOREY_PRICES[building.Storeys + 1] then
         return false, "You already have the highest building"
     elseif building.Level < LayoutRules.STOREY_LEVEL then
         return false, "You need a " .. LayoutRules.LEVELS[LayoutRules.STOREY_LEVEL].Name:lower() .. " first"
     end
 
-    local success, problem = pay(playerProfile, price)
+    building.Storeys += 1
 
-    if success then
-        building.Storeys += 1
-    end
-
-    return success, problem
+    return true
 end
 
-function BuildingService:Upgrade(model, building, playerProfile)
-    local nextLevel = LayoutRules.LEVELS[building.Level + 1]
-
-    if not nextLevel then
+function BuildingService:Upgrade(model, building)
+    if not LayoutRules.LEVELS[building.Level + 1] then
         return false, "You already have the biggest restaurant"
-    end
-
-    local success, problem = pay(playerProfile, nextLevel.Price)
-
-    if not success then
-        return false, problem
     end
 
     building.Level += 1

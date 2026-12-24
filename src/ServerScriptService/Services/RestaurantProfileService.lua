@@ -2,10 +2,12 @@
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local BuildBill = require(ReplicatedStorage.Shared.BuildBill)
 local BuildCatalog = require(ReplicatedStorage.Shared.BuildCatalog)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local GameConfig = require(ReplicatedStorage.Shared.GameConfig)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
+local Money = require(ReplicatedStorage.Shared.Money)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
 local RestaurantProfileTemplate = require(
@@ -224,6 +226,10 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         profile.DataVersion = 7 -- the smaller plot
     end
 
+    -- They left in the middle of building, without paying.
+    profile.Building = profile.BuildingBefore or profile.Building
+    profile.BuildingBefore = nil
+    profile.Building.Storage = profile.Building.Storage or {}
     profile.Building.Storeys = profile.Building.Storeys or 1
 
     if profile.DataVersion < 7 then
@@ -271,6 +277,30 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
     print("[RestaurantProfile] ID:", restaurantId)
 
     return profile
+end
+
+-- While the player builds, BuildingBefore is the building that was paid for.
+function RestaurantProfileService:StartEdit(profile)
+    profile.BuildingBefore = profile.BuildingBefore or deepCopy(profile.Building)
+end
+
+function RestaurantProfileService:CancelEdit(profile)
+    profile.Building = profile.BuildingBefore or profile.Building
+    profile.BuildingBefore = nil
+end
+
+-- Pays for all changes. Returns the bill, or nil and what is wrong.
+function RestaurantProfileService:SaveEdit(profile)
+    local bill = BuildBill.Compare(profile.BuildingBefore, profile.Building)
+
+    if bill.Total > profile.Economy.Cash then
+        return nil, "You need " .. Money(bill.Total - profile.Economy.Cash) .. " more in your wallet"
+    end
+
+    profile.Economy.Cash -= bill.Total
+    profile.BuildingBefore = nil
+
+    return bill
 end
 
 -- One-way transfer: restaurant to owner. The caller checks the amount.
