@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CookingRules = require(script.Parent.CookingRules)
 local IngredientCatalog = require(ReplicatedStorage.Shared.IngredientCatalog)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
+local Stock = require(script.Parent.Stock)
 
 local PASS_QUALITY = 0.5
 local START_DISHES = 4
@@ -17,7 +18,8 @@ end
 
 local StandardMenu = {}
 
-local function add(profile, index)
+-- isNew: it comes with ingredients.
+local function add(profile, index, isNew)
     local dish = getDishes(profile)[index]
     local recipe = {
         RecipeId = HttpService:GenerateGUID(false),
@@ -38,6 +40,10 @@ local function add(profile, index)
 
     recipe.Price = math.floor(CookingRules.GetFairPrice(recipe))
     table.insert(profile.Menu.Items, recipe)
+
+    if isNew then
+        Stock.AddFirst(profile, recipe)
+    end
 
     return recipe
 end
@@ -61,7 +67,7 @@ local function unlockFrom(profile, index)
     profile.Lesson = index
 
     if getDishes(profile)[index] then
-        return add(profile, index)
+        return add(profile, index, true)
     end
 end
 
@@ -92,7 +98,7 @@ function StandardMenu.Start(profile)
     if profile.Lesson < START_DISHES then
         for index = hasOldOrder and 1 or profile.Lesson, START_DISHES - 1 do
             if not has(profile, index) then
-                add(profile, index)
+                add(profile, index, true)
             end
         end
 
@@ -131,7 +137,7 @@ end
 function StandardMenu.Skip(profile)
     for index = profile.Lesson + 1, #getDishes(profile) do
         if not has(profile, index) then
-            add(profile, index)
+            add(profile, index, true)
         end
     end
 

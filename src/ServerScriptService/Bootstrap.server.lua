@@ -36,6 +36,10 @@ local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
 )
 
+local DeliveryService = require(
+    Services:WaitForChild("DeliveryService")
+)
+
 local WorldService = require(
     Services:WaitForChild("WorldService")
 )
@@ -49,6 +53,7 @@ FurnitureService:Init()
 CustomerService:Init()
 KitchenService:Init()
 EmployeeService:Init()
+DeliveryService:Init()
 RestaurantManagementService:Init()
 
 -- Server startup message

@@ -669,12 +669,448 @@ function Furniture.Fountain()
     return model
 end
 
+local GOLDEN = Color3.fromRGB(255, 200, 66)
+
+local function addLight(part, color, range)
+    local light = Instance.new("PointLight")
+    light.Color = color
+    light.Range = range
+    light.Parent = part
+end
+
+function Furniture.Candles()
+    local model = Instance.new("Model")
+
+    disc(model, 1.1, 0.14, { 0, 0.07, 0 }, BRASS, Material.Metal)
+    disc(model, 0.14, 3.6, { 0, 1.9, 0 }, BRASS, Material.Metal)
+    add(model, { 1.5, 0.12, 0.12 }, { 0, 3.2, 0 }, BRASS, Material.Metal)
+
+    for index, x in ipairs({ -0.7, 0, 0.7 }) do
+        local top = index == 2 and 3.75 or 3.3
+        disc(model, 0.34, 0.08, { x, top, 0 }, BRASS, Material.Metal)
+        disc(model, 0.2, 0.7, { x, top + 0.38, 0 }, WHITE)
+        local flame = ball(model, 0.2, { x, top + 0.86, 0 }, Color3.fromRGB(255, 190, 80), Material.Neon)
+
+        if index == 2 then
+            addLight(flame, Color3.fromRGB(255, 180, 90), 12)
+        end
+    end
+
+    return model
+end
+
+function Furniture.Cactus()
+    local model = Instance.new("Model")
+    local green = Color3.fromRGB(86, 150, 78)
+
+    disc(model, 1.3, 1, { 0, 0.5, 0 }, Color3.fromRGB(214, 120, 70), Material.Slate)
+    disc(model, 1.34, 0.2, { 0, 0.7, 0 }, Color3.fromRGB(80, 170, 190))
+    disc(model, 1.1, 0.06, { 0, 1.02, 0 }, Color3.fromRGB(230, 206, 150), Material.Sand)
+    disc(model, 0.7, 2.8, { 0, 2.4, 0 }, green)
+    ball(model, 0.7, { 0, 3.8, 0 }, green)
+
+    for _, arm in ipairs({ { -1, 2.3, 0.9 }, { 1, 2.8, 0.7 } }) do
+        local x = arm[1] * 0.62
+        add(model, { 0.5, 0.4, 0.4 }, { arm[1] * 0.4, arm[2], 0 }, green, nil, nil, Enum.PartType.Cylinder)
+        ball(model, 0.42, { x, arm[2], 0 }, green)
+        disc(model, 0.4, arm[3], { x, arm[2] + arm[3] / 2, 0 }, green)
+        ball(model, 0.4, { x, arm[2] + arm[3], 0 }, green)
+    end
+
+    ball(model, 0.36, { 0.1, 4.2, 0 }, Color3.fromRGB(240, 96, 150))
+
+    return model
+end
+
+function Furniture.Barrel()
+    local model = Instance.new("Model")
+
+    disc(model, 1.5, 2.2, { 0, 1.1, 0 }, WOOD, Material.WoodPlanks)
+    disc(model, 1.7, 1.1, { 0, 1.1, 0 }, WOOD, Material.WoodPlanks)
+
+    for _, y in ipairs({ 0.35, 1.85 }) do
+        disc(model, 1.58, 0.14, { 0, y, 0 }, BLACK, Material.Metal)
+    end
+
+    disc(model, 1.3, 0.04, { 0, 2.21, 0 }, DARK_WOOD, Material.Wood)
+
+    return model
+end
+
+function Furniture.Bench()
+    local model = Instance.new("Model")
+
+    for _, z in ipairs({ -0.4, 0, 0.4 }) do
+        add(model, { 3.7, 0.14, 0.34 }, { 0, 1.5, z }, WOOD, Material.Wood)
+    end
+
+    for _, y in ipairs({ 2.2, 2.8 }) do
+        add(model, { 3.7, 0.4, 0.12 }, { 0, y, 0.7 }, WOOD, Material.Wood, { 8, 0, 0 })
+    end
+
+    for _, x in ipairs({ -1.6, 1.6 }) do
+        add(model, { 0.16, 1.5, 1.2 }, { x, 0.75, 0 }, BLACK, Material.Metal)
+        add(model, { 0.16, 1.7, 0.14 }, { x, 2.2, 0.62 }, BLACK, Material.Metal, { 8, 0, 0 })
+    end
+
+    return model
+end
+
+function Furniture.Parasol()
+    local model = Instance.new("Model")
+
+    disc(model, 1.5, 0.3, { 0, 0.15, 0 }, STONE, Material.Slate)
+    disc(model, 0.18, 7, { 0, 3.6, 0 }, WHITE)
+
+    for index = 0, 7 do
+        local color = index % 2 == 0 and Color3.fromRGB(232, 76, 66) or WHITE
+        local part = add(model, { 1.75, 0.08, 2.1 }, { 0, 0, 0 }, color, Material.Fabric)
+        part.CFrame = CFrame.new(0, 6.9, 0) * CFrame.Angles(0, math.rad(index * 45), 0)
+            * CFrame.Angles(math.rad(-24), 0, 0) * CFrame.new(0, 0, -1.05)
+    end
+
+    ball(model, 0.34, { 0, 7.1, 0 }, BRASS, Material.Metal)
+
+    return model
+end
+
+function Furniture.Bonsai()
+    local model = Instance.new("Model")
+
+    add(model, { 1.7, 1.9, 1.3 }, { 0, 0.95, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 1.5, 0.45, 1 }, { 0, 2.12, 0 }, Color3.fromRGB(56, 88, 120))
+    add(model, { 1.3, 0.05, 0.8 }, { 0, 2.36, 0 }, LEAF, Material.Grass)
+    disc(model, 0.26, 0.8, { 0, 2.7, 0 }, WOOD, Material.Wood)
+    add(model, { 0.22, 0.9, 0.22 }, { 0.2, 3.3, 0 }, WOOD, Material.Wood, { 0, 0, -32 })
+    add(model, { 0.18, 0.7, 0.18 }, { -0.25, 3.1, 0 }, WOOD, Material.Wood, { 0, 0, 46 })
+
+    for _, leaf in ipairs({ { 0.5, 3.85, 1.1 }, { 0.15, 4.05, 0.9 }, { -0.6, 3.45, 0.9 }, { 0.85, 3.7, 0.7 }, { -0.3, 3.6, 0.6 } }) do
+        ball(model, leaf[3], { leaf[1], leaf[2], 0 }, LEAF:Lerp(WHITE, leaf[3] % 0.4 * 0.4), Material.Grass)
+    end
+
+    return model
+end
+
+function Furniture.KimchiJars()
+    local model = Instance.new("Model")
+
+    for index, jar in ipairs({ { -1.05, 0.15, 1.5 }, { 0.3, 0.1, 1.2 }, { 1.3, -0.1, 0.9 } }) do
+        local x, z, size = jar[1], jar[2], jar[3]
+        local brown = index == 2 and Color3.fromRGB(128, 74, 50) or Color3.fromRGB(104, 60, 42)
+        disc(model, size * 0.75, size * 0.3, { x, size * 0.15, z }, brown)
+        disc(model, size, size * 0.75, { x, size * 0.6, z }, brown)
+        disc(model, size * 0.8, size * 0.25, { x, size * 1.05, z }, brown)
+        disc(model, size * 0.92, size * 0.12, { x, size * 1.22, z }, brown:Lerp(BLACK, 0.3))
+        disc(model, size * 0.3, size * 0.12, { x, size * 1.32, z }, brown:Lerp(BLACK, 0.3))
+    end
+
+    return model
+end
+
+function Furniture.ChristmasTree()
+    local model = Instance.new("Model")
+    local green = Color3.fromRGB(38, 104, 62)
+    local colors = { Color3.fromRGB(226, 52, 52), GOLDEN, Color3.fromRGB(80, 160, 240) }
+
+    disc(model, 0.6, 1.2, { 0, 0.6, 0 }, DARK_WOOD, Material.Wood)
+
+    for level = 0, 6 do
+        local width = 3.7 - level * 0.52
+        disc(model, width, 0.55, { 0, 1.3 + level * 0.8, 0 }, green, Material.Grass)
+        disc(model, width * 0.8, 0.5, { 0, 1.75 + level * 0.8, 0 }, green:Lerp(LEAF, 0.4), Material.Grass)
+
+        for index = 0, 4 - math.floor(level / 2) do
+            local turn = index * 6.28 / (5 - math.floor(level / 2)) + level
+            ball(model, 0.26, { math.cos(turn) * width * 0.5, 1.2 + level * 0.8, math.sin(turn) * width * 0.5 },
+                colors[(index + level) % 3 + 1], Material.Neon)
+        end
+    end
+
+    local star = add(model, { 0.6, 0.6, 0.16 }, { 0, 7.35, 0 }, GOLDEN, Material.Neon, { 0, 0, 45 })
+    add(model, { 0.6, 0.6, 0.16 }, { 0, 7.35, 0 }, GOLDEN, Material.Neon)
+    addLight(star, GOLDEN, 14)
+
+    for index, gift in ipairs({ { -1.3, -1.3, 0.8 }, { 1.2, -1.4, 0.65 } }) do
+        add(model, { gift[3], gift[3], gift[3] }, { gift[1], gift[3] / 2, gift[2] }, colors[index])
+        add(model, { gift[3] + 0.04, gift[3] + 0.04, 0.14 }, { gift[1], gift[3] / 2, gift[2] }, WHITE)
+        add(model, { 0.14, gift[3] + 0.04, gift[3] + 0.04 }, { gift[1], gift[3] / 2, gift[2] }, WHITE)
+    end
+
+    return model
+end
+
+function Furniture.WineRack()
+    local model = Instance.new("Model")
+
+    add(model, { 3.7, 5, 0.1 }, { 0, 2.5, 0.6 }, DARK_WOOD, Material.Wood)
+
+    for index = 0, 5 do
+        add(model, { 3.7, 0.12, 1.2 }, { 0, 0.06 + index * 0.98, 0.05 }, WOOD, Material.Wood)
+    end
+
+    for index = 0, 5 do
+        add(model, { 0.12, 5, 1.2 }, { -1.8 + index * 0.72, 2.5, 0.05 }, WOOD, Material.Wood)
+    end
+
+    for row = 0, 4 do
+        for column = 0, 4 do
+            if (row * 3 + column * 2) % 7 ~= 3 then
+                local color = (row + column) % 3 == 0 and Color3.fromRGB(110, 30, 44) or Color3.fromRGB(34, 66, 44)
+                local x, y = -1.44 + column * 0.72, 0.42 + row * 0.98
+                add(model, { 0.9, 0.44, 0.44 }, { x, y, 0.1 }, color, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+                add(model, { 0.4, 0.18, 0.18 }, { x, y, -0.5 }, color, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+            end
+        end
+    end
+
+    return model
+end
+
+function Furniture.Clock()
+    local model = Instance.new("Model")
+
+    add(model, { 1.7, 0.6, 1.2 }, { 0, 0.3, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 1.3, 3.4, 0.9 }, { 0, 2.3, 0 }, WOOD, Material.Wood)
+    add(model, { 0.9, 2.6, 0.06 }, { 0, 2.3, -0.46 }, BLACK)
+    add(model, { 0.08, 1.7, 0.06 }, { 0, 2.6, -0.5 }, BRASS, Material.Metal)
+    add(model, { 0.08, 0.6, 0.6 }, { 0, 1.7, -0.5 }, BRASS, Material.Metal, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 1.7, 1.7, 1.1 }, { 0, 4.8, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 0.08, 1.4, 1.4 }, { 0, 4.8, -0.56 }, WHITE, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.08, 0.5, 0.04 }, { 0, 5, -0.62 }, BLACK)
+    add(model, { 0.4, 0.08, 0.04 }, { 0.16, 4.8, -0.62 }, BLACK)
+    add(model, { 1.2, 0.4, 0.9 }, { 0, 5.8, 0 }, DARK_WOOD, Material.Wood)
+    ball(model, 0.36, { 0, 6.15, 0 }, BRASS, Material.Metal)
+
+    return model
+end
+
+function Furniture.GumballMachine()
+    local model = Instance.new("Model")
+    local red = Color3.fromRGB(212, 44, 48)
+    local colors = { red, GOLDEN, Color3.fromRGB(80, 170, 240), Color3.fromRGB(110, 200, 110), Color3.fromRGB(240, 130, 190) }
+
+    disc(model, 1.3, 0.2, { 0, 0.1, 0 }, red, Material.Metal)
+    disc(model, 0.4, 1.6, { 0, 1, 0 }, STEEL, Material.Metal)
+    disc(model, 1.2, 1, { 0, 2.2, 0 }, red, Material.Metal)
+    add(model, { 0.1, 0.5, 0.5 }, { 0, 2.3, -0.6 }, STEEL, Material.Metal, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.5, 0.26, 0.2 }, { 0, 1.9, -0.56 }, BLACK)
+
+    for index = 0, 23 do
+        local turn, level = index * 2.4, math.floor(index / 8)
+        ball(model, 0.42, { math.cos(turn) * (0.5 - level * 0.06), 2.95 + level * 0.32, math.sin(turn) * (0.5 - level * 0.06) }, colors[index % 5 + 1])
+    end
+
+    ball(model, 1.7, { 0, 3.4, 0 }, Color3.fromRGB(220, 240, 250), Material.Glass).Transparency = 0.75
+    disc(model, 0.9, 0.24, { 0, 4.25, 0 }, red, Material.Metal)
+
+    return model
+end
+
+function Furniture.ArcadeMachine()
+    local model = Instance.new("Model")
+    local purple = Color3.fromRGB(84, 52, 160)
+    local cyan = Color3.fromRGB(92, 220, 255)
+
+    add(model, { 1.8, 2.6, 1.5 }, { 0, 1.3, 0.1 }, purple)
+    add(model, { 1.8, 2.8, 0.9 }, { 0, 4, 0.4 }, purple)
+    add(model, { 1.8, 0.3, 0.8 }, { 0, 2.7, -0.4 }, BLACK, nil, { -12, 0, 0 })
+    add(model, { 1.5, 1.3, 0.08 }, { 0, 3.75, -0.1 }, Color3.fromRGB(30, 40, 90), Material.Neon, { -8, 0, 0 })
+    add(model, { 1.8, 0.7, 1.1 }, { 0, 5.2, 0.2 }, Color3.fromRGB(255, 92, 170), Material.Neon)
+
+    -- A little game on the screen
+    for index, dot in ipairs({ { -0.4, 4.1 }, { 0, 4.1 }, { 0.4, 4.1 }, { -0.2, 3.85 }, { 0.2, 3.85 }, { 0.05, 3.35 } }) do
+        add(model, { 0.18, 0.13, 0.05 }, { dot[1], dot[2], -0.17 }, index == 6 and GOLDEN or cyan, Material.Neon)
+    end
+
+    disc(model, 0.08, 0.4, { -0.45, 3, -0.45 }, STEEL, Material.Metal)
+    ball(model, 0.24, { -0.45, 3.25, -0.45 }, Color3.fromRGB(226, 52, 52))
+
+    for index = 0, 2 do
+        disc(model, 0.2, 0.12, { 0.1 + index * 0.28, 2.9, -0.45 }, index == 1 and GOLDEN or cyan, Material.Neon)
+    end
+
+    for _, x in ipairs({ -0.92, 0.92 }) do
+        add(model, { 0.06, 5.2, 0.1 }, { x, 2.7, -0.62 }, cyan, Material.Neon)
+    end
+
+    return model
+end
+
+function Furniture.Fireplace()
+    local model = Instance.new("Model")
+    local brick = Color3.fromRGB(150, 82, 66)
+
+    for _, x in ipairs({ -1.45, 1.45 }) do
+        add(model, { 0.85, 3, 1.4 }, { x, 1.5, 0.1 }, brick, Material.Brick)
+    end
+
+    add(model, { 3.75, 1, 1.4 }, { 0, 3, 0.1 }, brick, Material.Brick)
+    add(model, { 2.4, 3, 0.2 }, { 0, 1.5, 0.7 }, BLACK, Material.Brick)
+    add(model, { 3.75, 0.2, 1.7 }, { 0, 0.1, 0 }, STONE, Material.Slate)
+    add(model, { 3.9, 0.24, 1.7 }, { 0, 3.6, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 2.4, 2.4, 1 }, { 0, 4.9, 0.3 }, brick, Material.Brick)
+
+    for index, turn in ipairs({ 20, -24, 90 }) do
+        add(model, { 1.5, 0.3, 0.3 }, { 0, 0.4 + index * 0.12, 0.1 }, DARK_WOOD, Material.Wood, { 0, turn, 0 }, Enum.PartType.Cylinder)
+    end
+
+    local glow = add(model, { 0.9, 0.5, 0.5 }, { 0, 0.6, 0.1 }, Color3.fromRGB(255, 130, 40), Material.Neon)
+    local fire = Instance.new("Fire")
+    fire.Size = 3
+    fire.Heat = 4
+    fire.Parent = glow
+    addLight(glow, Color3.fromRGB(255, 150, 70), 16)
+
+    for index, x in ipairs({ -1.2, -0.5, 1.1 }) do
+        disc(model, 0.3, index * 0.2 + 0.2, { x, 3.82 + index * 0.1, 0 }, index == 2 and BRASS or WHITE)
+    end
+
+    return model
+end
+
+function Furniture.ElephantStatue()
+    local model = Instance.new("Model")
+    local gray = Color3.fromRGB(176, 178, 186)
+    local red = Color3.fromRGB(178, 44, 60)
+
+    disc(model, 3.8, 0.6, { 0, 0.3, 0 }, STONE, Material.Marble)
+    disc(model, 3.4, 0.2, { 0, 0.7, 0 }, GOLDEN, Material.Metal)
+
+    for _, x in ipairs({ -0.6, 0.6 }) do
+        for _, z in ipairs({ -0.5, 0.9 }) do
+            disc(model, 0.7, 1.4, { x, 1.5, z }, gray)
+        end
+    end
+
+    ball(model, 2.3, { 0, 2.8, 0.3 }, gray)
+    ball(model, 2, { 0, 2.8, 0.8 }, gray)
+    ball(model, 1.5, { 0, 3.6, -0.9 }, gray)
+    add(model, { 2.2, 0.16, 1.6 }, { 0, 3.95, 0.5 }, red, Material.Fabric)
+
+    for _, x in ipairs({ -1, 1 }) do
+        add(model, { 0.12, 1.4, 1.2 }, { x * 1.12, 3.1, 0.5 }, red, Material.Fabric)
+        add(model, { 0.13, 0.14, 1.2 }, { x * 1.13, 2.5, 0.5 }, GOLDEN, Material.Metal)
+        add(model, { 0.16, 1.3, 1.3 }, { x * 0.85, 3.6, -0.75 }, gray:Lerp(BLACK, 0.12), nil, { 0, x * 50, 0 }, Enum.PartType.Cylinder)
+        add(model, { 0.8, 0.16, 0.16 }, { x * 0.32, 3.05, -1.65 }, WHITE, nil, { 0, 80, 20 }, Enum.PartType.Cylinder)
+        ball(model, 0.16, { x * 0.42, 3.85, -1.5 }, BLACK)
+    end
+
+    -- The trunk is up, for good luck.
+    for index = 0, 5 do
+        ball(model, 0.55 - index * 0.05, { 0, 3.3 + math.max(0, index - 1) * 0.3, -1.6 - math.min(index, 3) * 0.16 }, gray)
+    end
+
+    ball(model, 0.4, { 0, 4.4, -0.9 }, GOLDEN, Material.Metal)
+
+    return model
+end
+
+function Furniture.Piano()
+    local model = Instance.new("Model")
+    local black = Color3.fromRGB(28, 26, 32)
+
+    add(model, { 3.6, 0.6, 2 }, { 0, 2.3, 0 }, black)
+    disc(model, 2.6, 0.6, { -0.5, 2.3, 0.7 }, black)
+    add(model, { 3.6, 0.14, 0.7 }, { 0, 2.36, -1.25 }, black)
+    add(model, { 3.3, 0.08, 0.5 }, { 0, 2.46, -1.25 }, WHITE)
+
+    for index = 0, 13 do
+        if index % 7 ~= 2 and index % 7 ~= 6 then
+            add(model, { 0.1, 0.08, 0.3 }, { -1.5 + index * 0.23, 2.52, -1.15 }, black)
+        end
+    end
+
+    -- The lid stands open.
+    add(model, { 0.1, 2.6, 2.6 }, { -0.1, 3.5, 0.6 }, black, nil, { 0, 0, -58 })
+    add(model, { 0.06, 1.3, 0.06 }, { 0.9, 3.1, 0.2 }, BRASS, Material.Metal)
+    add(model, { 1.2, 0.7, 0.06 }, { 0, 2.95, -0.8 }, black, nil, { 14, 0, 0 })
+    add(model, { 0.8, 0.5, 0.04 }, { 0, 2.98, -0.86 }, WHITE, nil, { 14, 0, 0 })
+
+    for _, leg in ipairs({ { -1.5, -0.9 }, { 1.5, -0.9 }, { -0.5, 1.4 } }) do
+        disc(model, 0.26, 2, { leg[1], 1, leg[2] }, black)
+    end
+
+    return model
+end
+
 function Furniture.HalfWall()
     local model = Instance.new("Model")
 
     add(model, { 2, 3.4, 0.5 }, { 0, 1.7, 0 }, Color3.fromRGB(226, 216, 194))
     add(model, { 2, 0.4, 0.62 }, { 0, 0.2, 0 }, DARK_WOOD, Material.Wood)
     add(model, { 2, 0.2, 0.8 }, { 0, 3.5, 0 }, DARK_WOOD, Material.Wood)
+
+    return model
+end
+
+---------------------------------------------------------------- deliveries
+
+-- Open box with vegetables on top, resting on y = 0
+function PartModels.DeliveryBox()
+    local model = Instance.new("Model")
+    local card = Color3.fromRGB(196, 150, 98)
+
+    add(model, { 1.5, 0.9, 1.1 }, { 0, 0.45, 0 }, card)
+    add(model, { 1.52, 0.14, 1.12 }, { 0, 0.5, 0 }, Color3.fromRGB(46, 150, 92))
+    add(model, { 1.36, 0.04, 0.96 }, { 0, 0.9, 0 }, DARK_WOOD)
+
+    for _, z in ipairs({ -0.72, 0.72 }) do
+        add(model, { 1.5, 0.05, 0.4 }, { 0, 0.96, z }, card, nil, { z > 0 and 28 or -28, 0, 0 })
+    end
+
+    ball(model, 0.42, { -0.45, 1, 0.1 }, Color3.fromRGB(216, 48, 40))
+    ball(model, 0.38, { -0.15, 0.98, -0.22 }, Color3.fromRGB(250, 190, 60))
+    ball(model, 0.5, { 0.3, 1, 0.12 }, Color3.fromRGB(150, 206, 96))
+    add(model, { 0.14, 0.7, 0.14 }, { 0.55, 1.2, -0.25 }, LEAF, nil, { 0, 0, -18 })
+    add(model, { 0.14, 0.7, 0.14 }, { 0.4, 1.2, -0.3 }, LEAF, nil, { 0, 0, -6 })
+
+    return model
+end
+
+-- The front is -Z, and y = 0 is the road. The first part is in the middle of everything.
+function PartModels.Van()
+    local model = Instance.new("Model")
+    local green = Color3.fromRGB(46, 150, 92)
+    local glass = Color3.fromRGB(70, 100, 120)
+
+    add(model, { 1, 1, 1 }, { 0, 0, 0 }, BLACK).Transparency = 1
+    add(model, { 5, 5, 8 }, { 0, 3.9, 1.8 }, WHITE) -- where the food is
+    add(model, { 5.04, 0.8, 8.04 }, { 0, 2.6, 1.8 }, green)
+    add(model, { 4.8, 2.2, 3.4 }, { 0, 2.5, -3.7 }, green)
+    add(model, { 4.6, 2, 2.2 }, { 0, 4.4, -3.1 }, green)
+    add(model, { 4.2, 1.8, 0.1 }, { 0, 4.4, -4.3 }, glass, Material.Glass, { -14, 0, 0 })
+    add(model, { 4.66, 1.3, 1.5 }, { 0, 4.5, -3 }, glass, Material.Glass)
+    add(model, { 5, 0.5, 0.4 }, { 0, 1.4, -5.4 }, BLACK)
+    add(model, { 5, 0.5, 0.4 }, { 0, 1.4, 5.8 }, BLACK)
+
+    for _, x in ipairs({ -1.8, 1.8 }) do
+        add(model, { 0.8, 0.5, 0.1 }, { x, 2.4, -5.42 }, Color3.fromRGB(255, 240, 190), Material.Neon)
+        add(model, { 0.5, 0.7, 0.1 }, { x * 1.2, 2.6, 5.84 }, Color3.fromRGB(230, 60, 50), Material.Neon)
+    end
+
+    for _, x in ipairs({ -2.35, 2.35 }) do
+        for _, z in ipairs({ -3.6, 3.8 }) do
+            add(model, { 0.7, 2, 2 }, { x, 1, z }, BLACK, nil, nil, Enum.PartType.Cylinder)
+            add(model, { 0.74, 1, 1 }, { x, 1, z }, STEEL, Material.Metal, nil, Enum.PartType.Cylinder)
+        end
+    end
+
+    for side, x in ipairs({ -2.53, 2.53 }) do
+        local board = add(model, { 0.04, 2, 6.4 }, { x, 4.7, 1.8 }, WHITE)
+        local gui = Instance.new("SurfaceGui")
+        gui.Face = side == 1 and Enum.NormalId.Left or Enum.NormalId.Right
+        gui.CanvasSize = Vector2.new(640, 200)
+        gui.Parent = board
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.fromScale(1, 1)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = green
+        label.TextSize = 92
+        label.Font = Enum.Font.FredokaOne
+        label.Text = "FRESH FOOD"
+        label.Parent = gui
+    end
 
     return model
 end

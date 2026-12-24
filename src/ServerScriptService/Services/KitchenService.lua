@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Money = require(ReplicatedStorage.Shared.Money)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
+local DeliveryService = require(script.Parent.DeliveryService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
@@ -19,6 +20,7 @@ local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local SkillCheck = require(ReplicatedStorage.Shared.SkillCheck)
 local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
+local Stock = require(script.Parent.Stock)
 
 local KitchenService = {}
 
@@ -190,6 +192,11 @@ local function sendStatus(player)
     local cook = getCook(player)
     local status = { Holding = #cook.Items > 0 or cook.Plate ~= nil }
     local order = cook.Order
+
+    -- For the fridge window
+    if cook.Station and cook.Station:GetAttribute("Step") == "Storage" and cook.Station:IsDescendantOf(Workspace) then
+        status.Stock = Stock.Of(getProfile(getModel(cook.Station)))
+    end
 
     if order then
         local step, text, lines, special = getGuide(player)
@@ -379,6 +386,10 @@ local function addToHands(cook, id)
         end
     end
 
+    if not Stock.Take(Stock.Of(getProfile(getModel(cook.Station))), id, quantity) then
+        return "No " .. IngredientCatalog.Get(id).Name:lower() .. " left. Order more: MANAGE > Order"
+    end
+
     table.insert(cook.Items, { Id = id, Quantity = quantity, Chopped = false, Heat = 0 })
 end
 
@@ -416,16 +427,22 @@ local function takeAll(player)
 
     local _, _, lines = getGuide(player)
     local count = 0
+    local problem
 
     for _, line in ipairs(lines) do
         if line.IsMissing and line.Special == cook.Station:GetAttribute("Special") then
-            addToHands(cook, line.Id)
-            count += 1
+            local lineProblem = addToHands(cook, line.Id)
+
+            problem = problem or lineProblem
+            count += (lineProblem and 0 or 1)
         end
     end
 
+    if problem or count == 0 then
+        toast(player, problem or "Nothing on your bill comes from here")
+    end
+
     if count == 0 then
-        toast(player, "Nothing on your bill comes from here")
         return
     end
 
@@ -1027,6 +1044,7 @@ local function onStation(player, station, pressedAt)
         takeAll(player)
     elseif step == "Storage" then
         Sounds.Play(station, "OpenFridge")
+        sendStatus(player)
         event:FireClient(player, "OpenFridge")
     elseif step == "Prep" then
         chop(player, station, pressedAt)
@@ -1266,6 +1284,35 @@ function KitchenService:Init()
             toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
         else
             CustomerService:Clean(model, seat)
+        end
+    end
+    DeliveryService.OnCollectRequested = function(player, model)
+        if not canCook(player, model) then
+            toast(player, "Ask the owner to add you as a helper: MANAGE > Staff")
+            return
+        end
+
+        local box = DeliveryService:Collect(model)
+
+        if not box then
+            return
+        end
+
+        local names = {}
+
+        for id, quantity in pairs(box) do
+            table.insert(names, "+" .. quantity .. " " .. IngredientCatalog.Get(id).Name)
+        end
+
+        Sounds.Play(player.Character.HumanoidRootPart, "PickUp")
+        toast(player, "In the fridge: " .. table.concat(names, ", ", 1, math.min(#names, 4))
+            .. (#names > 4 and " and more" or ""))
+    end
+    DeliveryService.OnMessage = function(model, text)
+        local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
+
+        if owner then
+            toast(owner, text)
         end
     end
     CustomerService.OnOrdersChanged = showBills

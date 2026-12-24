@@ -5,6 +5,7 @@ local Workspace = game:GetService("Workspace")
 
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
+local DeliveryService = require(script.Parent.DeliveryService)
 local DishModel = require(ReplicatedStorage.Shared.DishModel)
 local EmployeeRules = require(script.Parent.EmployeeRules)
 local FurnitureService = require(script.Parent.FurnitureService)
@@ -15,6 +16,7 @@ local Money = require(ReplicatedStorage.Shared.Money)
 local Npc = require(script.Parent.Npc)
 local PlayerProfileService = require(script.Parent.PlayerProfileService)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
+local Stock = require(script.Parent.Stock)
 
 -- What the staff does. Everybody can have several jobs (see EmployeeRules.ROLES), but does
 -- one thing at a time. Nobody is needed: without them the player does it.
@@ -37,6 +39,7 @@ local WORK = {
     Stove = { Seconds = 9, Text = "🔥 Cooking" },
     Plate = { Seconds = 3, Text = "🍽 Plating" },
     Print = { Seconds = 2, Text = "🧾 Printing the bills" },
+    Unpack = { Seconds = 2, Text = "📦 Putting it away" },
     Clean = { Seconds = 3, Text = "🧽 Cleaning" },
 }
 
@@ -81,13 +84,7 @@ local function walkTo(worker, uid, targetX, targetZ)
         return false
     end
 
-    local points = {}
-
-    for _, corner in ipairs(path) do
-        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT + corner.Y, corner.Z))
-    end
-
-    return Npc.Walk(worker.Npc, worker.Humanoid, points)
+    return Npc.Walk(worker.Npc, worker.Humanoid, Npc.ToPoints(center, path))
 end
 
 local function walkToPart(worker, part)
@@ -207,6 +204,11 @@ local function cook(worker, order)
             return nil
         end
 
+        -- Somebody may have been faster.
+        if step == "Storage" and not Stock.TakeAll(Stock.Of(worker.Profile), order.Recipe) then
+            return nil
+        end
+
         doWork(worker, step, part)
 
         if step == "Stove" and math.random() < stats.BurnChance then
@@ -273,6 +275,31 @@ local function cleanTable(worker)
     return false
 end
 
+-- From the cashier to the fridge. Everybody does this, whatever their jobs are.
+local function putAway(worker)
+    local cashier = DeliveryService:FindBox(worker.Model)
+
+    if not cashier or not walkToPart(worker, cashier) or not DeliveryService:PickUp(worker.Model, worker.Npc) then
+        return false
+    end
+
+    Npc.Say(worker.Npc, WORK.Unpack.Text)
+
+    local fridge = findStation(worker, "Storage")
+    local isDone = fridge ~= nil and walkToPart(worker, fridge)
+
+    if isDone then
+        doWork(worker, "Unpack", fridge)
+        DeliveryService:Collect(worker.Model)
+    else
+        DeliveryService:PutBack(worker.Model)
+    end
+
+    DeliveryService:LetGo(worker.Npc)
+
+    return isDone
+end
+
 -- Stands behind the cashier. Guests notice HasCashier, see CustomerService.
 local function workAtTill(worker)
     local model = worker.Model
@@ -316,6 +343,10 @@ end
 local JOBS = { { "Waiter", bringDish }, { "Cleaner", cleanTable }, { "Chef", cookOrder }, { "Cashier", workAtTill } }
 
 local function doNextJob(worker)
+    if putAway(worker) then
+        return true
+    end
+
     for _, job in ipairs(JOBS) do
         if worker.Employee.Roles[job[1]] and job[2](worker) then
             return true

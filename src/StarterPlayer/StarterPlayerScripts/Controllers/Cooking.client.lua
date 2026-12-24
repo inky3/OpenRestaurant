@@ -279,9 +279,11 @@ local function showFridge()
     takeAllButton.Visible = next(needed) ~= nil
 
     for _, ingredient in ipairs(IngredientCatalog.All) do
-        local button = (ingredient.Special ~= "DisplayCase" or needed[ingredient.Id]) and makeButton(
-            ingredient.Name,
-            UDim2.new(), needed[ingredient.Id] and GREEN or PANEL, grid,
+        local left = status.Stock and status.Stock[ingredient.Id] or 0
+        -- Only what is there, or on the bill
+        local button = (needed[ingredient.Id] or left > 0 and ingredient.Special ~= "DisplayCase") and makeButton(
+            ingredient.Name .. " (" .. left .. ")",
+            UDim2.new(), needed[ingredient.Id] and (left > 0 and GREEN or RED) or PANEL, grid,
             function()
                 event:FireServer("TakeIngredient", ingredient.Id)
             end
@@ -440,6 +442,13 @@ local function findBills(ownerUserId)
     return findStation(ownerUserId, "Bills") or findStation(ownerUserId, "Cashier")
 end
 
+-- nil while somebody carries it
+local function findBox(ownerUserId)
+    local cashier = findStation(ownerUserId, "Cashier")
+
+    return cashier and cashier:FindFirstChild("DeliveryBox", true)
+end
+
 local function findDirtyDish(ownerUserId)
     for _, part in ipairs(CollectionService:GetTagged("DirtyDish")) do
         if part:GetAttribute("OwnerUserId") == ownerUserId then
@@ -476,6 +485,8 @@ local function getHint()
         return "Add your first dish to the recipe book [R]"
     elseif (model:GetAttribute("DirtySeats") or 0) >= MANY_DIRTY_SEATS then
         return "Clear the dirty tables, or guests cannot sit down", findDirtyDish(owner)
+    elseif model:GetAttribute("Delivery") == "Box" and findBox(owner) then
+        return "Put the ingredients away [F]\nThe box is at the cashier", findBox(owner)
     elseif model:GetAttribute("KitchenBills") > 0 then
         return "Take a bill", findBills(owner)
     elseif model:GetAttribute("WaitingOrders") > 0 then
@@ -485,6 +496,13 @@ local function getHint()
             or owner == player.UserId and "Press OPEN to let customers in" or "The restaurant is closed"
     elseif (model:GetAttribute("DirtySeats") or 0) > 0 then
         return "Clear the dirty table", findDirtyDish(owner)
+    end
+
+    local soldOut = model:GetAttribute("SoldOut") or 0
+
+    if soldOut > 0 then
+        return model:GetAttribute("Delivery") == "Van" and "The van with your ingredients is on its way"
+            or "Sold out: " .. soldOut .. (soldOut == 1 and " dish" or " dishes") .. "\nOrder ingredients: MANAGE > Order"
     end
 
     return "Waiting for customers..."

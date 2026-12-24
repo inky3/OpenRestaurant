@@ -13,6 +13,7 @@ local RestaurantProfileTemplate = require(
 
 local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
 local StandardMenu = require(script.Parent:WaitForChild("StandardMenu"))
+local Stock = require(script.Parent:WaitForChild("Stock"))
 
 local MAX_TRANSACTIONS = 50
 local PLOT_SHIFT = 4 -- cells, see moveToSmallPlot
@@ -178,7 +179,7 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
 
     if profile.DataVersion < 4 then
         profile.Building = RestaurantKinds.Get(profile.Kind).Build()
-        profile.DataVersion = 7
+        profile.DataVersion = 7 -- the smaller plot
     end
 
     profile.Building.Storeys = profile.Building.Storeys or 1
@@ -194,10 +195,20 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         end
     end
 
-    profile.DataVersion = 7
     profile.Building.Roofs = profile.Building.Roofs
         or profile.Building.Level == 1 and RestaurantKinds.Get(profile.Kind).Build().Roofs or {}
+    profile.Inventory = profile.Inventory or {}
+    profile.Inventory.Ingredients = profile.Inventory.Ingredients or {}
     StandardMenu.Start(profile)
+
+    -- Before version 8 ingredients were free.
+    if profile.DataVersion < 8 then
+        for _, recipe in ipairs(profile.Menu.Items) do
+            Stock.AddFirst(profile, recipe)
+        end
+    end
+
+    profile.DataVersion = 8
     profile.Ratings.Stars = profile.Ratings.Stars or 0
 
     local restaurantId = profile.Identity.RestaurantId

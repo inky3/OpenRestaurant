@@ -5,6 +5,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
+local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
 
 local player = Players.LocalPlayer
@@ -25,6 +26,7 @@ local COLORS = {
 
 local TABS = {
     { Name = "Home", Icon = "🏠", Color = Color3.fromRGB(38, 116, 210) },
+    { Name = "Order", Icon = "🚚", Color = Color3.fromRGB(10, 128, 140) },
     { Name = "Staff", Icon = "👩‍🍳", Color = Color3.fromRGB(134, 76, 190) },
     { Name = "Hire", Icon = "🤝", Color = Color3.fromRGB(224, 88, 28) },
     { Name = "Money", Icon = "💰", Color = Color3.fromRGB(22, 138, 82) },
@@ -46,6 +48,11 @@ local restaurantData
 local selectedRestaurant
 local busy = false
 local MAX_SALES = 20 -- in the list
+local ORDER_STEP = 5 -- portions
+local FULL_STOCK = 20 -- what FILL UP goes for
+local LOW_STOCK = 5
+
+local cart = {} -- [ingredient id] = portions to order
 
 local function invoke(action, data)
     local callSuccess, requestSuccess, result = pcall(function()
@@ -323,7 +330,8 @@ local function refreshAndRender()
     render()
 end
 
-local function act(action, data)
+-- onDone runs before the window shows the news. Can be nil.
+local function act(action, data, onDone)
     if busy then
         return
     end
@@ -334,18 +342,23 @@ local function act(action, data)
     busy = false
 
     if success then
+        if onDone then
+            onDone()
+        end
+
         refreshAndRender()
     else
         showProblem(tostring(result))
     end
 end
 
--- A row of big buttons. tiles: { Icon, Title, Text, Color, Callback }
+-- A row of big buttons. tiles: { Icon, Title, Text, Color, Callback }. Returns the last one.
 local function tileRow(tiles)
     local row = create("Frame", { Size = UDim2.new(1, 0, 0, 104), BackgroundTransparency = 1 }, body)
+    local tile
 
     for index, data in ipairs(tiles) do
-        local tile = create("TextButton", {
+        tile = create("TextButton", {
             Name = data.Title,
             Size = UDim2.new(1 / #tiles, -8, 1, 0),
             Position = UDim2.new((index - 1) / #tiles, 0, 0, 0),
@@ -360,6 +373,7 @@ local function tileRow(tiles)
         icon.Size = UDim2.fromOffset(40, 38)
 
         local name = makeText(tile, data.Title, 16, COLORS.Background, Enum.Font.GothamBold)
+        name.Name = "Title"
         name.Position = UDim2.fromOffset(12, 44)
         name.Size = UDim2.new(1, -20, 0, 24)
 
@@ -368,6 +382,8 @@ local function tileRow(tiles)
         text.Size = UDim2.new(1, -20, 0, 28)
         text.TextWrapped = true
     end
+
+    return tile
 end
 
 -- What guests think, and how to do better
@@ -435,6 +451,130 @@ local function renderRatings()
     end
 end
 
+local function getOrderText()
+    local soldOut = 0
+
+    for _, dish in ipairs(selectedRestaurant.Menu) do
+        soldOut += (dish.IsSoldOut and 1 or 0)
+    end
+
+    return soldOut > 0 and "⚠ Sold out: " .. soldOut .. (soldOut == 1 and " dish" or " dishes") or "Ingredients for your dishes"
+end
+
+local function getDelivery()
+    local restaurants = workspace:FindFirstChild("Restaurants")
+    local model = restaurants and restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+
+    return model and model:GetAttribute("Delivery")
+end
+
+local function renderOrder()
+    local restaurant = selectedRestaurant
+    local delivery = getDelivery()
+    local isOnTheWay = delivery == "Van"
+
+    local orderTile = tileRow({
+        { Icon = "🧺", Title = "FILL UP", Text = FULL_STOCK .. " portions of everything", Color = COLORS.Accent, Callback = function()
+            for _, item in ipairs(restaurant.Ingredients) do
+                local missing = math.ceil((FULL_STOCK - item.Have) / ORDER_STEP) * ORDER_STEP
+                cart[item.Id] = missing > 0 and missing or nil
+            end
+
+            render()
+        end },
+        { Icon = "🚚", Title = "ON THE WAY",
+            Text = isOnTheWay and "The van brings it to your cashier" or "You have " .. Money(restaurant.PlayerCash) .. " + " .. Money(restaurant.Balance) .. " in the till",
+            Color = COLORS.Muted, Callback = function()
+            local items = {}
+
+            for _, item in ipairs(restaurant.Ingredients) do
+                items[item.Id] = cart[item.Id]
+            end
+
+            act("OrderIngredients", { Items = items }, function()
+                cart = {}
+            end)
+        end },
+    })
+
+    local function showTotal()
+        local total = 0
+
+        for _, item in ipairs(restaurant.Ingredients) do
+            total += (cart[item.Id] or 0) * item.Price
+        end
+
+        if not isOnTheWay then
+            orderTile.Title.Text = "ORDER FOR " .. Money(total)
+            orderTile.BackgroundColor3 = total > 0 and COLORS.Green or COLORS.Muted
+        end
+    end
+
+    showTotal()
+
+    if delivery == "Box" then
+        message("📦 A box is waiting at the cashier. Put it away [F], or let your staff do it.")
+    else
+        message("One portion is for one dish. Click + for what you need, then ORDER. A van brings it to your shop.")
+    end
+
+    for _, item in ipairs(restaurant.Ingredients) do
+        local row = create("Frame", { Name = "Order_" .. item.Id, Size = UDim2.new(1, 0, 0, 54), BackgroundColor3 = COLORS.Panel }, body)
+        corner(row, 8)
+        FoodPicture(row, item.Id, UDim2.fromOffset(50, 50), UDim2.fromOffset(6, 2))
+
+        local name = makeText(row, item.Name, 15, COLORS.Text, Enum.Font.GothamBold)
+        name.Position = UDim2.fromOffset(66, 5)
+        name.Size = UDim2.new(1, -330, 0, 24)
+
+        local isLow = item.Have <= LOW_STOCK
+        local have = makeText(row, item.Have == 0 and "None left!" or item.Have .. " left" .. (isLow and ", running low" or ""), 13,
+            isLow and COLORS.Red or COLORS.Muted, isLow and Enum.Font.GothamBold or nil)
+        have.Position = UDim2.fromOffset(66, 28)
+        have.Size = UDim2.new(1, -330, 0, 20)
+
+        local price = makeText(row, "", 13, COLORS.Muted)
+        price.Position = UDim2.new(1, -256, 0, 0)
+        price.Size = UDim2.new(0, 90, 1, 0)
+
+        local amount = makeText(row, "", 17, nil, Enum.Font.GothamBold)
+        amount.Position = UDim2.new(1, -108, 0, 0)
+        amount.Size = UDim2.new(0, 52, 1, 0)
+        amount.TextXAlignment = Enum.TextXAlignment.Center
+
+        local function showQuantity()
+            local quantity = cart[item.Id] or 0
+
+            price.Text = quantity > 0 and Money(quantity * item.Price) or Money(item.Price) .. " each"
+            amount.Text = tostring(quantity)
+            amount.TextColor3 = quantity > 0 and COLORS.Green or COLORS.Muted
+        end
+
+        showQuantity()
+
+        for index, change in ipairs({ -ORDER_STEP, ORDER_STEP }) do
+            local button = create("TextButton", {
+                Name = change > 0 and "More" or "Less",
+                Size = UDim2.fromOffset(44, 38),
+                Position = UDim2.new(1, index == 1 and -156 or -52, 0, 8),
+                BackgroundColor3 = change > 0 and COLORS.Green or COLORS.Sidebar,
+                Text = change > 0 and "+" or "−",
+                TextColor3 = change > 0 and COLORS.Background or COLORS.Text,
+                TextSize = 24,
+                Font = Enum.Font.GothamBold,
+            }, row)
+            corner(button, 8)
+            button.Activated:Connect(function()
+                local quantity = math.clamp((cart[item.Id] or 0) + change, 0, restaurant.MaxStock - item.Have)
+
+                cart[item.Id] = quantity > 0 and quantity or nil
+                showQuantity()
+                showTotal()
+            end)
+        end
+    end
+end
+
 local function renderHome()
     local restaurant = selectedRestaurant
 
@@ -453,6 +593,9 @@ local function renderHome()
         { Icon = "📖", Title = "RECIPES", Text = #restaurant.Menu .. " dishes on the menu", Color = Color3.fromRGB(38, 116, 210), Callback = function()
             window.Visible = false
             player:SetAttribute("BookOpen", true)
+        end },
+        { Icon = "🚚", Title = "ORDER", Text = getOrderText(), Color = Color3.fromRGB(196, 110, 20), Callback = function()
+            showTab("Order")
         end },
         { Icon = "👩‍🍳", Title = "STAFF", Text = #restaurant.Employees == 0 and "Nobody yet. Hire somebody!" or #restaurant.Employees .. " people work here",
             Color = Color3.fromRGB(134, 76, 190), Callback = function()
@@ -663,7 +806,7 @@ local function renderMoney()
         Color = COLORS.Green, Callback = collectAll } })
     card("YOUR WALLET", Money(restaurant.PlayerCash))
     card("EARNED SO FAR  •  " .. restaurant.TotalOrders .. " dishes", Money(restaurant.TotalRevenue), COLORS.Green)
-    card("PAID TO STAFF AND FRIENDS", Money(restaurant.TotalExpenses), COLORS.Red)
+    card("PAID FOR STAFF, FRIENDS AND INGREDIENTS", Money(restaurant.TotalExpenses), COLORS.Red)
 
     sectionLabel("LAST SALES")
 
@@ -679,7 +822,7 @@ local function renderMoney()
 end
 
 local RENDER = {
-    Home = renderHome, Staff = renderStaff, Hire = renderHire, Money = renderMoney, Settings = renderSettings,
+    Home = renderHome, Order = renderOrder, Staff = renderStaff, Hire = renderHire, Money = renderMoney, Settings = renderSettings,
 }
 
 render = function()

@@ -258,7 +258,8 @@ local function addCard(dish, order)
     addLabel(dish.Name, 14, 110, 36)
 
     if tab == "Menu" then
-        addLabel(Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 14, 148, 20, FADED)
+        addLabel(dish.IsSoldOut and "SOLD OUT" or Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 14, 148, 20,
+            dish.IsSoldOut and Color3.fromRGB(200, 60, 50) or FADED)
     else
         addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 " .. Money(dish.Cost), 14, 148, 20,
             dish.IsOnMenu and GREEN or FADED)
@@ -351,7 +352,7 @@ local function renderDish(dish)
         return
     end
 
-    addText("Price " .. Money(dish.Price) .. "   (a fair price is " .. Money(dish.FairPrice) .. ")", 15, FADED)
+    addText("Price " .. Money(dish.Price) .. "   (a fair price is " .. Money(dish.FairPrice) .. ")\nIngredients cost " .. Money(dish.IngredientCost) .. " a dish", 15, FADED)
     addText("INGREDIENTS", 14, COVER, Enum.Font.GothamBold)
 
     local grid = addIngredientGrid()

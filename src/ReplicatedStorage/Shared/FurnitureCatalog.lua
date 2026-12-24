@@ -64,6 +64,21 @@ local FurnitureCatalog = {
     { Id = "Jukebox", Name = "Jukebox", Category = "Decor", Price = 900, Size = { 2, 1 }, Decor = 3 },
     { Id = "Aquarium", Name = "Aquarium", Category = "Decor", Price = 1200, Size = { 2, 1 }, Decor = 4 },
     { Id = "Fountain", Name = "Fountain", Category = "Decor", Price = 2500, Size = { 2, 2 }, Decor = 5 },
+    { Id = "Candles", Name = "Candle stand", Category = "Decor", Price = 110, Size = { 1, 1 }, Decor = 1 },
+    { Id = "Cactus", Name = "Cactus", Category = "Decor", Price = 120, Size = { 1, 1 }, Decor = 1 },
+    { Id = "Barrel", Name = "Wooden barrel", Category = "Decor", Price = 90, Size = { 1, 1 }, Decor = 0.5 },
+    { Id = "Bench", Name = "Garden bench", Category = "Decor", Price = 160, Size = { 2, 1 }, Decor = 1 },
+    { Id = "Parasol", Name = "Parasol", Category = "Decor", Price = 220, Size = { 1, 1 }, Decor = 1.5 },
+    { Id = "Bonsai", Name = "Bonsai", Category = "Decor", Price = 300, Size = { 1, 1 }, Decor = 2 },
+    { Id = "KimchiJars", Name = "Clay jars", Category = "Decor", Price = 280, Size = { 2, 1 }, Decor = 1.5 },
+    { Id = "ChristmasTree", Name = "Christmas tree", Category = "Decor", Price = 450, Size = { 2, 2 }, Decor = 3 },
+    { Id = "WineRack", Name = "Wine rack", Category = "Decor", Price = 420, Size = { 2, 1 }, Decor = 2 },
+    { Id = "Clock", Name = "Grandfather clock", Category = "Decor", Price = 600, Size = { 1, 1 }, Decor = 2 },
+    { Id = "GumballMachine", Name = "Gumball machine", Category = "Decor", Price = 380, Size = { 1, 1 }, Decor = 2 },
+    { Id = "ArcadeMachine", Name = "Arcade machine", Category = "Decor", Price = 1000, Size = { 1, 1 }, Decor = 3 },
+    { Id = "Fireplace", Name = "Fireplace", Category = "Decor", Price = 1400, Size = { 2, 1 }, Decor = 4 },
+    { Id = "ElephantStatue", Name = "Elephant statue", Category = "Decor", Price = 1800, Size = { 2, 2 }, Decor = 4 },
+    { Id = "Piano", Name = "Piano", Category = "Decor", Price = 3000, Size = { 2, 2 }, Decor = 5 },
 }
 
 -- What an upgraded station is like. An entry in a building has its Tier, or nil for 1.

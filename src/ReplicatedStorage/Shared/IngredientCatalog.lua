@@ -418,4 +418,9 @@ return {
     Get = function(id)
         return byId[id]
     end,
+
+    -- What one portion costs in an order, in whole G
+    GetPortionPrice = function(id)
+        return math.max(1, math.floor(byId[id].Price * byId[id].PortionSize + 0.5))
+    end,
 }

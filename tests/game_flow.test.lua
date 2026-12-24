@@ -5,7 +5,7 @@
 ---------------------------------------------------------------- fake Roblox
 math.clamp = function(x, a, b) return math.max(a, math.min(b, x)) end
 table.freeze = function(t) return t end
-table.clone = function(t) return { table.unpack(t) } end
+table.clone = function(t) local r = {} for k, v in pairs(t) do r[k] = v end return r end
 table.find = function(t, x) for i, v in ipairs(t) do if v == x then return i end end end
 
 local now, threads = 0, {}
@@ -273,9 +273,9 @@ for _, name in ipairs({ "BuildCatalog", "DishModel", "FoodPicture", "IngredientC
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "EmployeeRules", "EmployeeService", "FurnitureService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "FurnitureService", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RecipeShop", "RestaurantManagementService",
-    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "WorldService" }) do
+    "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
 end
 local templates = new("Folder", "Templates")
@@ -311,13 +311,21 @@ local function leave(p)
     p.Parent = nil
     run(1.1)
 end
-local call
+local call, fillStock
 local function claim(p, id, kind)
     workspace.RestaurantPlots["Plot_" .. id].ClaimPrompt.Triggered:Fire(p)
-    return call(p, "ClaimPlot", { Kind = kind or "Thai" })
+    local success, problem = call(p, "ClaimPlot", { Kind = kind or "Thai" })
+    if success then fillStock(p) end
+    return success, problem
 end
 call = function(p, action, data)
     return services.ReplicatedStorage.RestaurantManagementFunction.OnServerInvoke(p, action, data)
+end
+-- Ingredients have a part of the test for themselves; everywhere else there is enough.
+fillStock = function(p)
+    local _, d = call(p, "GetData")
+    local stock = require(folder.RestaurantProfileService):GetRestaurant(d[1].RestaurantId).Inventory.Ingredients
+    for _, i in ipairs(require(shared.IngredientCatalog).All) do stock[i.Id] = 1e6 end
 end
 local function data(p) local _, d = call(p, "GetData") return d[1] end
 local function model(p) return workspace.Restaurants["Restaurant_" .. p.UserId] end
@@ -1080,6 +1088,116 @@ do -- decoration: more kinds of things look better than many of the same
     assert(select(2, looks()) == "Plain" and select(2, looks("Aquarium", "Fountain", "Jukebox", "LuckyCat")) == "Beautiful")
 end
 
+-- Ingredients: they run out, a van brings more, and somebody puts them away
+do
+    local cook = join("Cook", 50)
+    workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
+    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
+    local cookId = data(cook).RestaurantId
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(cookId)
+    local economy = require(folder.PlayerProfileService):GetProfile(cook).Economy
+    local stock = profile.Inventory.Ingredients
+    local customers = require(folder.CustomerService)
+    assert(stock.water == 10 and stock.ice == 10 and stock.rice == 10 and not stock.shrimp, "a start for the first dishes")
+    -- Taking food costs it
+    run(200, function() return model(cook):GetAttribute("KitchenBills") > 0 end)
+    takeBill(cook, cook)
+    local first = customers:GetOrders(model(cook))
+    local recipe
+    for _, order in ipairs(first) do if order.Number == lastStatus[cook].Bill.Number then recipe = order.Recipe end end
+    local before = clone(stock)
+    useAt(cook, cook, "Storage")
+    assert(lastStatus[cook].Stock == stock)
+    send(cook, "TakeAll")
+    send(cook, "TakeAll")
+    for _, item in ipairs(recipe.Ingredients) do assert(stock[item.IngredientId] == before[item.IngredientId] - 1, item.IngredientId) end
+    send(cook, "ThrowAway")
+    local wanted = recipe.Ingredients[1].IngredientId
+    stock[wanted] = 0
+    useAt(cook, cook, "Storage")
+    send(cook, "TakeIngredient", wanted)
+    assert(not lastStatus[cook].Holding and lastToast[cook]:find("left. Order more") and stock[wanted] == 0)
+    -- Nobody orders what is not there, and nobody comes for nothing
+    call(cook, "ToggleOpen", { RestaurantId = cookId, IsOpen = false })
+    run(500)
+    for i in pairs(stock) do stock[i] = 0 end
+    stock.water, stock.ice = 2, 1
+    assert(call(cook, "ToggleOpen", { RestaurantId = cookId, IsOpen = true }))
+    local seen = {}
+    run(300, function()
+        for _, order in ipairs(customers:GetOrders(model(cook))) do seen[order] = order.Recipe.Name end
+        assert(customers:HasCustomers(model(cook)) or true)
+    end)
+    local count = 0
+    for _, name in pairs(seen) do count = count + 1 assert(name == "Iced Water", name) end
+    assert(count >= 1 and #customers:GetOrders(model(cook)) <= 1, "one portion of ice, one glass at a time")
+    assert(model(cook):GetAttribute("SoldOut") == 3 and lastToast[cook], model(cook):GetAttribute("SoldOut"))
+    -- Ordering
+    local function order(items) return call(cook, "OrderIngredients", { RestaurantId = cookId, Items = items }) end
+    for _, bad in ipairs({ "x", {}, { rice = 0 }, { rice = -5 }, { rice = 1.5 }, { rice = 0 / 0 }, { rice = 1e9 }, { gold = 5 }, { 5 }, { rice = "5" } }) do
+        assert(not order(bad), "bad order accepted")
+    end
+    assert(not order(nil))
+    local catalog = require(shared.IngredientCatalog)
+    local cost = 10 * catalog.GetPortionPrice("rice") + 5 * catalog.GetPortionPrice("egg")
+    economy.Cash, profile.Business.Balance = 10, cost - 11
+    assert(not order({ rice = 10, egg = 5 }) and economy.Cash == 10, "too expensive")
+    profile.Business.Balance = cost + 90
+    local spent = profile.Business.TotalExpenses
+    local ok, why = order({ rice = 10, egg = 5 })
+    assert(ok and economy.Cash == 0 and profile.Business.Balance == 100, tostring(why) .. economy.Cash .. " " .. profile.Business.Balance)
+    assert(profile.Business.TotalExpenses == spent + cost and stock.rice == 0)
+    assert(not order({ rice = 5 }), "one van at a time")
+    assert(model(cook):GetAttribute("Delivery") == "Van")
+    local van, courier
+    run(9, function() van = van or model(cook):FindFirstChild("Van") end)
+    assert(van, "a van comes")
+    run(20, function() courier = courier or model(cook):FindFirstChild("Courier") return courier end)
+    assert(courier and courier:FindFirstChild("CarriedBox"), "somebody gets out with a box")
+    run(60, function() return model(cook):GetAttribute("Delivery") == "Box" end)
+    local box = station(cook, "Cashier"):FindFirstChild("DeliveryBox")
+    assert(box and stock.rice == 0, "it stands at the cashier")
+    run(40)
+    assert(not model(cook):FindFirstChild("Van") and not model(cook):FindFirstChild("Courier"), "and they drive on")
+    -- A stranger cannot take it; the owner can, once
+    local boxPrompt = box:GetChildren()[1].CollectPrompt
+    boxPrompt.Triggered:Fire(stranger)
+    assert(stock.rice == 0)
+    boxPrompt.Triggered:Fire(cook)
+    boxPrompt.Triggered:Fire(cook)
+    assert(stock.rice == 10 and stock.egg == 5 and not model(cook):GetAttribute("Delivery") and lastToast[cook]:find("In the fridge"))
+    assert(not station(cook, "Cashier"):FindFirstChild("DeliveryBox"))
+    -- The staff does it too, and cooks with it
+    economy.Cash = 5000
+    assert(call(cook, "Hire", { RestaurantId = cookId, Index = 1 }))
+    for i in pairs(stock) do stock[i] = 0 end
+    assert(order({ rice = 20, egg = 20 }))
+    local sold = profile.Business.TotalOrders
+    run(400, function() return profile.Business.TotalOrders >= sold + 2 end)
+    assert(profile.Business.TotalOrders >= sold + 2 and stock.rice <= 18 and stock.rice >= 10, "a chef unpacks and cooks: " .. stock.rice)
+    -- Leaving while the van is on its way loses nothing
+    assert(order({ rice = 50 }))
+    local rice = stock.rice
+    leave(cook)
+    cook = join("Cook", 50)
+    workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
+    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
+    profile = require(folder.RestaurantProfileService):GetRestaurant(cookId)
+    assert(profile.Inventory.Box.rice == 50 and not profile.Inventory.OnTheWay)
+    run(60, function() return not profile.Inventory.Box end)
+    assert(not profile.Inventory.Box and profile.Inventory.Ingredients.rice >= rice + 40, "the chef puts it away")
+    -- A save from when food was free
+    profile.DataVersion, profile.Inventory = 7, { Ingredients = {} }
+    leave(cook)
+    cook = join("Cook", 50)
+    workspace.RestaurantPlots.Plot_15.ClaimPrompt.Triggered:Fire(cook)
+    assert(call(cook, "ClaimPlot", { Kind = "Thai" }))
+    assert(#data(cook).Ingredients >= 7 and data(cook).IsOpen)
+    for _, i in ipairs(data(cook).Ingredients) do assert(i.Have == 10 and i.Price >= 1, i.Id .. i.Have) end
+    assert(data(cook).Building.Furniture[1].X == 5, "the layout does not move again")
+    leave(cook)
+end
+
 -- Only one server at a time may write a save
 leave(ink)
 assert(not database.Player_1.Session, "leaving unlocks the save")
@@ -1471,7 +1589,7 @@ end
 -- The standard menu unlocks one dish at a time, and every dish is worth serving
 local Standard = require(folder.StandardMenu)
 for _, kind in ipairs(require(shared.RestaurantKinds).All) do
-local lessons = { Kind = kind.Id, Menu = { Items = {} } }
+local lessons = { Kind = kind.Id, Menu = { Items = {} }, Inventory = { Ingredients = {} } }
 Standard.Start(lessons)
 Standard.Start(lessons)
 assert(#lessons.Menu.Items == 4)
@@ -1485,11 +1603,11 @@ while not Standard.IsFinished(lessons) do
 end
 assert(#lessons.Menu.Items == #kind.Dishes and #kind.Dishes >= 5 and #kind.Dishes <= 8)
 end
-local skipped = { Kind = "Thai", Menu = { Items = {} } }
+local skipped = { Kind = "Thai", Menu = { Items = {} }, Inventory = { Ingredients = {} } }
 Standard.Start(skipped) Standard.Skip(skipped) Standard.Skip(skipped)
 assert(#skipped.Menu.Items == 7 and Standard.IsFinished(skipped))
 -- A save from when the drinks came first
-local old = { Kind = "Thai", Lesson = 3, Menu = { Items = { { Standard = 1, Name = "Iced Water", Method = "Fresh", Ingredients = {} }, { Standard = 2, Name = "Thai Iced Tea", Method = "Fresh", Ingredients = {} }, { Standard = 3, Name = "Iced Lime Water", Method = "Fresh", Ingredients = {} } } } }
+local old = { Kind = "Thai", Lesson = 3, Inventory = { Ingredients = {} }, Menu = { Items = { { Standard = 1, Name = "Iced Water", Method = "Fresh", Ingredients = {} }, { Standard = 2, Name = "Thai Iced Tea", Method = "Fresh", Ingredients = {} }, { Standard = 3, Name = "Iced Lime Water", Method = "Fresh", Ingredients = {} } } } }
 Standard.Start(old) Standard.Start(old)
 assert(Standard.GetTip(old, old.Menu.Items[#old.Menu.Items]))
 while not Standard.IsFinished(old) do Standard.OnServed(old, old.Menu.Items[#old.Menu.Items], 1) end

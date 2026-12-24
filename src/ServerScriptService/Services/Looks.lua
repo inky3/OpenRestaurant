@@ -22,6 +22,11 @@ local CHEF_PIECES = {
     { "Head", { 1.34, 0.5 }, { 0, 1.02, 0 }, WHITE, "Cylinder", "Fabric" },
 }
 
+local COURIER_PIECES = {
+    { "Head", { 1.05, 0.3, 1.05 }, { 0, 0.5, 0 }, Color3.fromRGB(46, 150, 92), "Cylinder", "Fabric" },
+    { "Head", { 0.8, 0.07, 0.5 }, { 0, 0.4, -0.66 }, Color3.fromRGB(46, 150, 92), nil, "Fabric" },
+}
+
 local people = {} -- HumanoidDescriptions
 local isLoading = true
 local lastPerson = 0
@@ -81,6 +86,11 @@ function Looks.Chef()
     description.HatAccessory = ""
 
     return { Description = description, Pieces = CHEF_PIECES }
+end
+
+-- Somebody with a cap in the color of the van
+function Looks.Courier()
+    return { Description = getDescription(), Pieces = COURIER_PIECES }
 end
 
 return Looks

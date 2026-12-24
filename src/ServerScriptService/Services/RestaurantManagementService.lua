@@ -29,6 +29,10 @@ local EmployeeRules = require(
     Services:WaitForChild("EmployeeRules")
 )
 
+local DeliveryService = require(
+    Services:WaitForChild("DeliveryService")
+)
+
 local EmployeeService = require(
     Services:WaitForChild("EmployeeService")
 )
@@ -67,6 +71,10 @@ local RecipeShop = require(
 
 local StandardMenu = require(
     Services:WaitForChild("StandardMenu")
+)
+
+local Stock = require(
+    Services:WaitForChild("Stock")
 )
 
 local NameFilter = require(
@@ -113,6 +121,16 @@ local function describeStaff(employees)
     return result
 end
 
+local function getIngredientCost(recipe)
+    local cost = 0
+
+    for _, item in ipairs(recipe.Ingredients) do
+        cost += item.Quantity * IngredientCatalog.GetPortionPrice(item.IngredientId)
+    end
+
+    return cost
+end
+
 -- Everything the recipe book shows about a dish
 local function describeRecipe(profile, recipe)
     return {
@@ -121,6 +139,8 @@ local function describeRecipe(profile, recipe)
         Method = recipe.Method,
         Ingredients = recipe.Ingredients,
         Price = recipe.Price,
+        IngredientCost = getIngredientCost(recipe),
+        IsSoldOut = not Stock.CanMake(Stock.Of(profile), recipe),
         FairPrice = math.floor(CookingRules.GetFairPrice(recipe)),
         Taste = CookingRules.GetTaste(recipe),
         Difficulty = KitchenRules.GetDifficulty(recipe),
@@ -216,6 +236,8 @@ local function getRestaurantData(player)
             Settings = profile.Settings,
             Ratings = profile.Ratings,
             Stars = profile.Ratings.Stars,
+            Ingredients = DeliveryService:Describe(profile),
+            MaxStock = Stock.MAX,
             Employees = describeStaff(profile.Employees),
             Roles = EmployeeRules.ROLES,
             WageStep = EmployeeRules.WAGE_STEP,
@@ -552,6 +574,23 @@ function RestaurantManagementService:Init()
             return true, getRestaurantData(player)
         end
 
+        if action == "OrderIngredients" then
+            local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
+            local playerProfile = PlayerProfileService:GetProfile(player)
+
+            if not model or not playerProfile then
+                return false, "Restaurant building not found"
+            end
+
+            local success, problem = DeliveryService:Order(model, profile, playerProfile, data.Items)
+
+            if not success then
+                return false, problem
+            end
+
+            return true, getRestaurantData(player)
+        end
+
         if action == "SetHelper" then
             local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
             local helper = type(data.UserId) == "number" and Players:GetPlayerByUserId(data.UserId)
@@ -719,6 +758,7 @@ function RestaurantManagementService:Init()
 
                 playerProfile.Economy.Cash -= idea.Price
                 profile.BoughtRecipes[idea.Id] = true
+                Stock.AddFirst(profile, fromIdea(idea))
             end
 
             local recipe = fromIdea(idea)

@@ -13,6 +13,7 @@ local Npc = require(script.Parent.Npc)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
+local Stock = require(script.Parent.Stock)
 
 local CustomerService = {
     -- KitchenService sets these.
@@ -38,7 +39,6 @@ local CASHIER_ORDER_SECONDS = 0.8
 local CASHIER_PATIENCE = 15 -- seconds that guests wait longer when somebody greeted them
 
 local OUTSIDE = Vector3.new(LayoutRules.CELL / 2, 3.5, LayoutRules.STREET_Z)
-local STANDING_HEIGHT = LayoutRules.FLOOR_HEIGHT + 3
 local QUEUE_SECONDS = 60
 local QUEUE_GAP = 3.5 -- studs
 local SEAT_REACH = 1.8 * LayoutRules.CELL -- from where they stand to the seat
@@ -56,7 +56,8 @@ local MOODS = {
 }
 
 -- Queue is the customers in line for the cashier, the first one first.
--- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, Dishes, OrderedAt, DirtySeats }
+-- [restaurant model] = { Orders, Queue, TakenSeats, NextCustomerAt, LastNumber, AtCashier, Visitors, WaitingForSeat, WantedDish, Dishes, OrderedAt, DirtySeats, Planned }
+-- Planned is [customer] = the dishes they are about to order.
 -- TakenSeats is [seat] = the party of the customer. Friends are in the same party.
 -- WantedDish is what the next customer will order, or nil.
 -- Visitors, WaitingForSeat and Dishes (ordered so far) are counts. OrderedAt is
@@ -74,7 +75,7 @@ local function getState(model)
 
     if not state then
         state = {
-            Orders = {}, Queue = {}, TakenSeats = {}, DirtySeats = {}, NextCustomerAt = 0, LastNumber = 0,
+            Orders = {}, Queue = {}, TakenSeats = {}, DirtySeats = {}, Planned = {}, NextCustomerAt = 0, LastNumber = 0,
             Visitors = 0, WaitingForSeat = 0, Dishes = 0, OrderedAt = {},
         }
         states[model] = state
@@ -109,13 +110,46 @@ local function takeDish(dishes, state, popular)
     return recipe
 end
 
+-- The stock without what goes into the bills that nobody has started to cook
+local function getStockLeft(profile, state)
+    local left = table.clone(Stock.Of(profile))
+
+    for _, order in ipairs(state.Orders) do
+        for index = order.Served + (order.Taken and 2 or 1), #order.Recipes do
+            Stock.TakeAll(left, order.Recipes[index])
+        end
+    end
+
+    for _, recipes in pairs(state.Planned) do
+        for _, recipe in ipairs(recipes) do
+            Stock.TakeAll(left, recipe)
+        end
+    end
+
+    return left
+end
+
+local function hasAnythingLeft(profile, state)
+    local left = getStockLeft(profile, state)
+
+    for _, recipe in ipairs(profile.Menu.Items) do
+        if Stock.CanMake(left, recipe) then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- What one customer orders: food (or just a drink where those are popular), and later in
--- the game also a drink, which comes first, or more food. wantedDish is on it for sure. Returns an empty list if everything is too expensive.
+-- the game also a drink, which comes first, or more food. wantedDish is on it for sure. Only what is in stock.
+-- Returns an empty list if everything is too expensive.
 local function chooseDishes(profile, state, wantedDish)
     local food, drinks = {}, {}
     local isOrdered = {}
     local lesson
     local popular = RestaurantKinds.Get(profile.Kind).Popular
+    local left = getStockLeft(profile, state)
 
     for _, order in ipairs(state.Orders) do
         for _, recipe in ipairs(order.Recipes) do
@@ -126,7 +160,7 @@ local function chooseDishes(profile, state, wantedDish)
     for _, recipe in ipairs(profile.Menu.Items) do
         local budget = CookingRules.GetFairPrice(recipe) * (1 + math.random() * 0.6)
 
-        if recipe == wantedDish or recipe.Price <= budget then
+        if Stock.CanMake(left, recipe) and (recipe == wantedDish or recipe.Price <= budget) then
             table.insert(CookingRules.IsDrink(recipe) and drinks or food, recipe)
 
             if StandardMenu.IsLesson(profile, recipe) and not isOrdered[recipe]
@@ -137,7 +171,7 @@ local function chooseDishes(profile, state, wantedDish)
         end
     end
 
-    local first = wantedDish and table.find(profile.Menu.Items, wantedDish) and wantedDish or lesson
+    local first = wantedDish and (table.find(food, wantedDish) or table.find(drinks, wantedDish)) and wantedDish or lesson
     local chosen = {}
     local maximum = CookingRules.GetMaxDishes(profile.Business.TotalOrders)
 
@@ -164,12 +198,18 @@ local function chooseDishes(profile, state, wantedDish)
         table.insert(chosen, takeDish(food, state, popular))
     end
 
+    -- Two dishes may need the last portion of the same thing.
+    local possible = {}
+
     for _, recipe in ipairs(chosen) do
-        state.Dishes += 1
-        state.OrderedAt[recipe.RecipeId] = state.Dishes
+        if Stock.TakeAll(left, recipe) then
+            state.Dishes += 1
+            state.OrderedAt[recipe.RecipeId] = state.Dishes
+            table.insert(possible, recipe)
+        end
     end
 
-    return chosen
+    return possible
 end
 
 local function getNames(recipes)
@@ -277,6 +317,7 @@ local function createOrder(model, npc, seat, recipes, isPrinted)
         Review = nil,
     }
 
+    state.Planned[npc] = nil
     table.insert(state.Orders, order)
     onOrdersChanged(model)
 
@@ -340,14 +381,7 @@ local function leaveDirty(model, order)
 end
 
 local function toPoints(model, path)
-    local center = model:GetAttribute("Center")
-    local points = {}
-
-    for _, corner in ipairs(path) do
-        table.insert(points, center + Vector3.new(corner.X, STANDING_HEIGHT + corner.Y, corner.Z))
-    end
-
-    return points
+    return Npc.ToPoints(model:GetAttribute("Center"), path)
 end
 
 local function reverse(path)
@@ -393,7 +427,7 @@ local function leaveQueue(state, npc)
 end
 
 -- Returns the order, or nil after the customer has left.
-local function orderAtCashier(model, building, npc, humanoid, seat, recipes)
+local function orderAtCashier(model, building, npc, humanoid, seat, recipes, complaint)
     local state = getState(model)
     local deadline = os.clock() + QUEUE_SECONDS
 
@@ -427,7 +461,7 @@ local function orderAtCashier(model, building, npc, humanoid, seat, recipes)
 
     if Npc.Walk(npc, humanoid, toPoints(model, path)) then
         Npc.Face(npc, toCashier)
-        Npc.Say(npc, #recipes > 0 and getNames(recipes) .. ", please!" or "💸 Too expensive!")
+        Npc.Say(npc, #recipes > 0 and getNames(recipes) .. ", please!" or complaint)
         task.wait(model:GetAttribute("HasCashier") and CASHIER_ORDER_SECONDS or ORDER_SECONDS)
 
         if #recipes > 0 and npc:IsDescendantOf(Workspace) then
@@ -569,12 +603,17 @@ local function visit(model, profile, visitor, party, wantedDish)
     local atTable = LayoutRules.TakesTableOrders(building.Level)
     local order
 
+    getState(model).Planned[npc] = recipes
+
+    -- Somebody else may have ordered the last dish while they walked in.
+    local complaint = hasAnythingLeft(profile, getState(model)) and "💸 Too expensive!" or "😕 All sold out!"
+
     if #recipes == 0 and #profile.Menu.Items > 0 then
-        CookingRules.AddReview(profile.Ratings, { Price = 1 })
+        CookingRules.AddReview(profile.Ratings, { Price = complaint == "💸 Too expensive!" and 1 or nil })
     end
 
     if not atTable then
-        order = orderAtCashier(model, building, npc, humanoid, seat, recipes)
+        order = orderAtCashier(model, building, npc, humanoid, seat, recipes, complaint)
 
         if not order then
             return
@@ -620,7 +659,7 @@ local function visit(model, profile, visitor, party, wantedDish)
             task.wait(2)
         end
     else
-        Npc.Say(npc, "💸 Too expensive!")
+        Npc.Say(npc, complaint)
         task.wait(3)
     end
 
@@ -649,6 +688,10 @@ local function spawnCustomer(model, profile, party, wantedDish)
         state.Visitors -= 1
         leaveQueue(state, visitor.Npc)
 
+        if visitor.Npc then
+            state.Planned[visitor.Npc] = nil
+        end
+
         if visitor.Seat then
             Npc.StandUp(nil, visitor.Seat)
             state.TakenSeats[visitor.Seat] = nil
@@ -671,7 +714,7 @@ end
 local function trySpawn(model, profile)
     local state = getState(model)
 
-    if #profile.Menu.Items == 0 or os.clock() < state.NextCustomerAt then
+    if #profile.Menu.Items == 0 or os.clock() < state.NextCustomerAt or not hasAnythingLeft(profile, state) then
         return
     end
 
@@ -819,9 +862,10 @@ end
 -- Always taking the oldest would mean every customer leaves just before the food comes.
 function CustomerService:TakeNextOrder(model, secondsNeeded)
     local chosen
+    local stock = Stock.Of(RestaurantProfileService:GetRestaurant(model:GetAttribute("RestaurantId")))
 
     for _, order in ipairs(getState(model).Orders) do
-        if order.Printed and not order.Taken then
+        if order.Printed and not order.Taken and Stock.CanMake(stock, order.Recipe) then
             chosen = order
 
             if getSecondsLeft(order) >= secondsNeeded then

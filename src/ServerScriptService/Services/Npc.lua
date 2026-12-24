@@ -7,7 +7,10 @@
 local CollectionService = game:GetService("CollectionService")
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 
 local WALK_ANIMATION = "rbxassetid://507777826"
 local SIT_ANIMATION = "rbxassetid://2506281703"
@@ -132,6 +135,7 @@ local function getStandingPosition(root, humanoid, point)
         or point
 end
 
+-- Also for other things whose root is anchored and tagged, like the van.
 -- Returns false if the character was removed on the way.
 local function move(npc, root, goal, seconds)
     local finish = os.clock() + seconds
@@ -147,6 +151,19 @@ local function move(npc, root, goal, seconds)
     root.CFrame = goal
 
     return npc:IsDescendantOf(Workspace)
+end
+
+Npc.Move = move
+
+-- A path of LayoutRules.FindPath, for Walk. center is the middle of the plot.
+function Npc.ToPoints(center, path)
+    local points = {}
+
+    for _, corner in ipairs(path) do
+        table.insert(points, center + Vector3.new(corner.X, LayoutRules.FLOOR_HEIGHT + 3 + corner.Y, corner.Z))
+    end
+
+    return points
 end
 
 -- Yields. The restaurant may be gone by the time it returns. See Looks for the look.
