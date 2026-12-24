@@ -7,8 +7,10 @@
 -- and otherwise the ordinary station for that step. See KitchenRules.
 -- Pan is where the food lies, from the middle of the counter top.
 -- SkillZone is the part of the skill check slider that is gold; the other zones grow with it.
+-- Everything with a SkillZone can be upgraded, see TIERS.
+-- Decor is how much an item does for the looks of the place, see GetDecor.
 local FurnitureCatalog = {
-    { Id = "Stairs", Name = "Stairs", Category = "Decor", Price = 500, Size = { 2, 6 }, Level = 2 },
+    { Id = "Stairs", Name = "Stairs", Category = "Stairs", Price = 500, Size = { 2, 6 }, Level = 2 },
     { Id = "Cashier", Name = "Cashier", Category = "Dining", Price = 250, Size = { 2, 1 },
         Station = "Cashier" },
     { Id = "BillCounter", Name = "Bill printer", Category = "Kitchen", Price = 200, Size = { 2, 1 },
@@ -19,7 +21,7 @@ local FurnitureCatalog = {
         Station = "Prep", SkillZone = 0.045, Pan = { -0.5, 0.16, 0 } },
     { Id = "Stove", Name = "Stove", Category = "Kitchen", Price = 800, Size = { 2, 2 },
         Station = "Stove", Template = "stove", Scale = 0.8,
-        SkillZone = 0.04, -- a better stove could get more
+        SkillZone = 0.04,
         Pan = { -0.7, 0.25, -0.7 },
         Extra = { Template = "Frying Pan", Scale = 0.45, Position = { -0.7, 3, -0.7 } } },
     { Id = "NoodlePot", Name = "Noodle pot", Category = "Kitchen", Price = 500, Size = { 2, 1 },
@@ -49,13 +51,35 @@ local FurnitureCatalog = {
     -- Shared: people who do not know each other sit next to each other here.
     { Id = "BarCounter", Name = "Bar counter (2 stools)", Category = "Dining", Price = 280, Size = { 2, 2 },
         Seats = 2, Shared = true },
-    { Id = "Lantern", Name = "Red lantern", Category = "Decor", Price = 90, Size = { 1, 1 } },
+    { Id = "Lantern", Name = "Red lantern", Category = "Decor", Price = 90, Size = { 1, 1 }, Decor = 1 },
 
-    { Id = "Plant", Name = "Plant", Category = "Decor", Price = 60, Size = { 1, 1 } },
-    { Id = "FloorLamp", Name = "Floor lamp", Category = "Decor", Price = 90, Size = { 1, 1 } },
-    { Id = "MenuBoard", Name = "Menu board", Category = "Decor", Price = 80, Size = { 1, 1 } },
-    { Id = "HalfWall", Name = "Half wall", Category = "Decor", Price = 50, Size = { 1, 1 } },
+    { Id = "Plant", Name = "Plant", Category = "Decor", Price = 60, Size = { 1, 1 }, Decor = 1 },
+    { Id = "FloorLamp", Name = "Floor lamp", Category = "Decor", Price = 90, Size = { 1, 1 }, Decor = 1 },
+    { Id = "MenuBoard", Name = "Menu board", Category = "Decor", Price = 80, Size = { 1, 1 }, Decor = 1 },
+    { Id = "HalfWall", Name = "Half wall", Category = "Decor", Price = 50, Size = { 1, 1 }, Decor = 0.5 },
+    { Id = "FlowerBed", Name = "Flower bed", Category = "Decor", Price = 120, Size = { 2, 1 }, Decor = 1 },
+    { Id = "Bookshelf", Name = "Bookshelf", Category = "Decor", Price = 260, Size = { 2, 1 }, Decor = 1.5 },
+    { Id = "LuckyCat", Name = "Lucky cat", Category = "Decor", Price = 350, Size = { 1, 1 }, Decor = 2 },
+    { Id = "NeonSign", Name = "Neon sign", Category = "Decor", Price = 500, Size = { 2, 1 }, Decor = 2 },
+    { Id = "Jukebox", Name = "Jukebox", Category = "Decor", Price = 900, Size = { 2, 1 }, Decor = 3 },
+    { Id = "Aquarium", Name = "Aquarium", Category = "Decor", Price = 1200, Size = { 2, 1 }, Decor = 4 },
+    { Id = "Fountain", Name = "Fountain", Category = "Decor", Price = 2500, Size = { 2, 2 }, Decor = 5 },
 }
+
+-- What an upgraded station is like. An entry in a building has its Tier, or nil for 1.
+-- Zone is times the SkillZone, and Speed is for cooking and for the staff.
+local TIERS = {
+    { Name = "Basic", Zone = 1, Speed = 1 },
+    { Name = "Better", Zone = 1.25, Speed = 1.15, Text = "Gold zone 25% wider, 15% faster" },
+    { Name = "Best", Zone = 1.5, Speed = 1.3, Text = "Gold zone 50% wider, 30% faster" },
+}
+local TIER_PRICE = 1.5 -- times the price of the item, for each tier
+
+local MAX_SAME_DECOR = 3 -- more of the same thing does not look any better
+local FLOOR_DECOR, WALL_DECOR = 0.02, 0.05
+
+-- { at least, word }, the best one first
+local DECOR_WORDS = { { 13, "Beautiful" }, { 9, "Nice" }, { 5, "Okay" }, { 0, "Plain" } }
 
 local byId = {}
 
@@ -66,7 +90,55 @@ end
 return {
     All = FurnitureCatalog,
 
+    TIERS = TIERS,
+
     Get = function(id)
         return byId[id]
+    end,
+
+    -- What the next tier costs, or nil
+    GetUpgradePrice = function(entry)
+        local tier = entry.Tier or 1
+
+        return byId[entry.Id].SkillZone and TIERS[tier + 1] and math.floor(byId[entry.Id].Price * TIER_PRICE * tier) or nil
+    end,
+
+    -- What the player paid for it, with upgrades
+    GetValue = function(entry)
+        local value = byId[entry.Id].Price
+
+        for tier = 1, (entry.Tier or 1) - 1 do
+            value += math.floor(byId[entry.Id].Price * TIER_PRICE * tier)
+        end
+
+        return value
+    end,
+
+    -- How nice a building looks, as points and as a word
+    GetDecor = function(building)
+        local points = 0
+        local counts = {}
+
+        for _ in pairs(building.Floors) do
+            points += FLOOR_DECOR
+        end
+
+        for _ in pairs(building.Walls) do
+            points += WALL_DECOR
+        end
+
+        for _, entry in ipairs(building.Furniture) do
+            counts[entry.Id] = (counts[entry.Id] or 0) + 1
+
+            if counts[entry.Id] <= MAX_SAME_DECOR then
+                points += (byId[entry.Id].Decor or 0)
+            end
+        end
+
+        for _, word in ipairs(DECOR_WORDS) do
+            if points >= word[1] then
+                return points, word[2]
+            end
+        end
     end,
 }

@@ -1,6 +1,6 @@
 
 -- Pure rules for hands-on cooking, so tests can run it directly.
--- A food item is { Id, Quantity, Chopped, Heat, Method, Hits, Checks }.
+-- A food item is { Id, Quantity, Chopped, Heat, Method, Hits, Checks, IsOvercooked }.
 -- Heat 1 is just cooked; Method is how it was heated last. Checks is how many skill checks
 -- it went through, and Hits the points it got for them; see SkillCheck.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -46,11 +46,16 @@ function KitchenRules.GetDifficulty(recipe)
     return math.clamp(#recipe.Ingredients - (recipe.Method == "Fresh" and 2 or 1), 1, MAX_DIFFICULTY)
 end
 
--- One of SkillCheck.GRADES for all skill checks of a dish, or nil if there were none
+-- One of SkillCheck.GRADES for all skill checks of a dish, or nil if there were none.
+-- Overcooked food is always the last one.
 function KitchenRules.GetGrade(plate)
     local hits, checks = 0, 0
 
     for _, item in ipairs(plate) do
+        if item.IsOvercooked then
+            return SkillCheck.GRADES[#SkillCheck.GRADES]
+        end
+
         hits = hits + (item.Hits or 0)
         checks = checks + (item.Checks or 0)
     end
@@ -78,6 +83,10 @@ function KitchenRules.NeedsHeat(recipe, id)
         return id == "coffee"
     end
 
+    if recipe.Method == "Boil" and IngredientCatalog.Get(id).NoBoil then
+        return false
+    end
+
     return recipe.Method ~= "Fresh"
 end
 
@@ -86,7 +95,7 @@ function KitchenRules.GetSpecial(recipe, step)
     if step == "Stove" then
         if recipe.Method == "Boil" then
             for _, item in ipairs(recipe.Ingredients) do
-                if item.IngredientId == "noodle" then
+                if item.IngredientId == "noodle" or item.IngredientId == "pasta" then
                     return "NoodlePot"
                 end
             end
@@ -165,6 +174,8 @@ function KitchenRules.Judge(recipe, plate)
                 elseif item.Method ~= recipe.Method then
                     score = score * 0.5
                     problem = problem or "I ordered this " .. recipe.Method:lower() .. "!"
+                elseif item.IsOvercooked then
+                    problem = problem or "The " .. name .. " is overcooked!"
                 end
             end
 

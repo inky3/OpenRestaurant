@@ -11,15 +11,17 @@ local SkillCheck = {
     MAX_GAP = 3,
 
     -- From the middle outwards. Width is times the gold zone; next to them is black.
-    -- Points count for the grade of the dish. Danger adds up in the pan, and good hits
-    -- take it away again; at BURN_DANGER the food burns.
+    -- Points count for the grade of the dish. Danger adds up for as long as the food is in
+    -- the pan: at OVERCOOK_DANGER it is a poor dish however good the rest was, and at
+    -- BURN_DANGER it burns.
     ZONES = {
-        { Name = "PERFECT!", Width = 1, Points = 100, Danger = -2, Color = Color3.fromRGB(255, 196, 0) },
-        { Name = "GOOD", Width = 2.5, Points = 70, Danger = -1, Color = Color3.fromRGB(70, 214, 120) },
+        { Name = "PERFECT!", Width = 1, Points = 100, Danger = 0, Color = Color3.fromRGB(255, 196, 0) },
+        { Name = "GOOD", Width = 2.5, Points = 70, Danger = 0, Color = Color3.fromRGB(70, 214, 120) },
         { Name = "NORMAL", Width = 9, Points = 45, Danger = 0, Color = Color3.fromRGB(250, 238, 150) },
         { Name = "BAD", Width = 14.5, Points = 20, Danger = 1, Color = Color3.fromRGB(226, 62, 62) },
     },
     MISS = { Name = "MISS", Points = 0, Danger = 2, Color = Color3.fromRGB(18, 16, 22) },
+    OVERCOOK_DANGER = 3,
     BURN_DANGER = 5,
 
     -- Score is the average of the points, at least: PERFECT is gold every single time.

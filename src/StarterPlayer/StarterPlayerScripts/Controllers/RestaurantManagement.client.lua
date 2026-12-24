@@ -6,7 +6,6 @@ local UserInputService = game:GetService("UserInputService")
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
 local RestaurantKinds = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("RestaurantKinds"))
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("GameConfig"))
-local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
 
 local player = Players.LocalPlayer
 local remote = ReplicatedStorage:WaitForChild(
@@ -24,16 +23,13 @@ local COLORS = {
     Red = Color3.fromRGB(210, 54, 54),
 }
 
-local TAB_COLORS = {
-    Overview = Color3.fromRGB(38, 116, 210),
-    Menu = Color3.fromRGB(224, 88, 28),
-    Staff = Color3.fromRGB(134, 76, 190),
-    Collect = Color3.fromRGB(22, 138, 82),
-    Sales = Color3.fromRGB(10, 128, 140),
-    Settings = Color3.fromRGB(96, 92, 120),
+local TABS = {
+    { Name = "Home", Icon = "🏠", Color = Color3.fromRGB(38, 116, 210) },
+    { Name = "Staff", Icon = "👩‍🍳", Color = Color3.fromRGB(134, 76, 190) },
+    { Name = "Hire", Icon = "🤝", Color = Color3.fromRGB(224, 88, 28) },
+    { Name = "Money", Icon = "💰", Color = Color3.fromRGB(22, 138, 82) },
+    { Name = "Settings", Icon = "⚙", Color = Color3.fromRGB(96, 92, 120) },
 }
-
-local TAB_ICONS = { Overview = "📊", Menu = "🍽", Staff = "👩‍🍳", Collect = "💰", Sales = "🧾", Settings = "⚙" }
 
 -- The buttons over the game are brighter, with dark text.
 local HUD = {
@@ -45,10 +41,11 @@ local HUD = {
     White = Color3.fromRGB(255, 255, 255),
 }
 
-local selectedTab = "Overview"
+local selectedTab = TABS[1]
 local restaurantData
 local selectedRestaurant
 local busy = false
+local MAX_SALES = 20 -- in the list
 
 local function invoke(action, data)
     local callSuccess, requestSuccess, result = pcall(function()
@@ -149,7 +146,7 @@ corner(sidebar, 12)
 local title = makeText(
     sidebar,
     "OPEN RESTAURANT",
-    14,
+    11,
     COLORS.Accent,
     Enum.Font.GothamBold
 )
@@ -158,7 +155,7 @@ title.Size = UDim2.new(1, -25, 0, 28)
 
 local subtitle = makeText(
     sidebar,
-    "BUSINESS MANAGEMENT",
+    "YOUR BUSINESS",
     9,
     COLORS.Muted
 )
@@ -173,7 +170,7 @@ local content = create("Frame", {
 
 local heading = makeText(
     content,
-    "Overview",
+    "",
     23,
     COLORS.Text,
     Enum.Font.GothamBold
@@ -233,7 +230,7 @@ local function card(label, value, color)
     corner(create("Frame", {
         Size = UDim2.new(0, 8, 1, -16),
         Position = UDim2.fromOffset(8, 8),
-        BackgroundColor3 = color or TAB_COLORS[selectedTab],
+        BackgroundColor3 = color or selectedTab.Color,
         BorderSizePixel = 0,
     }, frame), 4)
 
@@ -314,7 +311,7 @@ local function actionButton(text, color, callback)
     }, body)
     corner(button, 7)
 
-    button.MouseButton1Click:Connect(callback)
+    button.Activated:Connect(callback)
 
     return button
 end
@@ -324,35 +321,6 @@ local render
 local function refreshAndRender()
     refreshData()
     render()
-end
-
-local function renderOverview()
-    local restaurant = selectedRestaurant
-
-    card("RESTAURANT", restaurant.Name)
-    card("MONEY IN THE TILL", Money(restaurant.Balance), COLORS.Green)
-    card("BUSINESS STATUS", restaurant.IsOpen and "OPEN" or "CLOSED",
-        restaurant.IsOpen and COLORS.Green or COLORS.Red)
-
-    local ratings = restaurant.Ratings
-
-    local function rating(key)
-        return ratings[key] > 0 and string.format("%.1f", ratings[key]) or "–"
-    end
-
-    card(
-        string.format(
-            "taste %s • service %s • price %s • decor %s • variety %s • creativity %s",
-            rating("Taste"), rating("Service"), rating("Price"),
-            rating("Decoration"), rating("Variety"), rating("Creativity")
-        ),
-        string.format("%.1f / 5 ★  (%d visits)", restaurant.Stars, ratings.ReviewCount)
-    )
-    message("More stars bring more customers. Unhappy customers, and those who find no free table, cost you stars.")
-
-    card("TOTAL REVENUE", Money(restaurant.TotalRevenue), COLORS.Green)
-    card("TOTAL EXPENSES", Money(restaurant.TotalExpenses), COLORS.Red)
-    card("TOTAL ORDERS", restaurant.TotalOrders)
 end
 
 local function act(action, data)
@@ -372,96 +340,156 @@ local function act(action, data)
     end
 end
 
+-- A row of big buttons. tiles: { Icon, Title, Text, Color, Callback }
+local function tileRow(tiles)
+    local row = create("Frame", { Size = UDim2.new(1, 0, 0, 104), BackgroundTransparency = 1 }, body)
+
+    for index, data in ipairs(tiles) do
+        local tile = create("TextButton", {
+            Name = data.Title,
+            Size = UDim2.new(1 / #tiles, -8, 1, 0),
+            Position = UDim2.new((index - 1) / #tiles, 0, 0, 0),
+            BackgroundColor3 = data.Color,
+            Text = "",
+        }, row)
+        corner(tile, 12)
+        tile.Activated:Connect(data.Callback)
+
+        local icon = makeText(tile, data.Icon, 26, COLORS.Background)
+        icon.Position = UDim2.fromOffset(12, 6)
+        icon.Size = UDim2.fromOffset(40, 38)
+
+        local name = makeText(tile, data.Title, 16, COLORS.Background, Enum.Font.GothamBold)
+        name.Position = UDim2.fromOffset(12, 44)
+        name.Size = UDim2.new(1, -20, 0, 24)
+
+        local text = makeText(tile, data.Text, 12, COLORS.Background)
+        text.Position = UDim2.fromOffset(12, 68)
+        text.Size = UDim2.new(1, -20, 0, 28)
+        text.TextWrapped = true
+    end
+end
+
+-- What guests think, and how to do better
+local RATINGS = {
+    { Key = "Taste", Name = "Food", Tip = "Hit gold and green when you cook, or hire a better chef." },
+    { Key = "Service", Name = "Speed", Tip = "Guests wait too long. Hire staff, or upgrade your stove." },
+    { Key = "Price", Name = "Prices", Tip = "Lower your prices in the recipe book." },
+    { Key = "Decoration", Name = "Looks", Tip = "Add decoration: BUILD > Decoration. Different things count more." },
+    { Key = "Variety", Name = "Choice", Tip = "Put more dishes on the menu." },
+    { Key = "Creativity", Name = "Recipes", Tip = "Dishes with more ingredients impress guests." },
+}
+
+local showTab
+
+local function toggleOpen()
+    act("ToggleOpen", { IsOpen = not selectedRestaurant.IsOpen })
+end
+
+local function collectAll()
+    if selectedRestaurant.Balance > 0 then
+        act("Collect", { Amount = selectedRestaurant.Balance })
+    else
+        showProblem("The till is empty. Serve some guests first.")
+    end
+end
+
+local function renderRatings()
+    local ratings = selectedRestaurant.Ratings
+
+    sectionLabel(string.format("WHAT GUESTS THINK: %.1f / 5 ★   (%d visits)", selectedRestaurant.Stars, ratings.ReviewCount))
+
+    if ratings.ReviewCount == 0 then
+        message("Nobody has visited you yet. More stars bring more guests.")
+        return
+    end
+
+    local worst
+
+    for _, rating in ipairs(RATINGS) do
+        local value = ratings[rating.Key]
+        local color = value >= 4 and COLORS.Green or value >= 2.5 and COLORS.Accent or COLORS.Red
+        local row = create("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1 }, body)
+
+        makeText(row, rating.Name, 13, COLORS.Text, Enum.Font.GothamBold).Size = UDim2.new(0, 90, 1, 0)
+
+        local bar = create("Frame", {
+            Size = UDim2.new(1, -200, 0, 12),
+            Position = UDim2.new(0, 96, 0.5, -6),
+            BackgroundColor3 = COLORS.Sidebar,
+        }, row)
+        corner(bar, 6)
+        corner(create("Frame", { Size = UDim2.fromScale(math.clamp(value / 5, 0.02, 1), 1), BackgroundColor3 = color }, bar), 6)
+
+        local word = makeText(row, value == 0 and "New" or value >= 4 and "Great" or value >= 2.5 and "Okay" or "Bad", 13, color, Enum.Font.GothamBold)
+        word.Position = UDim2.new(1, -92, 0, 0)
+        word.Size = UDim2.new(0, 90, 1, 0)
+
+        if value > 0 and (not worst or value < ratings[worst.Key]) then
+            worst = rating
+        end
+    end
+
+    if worst and ratings[worst.Key] < 4 then
+        message("💡 " .. worst.Tip)
+    end
+end
+
+local function renderHome()
+    local restaurant = selectedRestaurant
+
+    tileRow({
+        { Icon = restaurant.IsOpen and "🔴" or "🟢", Title = restaurant.IsOpen and "CLOSE" or "OPEN",
+            Text = restaurant.IsOpen and "You are open now" or "Let guests in",
+            Color = restaurant.IsOpen and COLORS.Red or COLORS.Green, Callback = toggleOpen },
+        { Icon = "💰", Title = "TAKE " .. Money(restaurant.Balance), Text = "From the till to your wallet",
+            Color = COLORS.Green, Callback = collectAll },
+        { Icon = "🔨", Title = "BUILD", Text = "Furniture, walls, more space", Color = COLORS.Accent, Callback = function()
+            window.Visible = false
+            player:SetAttribute("WantsToBuild", true)
+        end },
+    })
+    tileRow({
+        { Icon = "📖", Title = "RECIPES", Text = #restaurant.Menu .. " dishes on the menu", Color = Color3.fromRGB(38, 116, 210), Callback = function()
+            window.Visible = false
+            player:SetAttribute("BookOpen", true)
+        end },
+        { Icon = "👩‍🍳", Title = "STAFF", Text = #restaurant.Employees == 0 and "Nobody yet. Hire somebody!" or #restaurant.Employees .. " people work here",
+            Color = Color3.fromRGB(134, 76, 190), Callback = function()
+            showTab(#restaurant.Employees == 0 and "Hire" or "Staff")
+        end },
+        { Icon = "🔁", Title = "SWITCH", Text = "Open another kind of food", Color = Color3.fromRGB(10, 128, 140), Callback = function()
+            window.Visible = false
+            player:SetAttribute("Switching", restaurant.RestaurantId)
+        end },
+    })
+    renderRatings()
+end
+
 local function renderSettings()
     local restaurant = selectedRestaurant
 
-    sectionLabel("RESTAURANT IDENTITY")
+    sectionLabel("NAME OF YOUR RESTAURANT")
 
-    local nameInput = textInput(
-        restaurant.Name,
-        "Restaurant name"
-    )
+    local nameInput = textInput(restaurant.Name, "Restaurant name")
 
-    actionButton("SAVE RESTAURANT NAME", COLORS.Accent, function()
-        local success, result = invoke("Rename", {
-            RestaurantId = restaurant.RestaurantId,
-            Name = nameInput.Text,
-        })
-
-        if success then
-            refreshAndRender()
-        else
-            showProblem("Could not rename: " .. tostring(result))
-        end
+    actionButton("SAVE NAME", COLORS.Accent, function()
+        act("Rename", { Name = nameInput.Text })
     end)
 
-    local level = restaurant.Building.Level
-    local nextLevel = LayoutRules.LEVELS[level + 1]
-
-    sectionLabel("SIZE: " .. string.upper(LayoutRules.LEVELS[level].Name))
-
-    if nextLevel then
-        message(string.format(
-            "%s: %d x %d tiles, so room for more tables.%s", nextLevel.Name, nextLevel.Columns, nextLevel.Rows,
-            level + 1 == LayoutRules.TABLE_ORDER_LEVEL
-                and " Customers order at the table, so you will need a bill printer." or ""
-        ))
-        actionButton("UPGRADE FOR " .. Money(nextLevel.Price), COLORS.Accent, function()
-            act("Upgrade", {})
-        end)
-    end
-
-    local storeyPrice = LayoutRules.STOREY_PRICES[restaurant.Building.Storeys + 1]
-
-    if storeyPrice and level >= LayoutRules.STOREY_LEVEL then
-        message("Another floor gives you room for more tables, and 2 more chefs. Build stairs to reach it.")
-        actionButton(
-            "BUY FLOOR " .. restaurant.Building.Storeys + 1 .. " FOR " .. Money(storeyPrice),
-            COLORS.Accent,
-            function()
-                act("BuyStorey", {})
-            end
-        )
-    elseif storeyPrice then
-        message("From a small restaurant on, you can also buy a second and a third floor.")
-    end
-
-    sectionLabel("MY RESTAURANTS")
-    message("Open now: " .. RestaurantKinds.Get(restaurant.Kind).Name .. ". You have a regular restaurant, a cafe and a ramen bar, "
-        .. "each with its own progress. Close this one and let the customers finish before you switch.")
-    actionButton("SWITCH RESTAURANT", COLORS.Accent, function()
-        window.Visible = false
-        player:SetAttribute("Switching", restaurant.RestaurantId)
-    end)
+    sectionLabel("START AGAIN")
+    message("You have: " .. RestaurantKinds.Get(restaurant.Kind).Name
+        .. ". Every kind of food has its own progress, so starting this one again does not change the others.")
 
     local startOverButton
 
     startOverButton = actionButton("START THIS ONE OVER", COLORS.Red, function()
         if startOverButton.Text == "START THIS ONE OVER" then
-            startOverButton.Text = "SURE? The layout, menu, chefs and stars will be gone. Click again."
+            startOverButton.Text = "SURE? The layout, menu, staff and stars will be gone. Click again."
         else
             act("StartOver", {})
         end
     end)
-
-    sectionLabel("BUSINESS STATUS")
-
-    actionButton(
-        restaurant.IsOpen and "CLOSE RESTAURANT" or "OPEN RESTAURANT",
-        restaurant.IsOpen and COLORS.Red or COLORS.Green,
-        function()
-            local success, result = invoke("ToggleOpen", {
-                RestaurantId = restaurant.RestaurantId,
-                IsOpen = not restaurant.IsOpen,
-            })
-
-            if success then
-                refreshAndRender()
-            else
-                showProblem(tostring(result))
-            end
-        end
-    )
 end
 
 -- A card that grows with its lines
@@ -530,13 +558,14 @@ end
 local function renderStaff()
     local restaurant = selectedRestaurant
 
-    card("PERSONAL WALLET", Money(restaurant.PlayerCash))
-    sectionLabel("YOUR STAFF")
-    message("Wages are paid every minute while you are open, from the till or else from your wallet. "
-        .. "Good pay makes people happy and fast. Bad pay makes them slow.")
-
     if #restaurant.Employees == 0 then
         message("Nobody works here yet.")
+        actionButton("🤝 HIRE SOMEBODY", COLORS.Accent, function()
+            showTab("Hire")
+        end)
+    else
+        message("Good pay makes people happy and fast. Bad pay makes them slow. "
+            .. "Wages come from the till while you are open, or else from your wallet.")
     end
 
     for index, person in ipairs(restaurant.Employees) do
@@ -580,25 +609,6 @@ local function renderStaff()
         })
     end
 
-    sectionLabel("LOOKING FOR WORK")
-
-    for index, person in ipairs(restaurant.Candidates) do
-        local frame = staffCard()
-
-        staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
-        describePerson(frame, person)
-        staffLine(frame, "Wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
-        staffButtons(frame, { {
-            Text = "HIRE FOR " .. Money(person.Fee), Color = COLORS.Green, IsOn = true, Callback = function()
-                act("Hire", { Index = index })
-            end,
-        } })
-    end
-
-    actionButton("MEET NEW PEOPLE (" .. Money(20) .. ")", COLORS.Accent, function()
-        act("MeetPeople", {})
-    end)
-
     sectionLabel("FRIENDS WHO CAN COOK HERE")
 
     local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
@@ -623,126 +633,66 @@ local function renderStaff()
     end
 end
 
-local function renderCollect()
+local function renderHire()
     local restaurant = selectedRestaurant
 
-    card("RESTAURANT BALANCE", Money(restaurant.Balance), COLORS.Green)
-    card("PERSONAL WALLET", Money(restaurant.PlayerCash or 0))
+    message("You have " .. Money(restaurant.PlayerCash) .. ". You choose the job and the wage after hiring.")
 
-    sectionLabel("COLLECT EARNINGS")
-    message("Transfer money earned by this restaurant into your personal wallet. Deposits are not available.")
+    for index, person in ipairs(restaurant.Candidates) do
+        local frame = staffCard()
 
-    local amountInput = textInput(tostring(restaurant.Balance), "Enter whole amount")
-
-    actionButton("COLLECT EARNINGS", COLORS.Green, function()
-        if busy then
-            return
-        end
-
-        local amount = tonumber(amountInput.Text)
-
-        if not amount
-            or amount ~= amount
-            or amount == math.huge
-            or amount == -math.huge
-            or amount ~= math.floor(amount)
-            or amount < 1 then
-            showProblem("Enter a valid positive whole-number amount.")
-            return
-        end
-
-        if amount > restaurant.Balance then
-            showProblem("Not enough restaurant funds.")
-            return
-        end
-
-        busy = true
-
-        local success, result = invoke("Collect", {
-            RestaurantId = restaurant.RestaurantId,
-            Amount = amount,
-        })
-
-        busy = false
-
-        if not success then
-            warn("[Collect] Failed:", result)
-            showProblem("Collection failed: " .. tostring(result))
-            return
-        end
-
-        refreshData()
-        render()
-
-        print("[Collect] Successfully collected " .. Money(amount))
-    end)
-
-    sectionLabel("COLLECTION HISTORY")
-
-    local transactions = restaurant.Transactions or {}
-    local found = false
-
-    for index = #transactions, 1, -1 do
-        local transaction = transactions[index]
-
-        if transaction.Type == "Collection" then
-            found = true
-
-            local dateText = os.date(
-                "%d %b %Y, %H:%M",
-                transaction.Timestamp
-            )
-
-            card(
-                "COLLECTED • " .. dateText,
-                Money(transaction.Amount)
-            )
-        end
+        staffLine(frame, person.Name, 18, nil, Enum.Font.GothamBold)
+        describePerson(frame, person)
+        staffLine(frame, "Wants " .. Money(person.AskedWage) .. " a minute", 14, COLORS.Muted)
+        staffButtons(frame, { {
+            Text = "HIRE FOR " .. Money(person.Fee), Color = COLORS.Green, IsOn = true, Callback = function()
+                act("Hire", { Index = index })
+            end,
+        } })
     end
 
-    if not found then
-        message("No collections yet.")
-    end
-end
-
--- Dishes are in the recipe book, see RecipeBook.client.lua.
-local function renderMenu()
-    message("Your dishes, new ones and recipes to buy are all in the recipe book. You can also press R.")
-    actionButton("📖 OPEN THE RECIPE BOOK", COLORS.Accent, function()
-        window.Visible = false
-        player:SetAttribute("BookOpen", true)
+    actionButton("MEET NEW PEOPLE (" .. Money(20) .. ")", COLORS.Accent, function()
+        act("MeetPeople", {})
     end)
 end
 
-local function renderSales()
-    local sales = selectedRestaurant.SalesHistory
+local function renderMoney()
+    local restaurant = selectedRestaurant
 
-    if #sales == 0 then
-        message("No sales yet. Open your restaurant and serve a customer.")
+    tileRow({ { Icon = "💰", Title = "TAKE " .. Money(restaurant.Balance), Text = "From the till to your wallet",
+        Color = COLORS.Green, Callback = collectAll } })
+    card("YOUR WALLET", Money(restaurant.PlayerCash))
+    card("EARNED SO FAR  •  " .. restaurant.TotalOrders .. " dishes", Money(restaurant.TotalRevenue), COLORS.Green)
+    card("PAID TO STAFF AND FRIENDS", Money(restaurant.TotalExpenses), COLORS.Red)
+
+    sectionLabel("LAST SALES")
+
+    if #restaurant.SalesHistory == 0 then
+        message("No sales yet. Open your restaurant and serve a guest.")
     end
 
-    for index = #sales, 1, -1 do
-        local sale = sales[index]
+    for index = #restaurant.SalesHistory, math.max(1, #restaurant.SalesHistory - MAX_SALES + 1), -1 do
+        local sale = restaurant.SalesHistory[index]
 
-        card(
-            string.format("%s • %.1f ★ • %s", sale.Dish, sale.Stars, sale.Comment),
-            Money(sale.Amount)
-        )
+        card(string.format("%s  •  %.1f ★  •  %s", sale.Dish, sale.Stars, sale.Comment), Money(sale.Amount))
     end
 end
+
+local RENDER = {
+    Home = renderHome, Staff = renderStaff, Hire = renderHire, Money = renderMoney, Settings = renderSettings,
+}
 
 render = function()
     clearBody()
-    heading.Text = TAB_ICONS[selectedTab] .. "  " .. selectedTab
-    heading.TextColor3 = TAB_COLORS[selectedTab]
-    body.ScrollBarImageColor3 = TAB_COLORS[selectedTab]
+    heading.Text = selectedTab.Icon .. "  " .. (selectedTab.Name == "Home" and selectedRestaurant and selectedRestaurant.Name or selectedTab.Name)
+    heading.TextColor3 = selectedTab.Color
+    body.ScrollBarImageColor3 = selectedTab.Color
 
-    for _, child in ipairs(sidebar:GetChildren()) do
-        if child:IsA("TextButton") then
-            local color = TAB_COLORS[child.Name]
-            child.BackgroundColor3 = child.Name == selectedTab and color or COLORS.Panel
-            child.TextColor3 = child.Name == selectedTab and COLORS.Background or color
-        end
+    for _, tab in ipairs(TABS) do
+        local button = sidebar["Tab_" .. tab.Name]
+
+        button.BackgroundColor3 = tab == selectedTab and tab.Color or COLORS.Panel
+        button.TextColor3 = tab == selectedTab and COLORS.Background or tab.Color
     end
 
     if not selectedRestaurant then
@@ -750,39 +700,29 @@ render = function()
         return
     end
 
-    if selectedTab == "Overview" then
-        renderOverview()
-    elseif selectedTab == "Settings" then
-        renderSettings()
-    elseif selectedTab == "Staff" then
-        renderStaff()
-    elseif selectedTab == "Collect" then
-        renderCollect()
-    elseif selectedTab == "Menu" then
-        renderMenu()
-    else
-        renderSales()
-    end
+    RENDER[selectedTab.Name]()
 end
 
-local tabs = {
-    "Overview",
-    "Menu",
-    "Staff",
-    "Collect",
-    "Sales",
-    "Settings",
-}
+showTab = function(name)
+    for _, tab in ipairs(TABS) do
+        if tab.Name == name then
+            selectedTab = tab
+        end
+    end
 
-for index, tab in ipairs(tabs) do
+    body.CanvasPosition = Vector2.new(0, 0)
+    render()
+end
+
+for index, tab in ipairs(TABS) do
     local button = create("TextButton", {
-        Name = tab,
-        Position = UDim2.fromOffset(10, 82 + (index - 1) * 50),
-        Size = UDim2.new(1, -20, 0, 44),
+        Name = "Tab_" .. tab.Name,
+        Position = UDim2.fromOffset(10, 82 + (index - 1) * 56),
+        Size = UDim2.new(1, -20, 0, 48),
         BackgroundColor3 = COLORS.Panel,
-        Text = TAB_ICONS[tab] .. "  " .. tab,
-        TextColor3 = TAB_COLORS[tab],
-        TextSize = 16,
+        Text = tab.Icon .. "  " .. tab.Name,
+        TextColor3 = tab.Color,
+        TextSize = 17,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, sidebar)
@@ -792,18 +732,16 @@ for index, tab in ipairs(tabs) do
         PaddingLeft = UDim.new(0, 10),
     }, button)
 
-    button.MouseButton1Click:Connect(function()
-        selectedTab = tab
-        render()
+    button.Activated:Connect(function()
+        showTab(tab.Name)
     end)
 end
 
 local function openWindow()
     refreshData()
 
-    selectedTab = "Overview"
     window.Visible = true
-    render()
+    showTab("Home")
 end
 
 openButton.MouseButton1Click:Connect(openWindow)
@@ -934,9 +872,8 @@ toggleButton.MouseButton1Click:Connect(function()
 
     if not success then
         refreshData()
-        selectedTab = "Settings"
         window.Visible = true
-        render()
+        showTab("Home")
         showProblem(tostring(result))
     end
 end)
@@ -946,6 +883,8 @@ task.spawn(function()
         local model = getModel()
         local isEditing = player:GetAttribute("Editing") == true or player:GetAttribute("CloseUp") == true
 
+        -- They would lie over the window.
+        isEditing = isEditing or window.Visible
         openButton.Visible = not isEditing
         mouseHint.Visible = UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
         toggleButton.Visible = model ~= nil and not isEditing

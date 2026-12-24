@@ -63,6 +63,9 @@ local SPECIAL_ACTIONS = {
     DisplayCase = "Take cake",
 }
 
+local SIGN_COLOR = Color3.fromRGB(255, 250, 240)
+local OVERCOOKED_COLOR = Color3.fromRGB(255, 110, 90)
+
 -- [station] = { Method, Entries = { { Item, From, Heat, Seconds } }, Danger }
 -- Seconds is how long it takes to be ready. See SkillCheck for Danger.
 local pans = {}
@@ -589,13 +592,17 @@ local function getItems(pan)
     return items
 end
 
--- Bad hits and misses in a row burn the food, good ones calm the fire.
+-- Bad hits and misses add up: first the food is overcooked, then it burns.
 local function scorePan(station, zone)
     local pan = pans[station]
 
     score(station, getItems(pan), zone)
-    pan.Danger = math.max(0, pan.Danger + zone.Danger)
+    pan.Danger += zone.Danger
     station:SetAttribute("Danger", pan.Danger)
+
+    for _, entry in ipairs(pan.Entries) do
+        entry.Item.IsOvercooked = entry.Item.IsOvercooked or pan.Danger >= SkillCheck.OVERCOOK_DANGER
+    end
 
     if pan.Danger >= SkillCheck.BURN_DANGER then
         for _, entry in ipairs(pan.Entries) do
@@ -647,7 +654,7 @@ local function updatePan(station)
         hottest = math.max(hottest, entry.Item.Heat)
         coldest = math.min(coldest, entry.Item.Heat)
         table.insert(items, entry.Item)
-        table.insert(looks, entry.Item.Id .. KitchenRules.GetDoneness(entry.Item.Heat))
+        table.insert(looks, entry.Item.Id .. KitchenRules.GetDoneness(entry.Item.Heat) .. tostring(entry.Item.IsOvercooked))
     end
 
     local sign = station.PanSign
@@ -673,6 +680,7 @@ local function updatePan(station)
         end
 
         sign.Label.Text = doneness
+        sign.Label.TextColor3 = pan.Danger >= SkillCheck.OVERCOOK_DANGER and OVERCOOKED_COLOR or SIGN_COLOR
 
         station:SetAttribute("IsReady", coldest >= KitchenRules.READY)
         updateChecks(station)
@@ -776,7 +784,8 @@ local function useStove(player, station, pressedAt)
         for _, item in ipairs(toCook) do
             table.remove(cook.Items, table.find(cook.Items, item))
             table.insert(pan.Entries, {
-                Item = item, Heat = item.Heat, From = os.clock(), Seconds = KitchenRules.GetCookSeconds(recipe),
+                Item = item, Heat = item.Heat, From = os.clock(), 
+                Seconds = KitchenRules.GetCookSeconds(recipe) / station:GetAttribute("Speed"),
             })
         end
 
@@ -1119,7 +1128,7 @@ local function setUpStation(station)
         label.Name = "Label"
         label.Size = UDim2.fromScale(1, 1)
         label.BackgroundTransparency = 1
-        label.TextColor3 = Color3.fromRGB(255, 250, 240)
+        label.TextColor3 = SIGN_COLOR
         label.TextStrokeTransparency = 0.3
         label.TextSize = 20
         label.Font = Enum.Font.GothamBold

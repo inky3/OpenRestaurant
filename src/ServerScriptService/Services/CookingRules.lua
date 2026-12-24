@@ -46,6 +46,18 @@ local GOOD_PAIRS = {
     chocolate = { "milk", "flour", "strawberry" },
     strawberry = { "milk", "flour", "ice" },
     cake = { "strawberry", "chocolate", "coffee" },
+    pasta = { "tomato", "cheese", "basil", "garlic", "shrimp", "egg", "pork", "mushroom", "chicken" },
+    mushroom = { "cheese", "garlic", "beef", "rice", "potato", "milk", "onion", "flour" },
+    potato = { "beef", "garlic", "cheese", "milk", "salmon", "onion", "chicken" },
+    lettuce = { "tomato", "chicken", "bun", "onion", "corn", "pork", "avocado" },
+    corn = { "tomato", "beans", "chili", "beef" },
+    beans = { "beef", "rice", "chili", "tortilla", "onion" },
+    avocado = { "tomato", "onion", "lime", "chicken", "shrimp", "egg", "salmon" },
+    kimchi = { "rice", "pork", "egg", "noodle", "beef", "onion", "garlic" },
+    salmon = { "rice", "seaweed", "lime", "garlic" },
+    tortilla = { "cheese", "chicken", "beef", "onion", "avocado", "shrimp", "chili" },
+    bun = { "beef", "cheese", "chicken", "onion", "tomato", "pork" },
+    cola = { "ice", "lime" },
 }
 
 local BAD_PAIRS = {
@@ -57,6 +69,8 @@ for _, sweet in ipairs({ "milk", "coffee", "chocolate", "strawberry" }) do
     BAD_PAIRS[sweet] = BAD_PAIRS[sweet] or { "beef", "chicken", "shrimp", "chili", "garlic", "onion", "rice", "noodle" }
     table.insert(BAD_PAIRS[sweet], "pork")
     table.insert(BAD_PAIRS[sweet], "seaweed")
+    table.insert(BAD_PAIRS[sweet], "salmon")
+    table.insert(BAD_PAIRS[sweet], "kimchi")
 end
 
 local function isPair(pairsById, a, b)
@@ -182,9 +196,9 @@ function CookingRules.GetOverall(ratings)
 end
 
 -- quality: 0 to 1, how well the cook did at the kitchen stations.
--- decorCount and menuSize describe the restaurant. bonus: extra pay for good cooking, as
+-- decor (points of FurnitureCatalog.GetDecor) and menuSize describe the restaurant. bonus: extra pay for good cooking, as
 -- part of the price.
-function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, menuSize, bonus)
+function CookingRules.Review(recipe, price, quality, waitSeconds, decor, menuSize, bonus)
     local review = {
         Taste = math.max(1, CookingRules.GetTaste(recipe) * (0.4 + 0.6 * quality)),
         Service = math.clamp(
@@ -195,7 +209,7 @@ function CookingRules.Review(recipe, price, quality, waitSeconds, decorCount, me
         ),
     }
 
-    review.Decoration = math.min(1 + decorCount * 0.3, 5)
+    review.Decoration = math.min(1 + decor * 0.3, 5)
     review.Variety = math.min(1 + menuSize * 0.8, 5)
     review.Creativity = math.min(1 + #recipe.Ingredients * 0.8, 5)
 

@@ -71,11 +71,11 @@ function RestaurantService:CreateRestaurant(player, plot, playerProfile, kind)
     -- Owner sign between the street and the lot.
     local darkWood = Color3.fromRGB(74, 45, 31)
     local sign = createPart(model, "OwnerSign", Vector3.new(16, 3, 0.4),
-        center + Vector3.new(-26, 5.5, -37.5), darkWood, Enum.Material.Wood)
+        center + Vector3.new(-20, 5.5, -27.5), darkWood, Enum.Material.Wood)
 
-    for _, x in ipairs({ -33, -19 }) do
+    for _, x in ipairs({ -27, -13 }) do
         createPart(model, "SignPost", Vector3.new(0.5, 6.5, 0.5),
-            center + Vector3.new(x, 3.7, -37.2), darkWood, Enum.Material.Wood)
+            center + Vector3.new(x, 3.7, -27.2), darkWood, Enum.Material.Wood)
     end
 
     local gui = Instance.new("SurfaceGui")

@@ -2,6 +2,8 @@
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local BuildCatalog = require(ReplicatedStorage.Shared.BuildCatalog)
+local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local RestaurantKinds = require(ReplicatedStorage.Shared.RestaurantKinds)
 
@@ -13,6 +15,7 @@ local NameFilter = require(script.Parent:WaitForChild("NameFilter"))
 local StandardMenu = require(script.Parent:WaitForChild("StandardMenu"))
 
 local MAX_TRANSACTIONS = 50
+local PLOT_SHIFT = 4 -- cells, see moveToSmallPlot
 
 local RestaurantProfileService = {}
 
@@ -78,6 +81,56 @@ local function addSpecial(building, id)
     end
 end
 
+-- Before version 7 plots had 28 x 28 cells, with the entrance 4 cells further. What does
+-- not fit on the plot any more is taken away. Returns its full price.
+local function moveToSmallPlot(building)
+    local minX, maxX, maxZ = LayoutRules.GetLot(building.Level)
+    local furniture = {}
+    local refund = 0
+
+    for _, entry in ipairs(building.Furniture) do
+        local width, depth = LayoutRules.GetFootprint(entry.Id, entry.R)
+        local _, inStorey = LayoutRules.SplitZ(entry.Z)
+
+        entry.X -= PLOT_SHIFT
+
+        if entry.X >= minX and entry.X + width - 1 <= maxX and inStorey + depth - 1 <= maxZ then
+            table.insert(furniture, entry)
+        else
+            refund += FurnitureCatalog.Get(entry.Id).Price
+        end
+    end
+
+    building.Furniture = furniture
+
+    for _, group in ipairs({ "Floors", "Roofs", "Walls" }) do
+        local pieces = {}
+
+        for place, piece in pairs(building[group] or {}) do
+            local x, z, side = place:match("^(%d+),(%d+),?(%a?)$")
+            x, z = tonumber(x) - PLOT_SHIFT, tonumber(z)
+
+            local fits
+
+            if group == "Walls" then
+                fits = LayoutRules.CanBuildWall(building, x, z, side, nil, {})
+            else
+                fits = LayoutRules.CanBuildFloor(building, x, z)
+            end
+
+            if fits then
+                pieces[x .. "," .. z .. (group == "Walls" and "," .. side or "")] = piece
+            else
+                refund += BuildCatalog.Get(group, group == "Walls" and piece.Kind or piece).Price
+            end
+        end
+
+        building[group] = building[group] and pieces
+    end
+
+    return refund
+end
+
 -- The save of this kind, or nil. Older saves have no kind.
 local function findSave(playerProfile, kind)
     for _, profile in ipairs(playerProfile.Restaurants) do
@@ -125,7 +178,13 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
 
     if profile.DataVersion < 4 then
         profile.Building = RestaurantKinds.Get(profile.Kind).Build()
-        profile.DataVersion = 4
+        profile.DataVersion = 7
+    end
+
+    profile.Building.Storeys = profile.Building.Storeys or 1
+
+    if profile.DataVersion < 7 then
+        playerProfile.Economy.Cash += moveToSmallPlot(profile.Building)
     end
 
     -- Since version 6 every restaurant has the special stations of its kind.
@@ -133,11 +192,9 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         for _, id in ipairs(RestaurantKinds.Get(profile.Kind).Specials) do
             addSpecial(profile.Building, id)
         end
-
-        profile.DataVersion = 6
     end
 
-    profile.Building.Storeys = profile.Building.Storeys or 1
+    profile.DataVersion = 7
     profile.Building.Roofs = profile.Building.Roofs
         or profile.Building.Level == 1 and RestaurantKinds.Get(profile.Kind).Build().Roofs or {}
     StandardMenu.Start(profile)

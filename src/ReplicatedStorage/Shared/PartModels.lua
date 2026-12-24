@@ -469,6 +469,206 @@ function Furniture.MenuBoard()
     return model
 end
 
+function Furniture.FlowerBed()
+    local model = Instance.new("Model")
+
+    add(model, { 3.7, 1, 1.3 }, { 0, 0.5, 0 }, WOOD, Material.WoodPlanks)
+    add(model, { 3.5, 0.1, 1.1 }, { 0, 1, 0 }, DARK_WOOD, Material.Ground)
+
+    local colors = { Color3.fromRGB(236, 86, 110), Color3.fromRGB(255, 206, 84), Color3.fromRGB(246, 240, 250), Color3.fromRGB(170, 110, 210) }
+
+    for index = 0, 9 do
+        local x, z = -1.5 + index % 5 * 0.75, index < 5 and -0.28 or 0.28
+        local height = 0.5 + index * 3 % 4 * 0.12
+
+        disc(model, 0.08, height, { x, 1 + height / 2, z }, LEAF)
+        ball(model, 0.42, { x, 1.1 + height, z }, colors[index % #colors + 1])
+        ball(model, 0.2, { x, 1.12 + height, z - 0.14 }, Color3.fromRGB(255, 226, 120))
+        add(model, { 0.5, 0.05, 0.2 }, { x, 1.25, z }, LEAF, Material.Grass, { 0, index * 40, 15 })
+    end
+
+    return model
+end
+
+function Furniture.Bookshelf()
+    local model = Instance.new("Model")
+
+    add(model, { 3.7, 5.6, 0.1 }, { 0, 2.8, 0.6 }, DARK_WOOD, Material.Wood)
+
+    for _, x in ipairs({ -1.8, 1.8 }) do
+        add(model, { 0.14, 5.6, 1.2 }, { x, 2.8, 0.05 }, WOOD, Material.Wood)
+    end
+
+    local colors = { Color3.fromRGB(176, 62, 54), Color3.fromRGB(60, 104, 130), Color3.fromRGB(220, 178, 90), PANEL, Color3.fromRGB(232, 222, 204) }
+
+    for level = 0, 3 do
+        local bottom = 0.1 + level * 1.8
+
+        add(model, { 3.6, 0.14, 1.2 }, { 0, bottom, 0.05 }, WOOD, Material.Wood)
+
+        for index = 0, level < 3 and 10 or -1 do
+            local height = 1.05 + (index * 7 + level * 3) % 5 * 0.09
+
+            if (index + level * 4) % 9 ~= 5 then
+                add(model, { 0.24, height, 0.8 }, { -1.55 + index * 0.3, bottom + 0.07 + height / 2, 0.05 }, colors[(index + level) % #colors + 1])
+            end
+        end
+    end
+
+    return model
+end
+
+function Furniture.LuckyCat()
+    local model = Instance.new("Model")
+    local gold = Color3.fromRGB(255, 200, 66)
+    local red = Color3.fromRGB(214, 52, 48)
+
+    disc(model, 1.6, 1.9, { 0, 0.95, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 1.4, 0.16, { 0, 1.98, 0 }, red, Material.Fabric)
+    ball(model, 1.3, { 0, 2.6, 0 }, WHITE)
+    ball(model, 1.1, { 0, 3.55, 0 }, WHITE)
+    disc(model, 0.95, 0.12, { 0, 3.1, 0 }, red)
+    ball(model, 0.24, { 0, 3.02, -0.52 }, gold, Material.Metal)
+
+    for _, side in ipairs({ -1, 1 }) do
+        add(model, { 0.32, 0.4, 0.16 }, { side * 0.36, 4.06, 0 }, WHITE, nil, { 0, 0, side * -25 })
+        add(model, { 0.17, 0.24, 0.17 }, { side * 0.36, 4.05, -0.02 }, Color3.fromRGB(240, 150, 150), nil, { 0, 0, side * -25 })
+        ball(model, 0.13, { side * 0.22, 3.68, -0.5 }, BLACK)
+        ball(model, 0.4, { side * 0.36, 2.12, -0.42 }, WHITE)
+    end
+
+    ball(model, 0.1, { 0, 3.5, -0.55 }, Color3.fromRGB(230, 120, 120))
+    add(model, { 0.32, 1.3, 0.32 }, { -0.66, 3.3, -0.1 }, WHITE, nil, { 0, 0, 90 }, Enum.PartType.Cylinder).Size = Vector3.new(1.3, 0.34, 0.34)
+    ball(model, 0.42, { -0.66, 3.95, -0.14 }, WHITE)
+    add(model, { 0.5, 0.7, 0.1 }, { 0.22, 2.55, -0.64 }, gold, Material.Metal, { 0, 0, 10 })
+
+    return model
+end
+
+function Furniture.NeonSign()
+    local model = Instance.new("Model")
+
+    for _, x in ipairs({ -1.5, 1.5 }) do
+        disc(model, 0.16, 3.4, { x, 1.7, 0 }, BLACK, Material.Metal)
+        add(model, { 0.5, 0.12, 1.2 }, { x, 0.06, 0 }, BLACK, Material.Metal)
+    end
+
+    local board = add(model, { 3.6, 2, 0.2 }, { 0, 4.3, 0 }, Color3.fromRGB(44, 32, 62))
+    local pink, blue = Color3.fromRGB(255, 92, 170), Color3.fromRGB(92, 220, 255)
+
+    for _, y in ipairs({ 3.4, 5.2 }) do
+        add(model, { 3.4, 0.1, 0.1 }, { 0, y, -0.14 }, pink, Material.Neon)
+    end
+
+    for _, x in ipairs({ -1.7, 1.7 }) do
+        add(model, { 0.1, 1.9, 0.1 }, { x, 4.3, -0.14 }, pink, Material.Neon)
+    end
+
+    local gui = Instance.new("SurfaceGui")
+    gui.Face = Enum.NormalId.Front
+    gui.CanvasSize = Vector2.new(360, 200)
+    gui.LightInfluence = 0
+    gui.Parent = board
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = blue
+    label.TextSize = 92
+    label.Font = Enum.Font.FredokaOne
+    label.Text = "EAT ♥"
+    label.Parent = gui
+
+    local light = Instance.new("PointLight")
+    light.Color = pink
+    light.Range = 12
+    light.Parent = board
+
+    return model
+end
+
+function Furniture.Jukebox()
+    local model = Instance.new("Model")
+    local red = Color3.fromRGB(178, 44, 52)
+    local yellow = Color3.fromRGB(255, 206, 92)
+
+    add(model, { 2.6, 3.4, 1.4 }, { 0, 1.7, 0.1 }, red)
+    add(model, { 1.4, 2.6, 2.6 }, { 0, 3.4, 0.1 }, red, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.1, 2.1, 2.1 }, { 0, 3.4, -0.62 }, yellow, Material.Neon, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.12, 1.7, 1.7 }, { 0, 3.4, -0.66 }, Color3.fromRGB(70, 44, 60), nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.14, 1.1, 1.1 }, { 0, 3.4, -0.7 }, BLACK, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+    add(model, { 0.16, 0.36, 0.36 }, { 0, 3.4, -0.72 }, yellow, nil, { 0, 90, 0 }, Enum.PartType.Cylinder)
+
+    for _, x in ipairs({ -1.15, 1.15 }) do
+        add(model, { 0.18, 3.1, 0.18 }, { x, 1.7, -0.64 }, Color3.fromRGB(110, 230, 180), Material.Neon)
+    end
+
+    add(model, { 1.8, 1.2, 0.1 }, { 0, 1.1, -0.62 }, BRASS, Material.Metal)
+
+    for index = -3, 3 do
+        add(model, { 0.08, 1, 0.06 }, { index * 0.24, 1.1, -0.69 }, BLACK)
+    end
+
+    add(model, { 1.9, 0.3, 0.3 }, { 0, 2.1, -0.7 }, WHITE, nil, { -30, 0, 0 })
+
+    return model
+end
+
+function Furniture.Aquarium()
+    local model = Instance.new("Model")
+
+    add(model, { 3.7, 2, 1.5 }, { 0, 1, 0 }, DARK_WOOD, Material.Wood)
+    add(model, { 3.6, 0.2, 1.4 }, { 0, 2.1, 0 }, Color3.fromRGB(230, 206, 150), Material.Sand)
+    -- The back is what makes it look full of water: glass hides other glass in Roblox.
+    add(model, { 3.6, 1.9, 0.08 }, { 0, 3.05, 0.66 }, Color3.fromRGB(64, 160, 214), Material.Neon)
+    add(model, { 3.6, 1.9, 1.4 }, { 0, 3.05, 0 }, Color3.fromRGB(140, 216, 246), Material.Glass).Transparency = 0.7
+    add(model, { 3.76, 0.2, 1.56 }, { 0, 4.08, 0 }, BLACK)
+
+    local orange = Color3.fromRGB(255, 140, 46)
+
+    for index, spot in ipairs({ { -1, 3.2, -0.2 }, { 0.3, 2.8, 0.1 }, { 1.1, 3.5, -0.1 } }) do
+        local color = index == 2 and Color3.fromRGB(255, 220, 80) or orange
+        ball(model, 0.36, spot, color)
+        ball(model, 0.28, { spot[1] - 0.14, spot[2], spot[3] }, color)
+        add(model, { 0.06, 0.34, 0.34 }, { spot[1] + 0.26, spot[2], spot[3] }, WHITE, nil, { 0, 0, 0 }).Size = Vector3.new(0.2, 0.32, 0.06)
+    end
+
+    for index = 0, 4 do
+        add(model, { 0.12, 0.8 + index % 3 * 0.3, 0.06 }, { -1.5 + index * 0.72, 2.6 + index % 3 * 0.15, 0.4 }, LEAF, Material.Grass, { 0, index * 30, index * 4 - 8 })
+    end
+
+    local light = Instance.new("PointLight")
+    light.Color = Color3.fromRGB(150, 220, 255)
+    light.Range = 10
+    light.Parent = model:GetChildren()[3]
+
+    return model
+end
+
+function Furniture.Fountain()
+    local model = Instance.new("Model")
+    local water = Color3.fromRGB(110, 200, 240)
+
+    disc(model, 3.8, 1, { 0, 0.5, 0 }, STONE, Material.Marble)
+    disc(model, 3.3, 0.06, { 0, 1.02, 0 }, water, Material.Neon)
+    disc(model, 0.7, 2.2, { 0, 2, 0 }, STONE, Material.Marble)
+    disc(model, 2, 0.3, { 0, 3.1, 0 }, STONE, Material.Marble)
+    disc(model, 1.7, 0.06, { 0, 3.27, 0 }, water, Material.Neon)
+    local top = ball(model, 0.6, { 0, 3.6, 0 }, STONE, Material.Marble)
+
+    local spray = Instance.new("ParticleEmitter")
+    spray.Color = ColorSequence.new(Color3.fromRGB(210, 240, 255))
+    spray.Rate = 20
+    spray.Lifetime = NumberRange.new(0.6, 0.8)
+    spray.Speed = NumberRange.new(4, 5)
+    spray.SpreadAngle = Vector2.new(25, 25)
+    spray.Acceleration = Vector3.new(0, -16, 0)
+    spray.Size = NumberSequence.new(0.25)
+    spray.Parent = top
+
+    return model
+end
+
 function Furniture.HalfWall()
     local model = Instance.new("Model")
 
@@ -644,6 +844,94 @@ food("cake", function(m)
     add(m, { 0.5, 0.18, 0.7 }, { 0, 0.35, 0 }, Color3.fromRGB(244, 214, 150))
     add(m, { 0.53, 0.1, 0.73 }, { 0, 0.48, 0 }, WHITE)
     ball(m, 0.2, { 0, 0.6, -0.15 }, Color3.fromRGB(226, 46, 60))
+end)
+
+food("pasta", function(m)
+    for index = 1, 7 do
+        add(m, { 0.8, 0.07, 0.07 }, { 0, 0.04 + index * 0.035, (index % 4 - 1.5) * 0.14 },
+            Color3.fromRGB(250, 222, 120), nil, { 0, index * 47, 0 }, Enum.PartType.Cylinder)
+    end
+end)
+
+local function addMushroom(m, x, z, size)
+    disc(m, 0.2 * size, 0.3 * size, { x, 0.15 * size, z }, Color3.fromRGB(238, 226, 206))
+    disc(m, 0.52 * size, 0.16 * size, { x, 0.34 * size, z }, Color3.fromRGB(168, 118, 80))
+    disc(m, 0.34 * size, 0.1 * size, { x, 0.45 * size, z }, Color3.fromRGB(182, 132, 92))
+end
+
+food("mushroom", function(m)
+    addMushroom(m, 0, 0, 1)
+end)
+
+food("potato", function(m) -- roasted pieces
+    for index = 0, 2 do
+        add(m, { 0.36, 0.28, 0.28 }, { math.cos(index * 2.1) * 0.22, 0.15, math.sin(index * 2.1) * 0.22 },
+            index == 1 and Color3.fromRGB(214, 150, 62) or Color3.fromRGB(240, 190, 92), nil, { index * 12, index * 50, 10 })
+    end
+end)
+
+food("lettuce", function(m)
+    for index = 0, 3 do
+        add(m, { 0.5, 0.05, 0.36 }, { math.cos(index * 1.6) * 0.16, 0.08 + index * 0.05, math.sin(index * 1.6) * 0.16 },
+            index % 2 == 0 and Color3.fromRGB(134, 196, 84) or Color3.fromRGB(176, 220, 120), nil, { 14, index * 75, 16 })
+    end
+end)
+
+food("corn", function(m)
+    for index = 0, 7 do
+        ball(m, 0.17, { math.cos(index * 2.4) * index * 0.045, 0.09, math.sin(index * 2.4) * index * 0.045 },
+            index % 3 == 0 and Color3.fromRGB(255, 226, 110) or Color3.fromRGB(250, 204, 60))
+    end
+end)
+
+food("beans", function(m)
+    for index = 0, 6 do
+        add(m, { 0.24, 0.14, 0.15 }, { math.cos(index * 2.4) * index * 0.055, 0.08, math.sin(index * 2.4) * index * 0.055 },
+            index % 3 == 0 and Color3.fromRGB(150, 52, 48) or Color3.fromRGB(120, 38, 38), nil, { 0, index * 50, 0 }, Enum.PartType.Cylinder)
+    end
+end)
+
+food("avocado", function(m) -- slices
+    for index = -1, 1 do
+        local z = index * 0.2
+        add(m, { 0.62, 0.1, 0.16 }, { 0, 0.08, z }, Color3.fromRGB(70, 110, 50), nil, { 0, index * 10, 0 })
+        add(m, { 0.54, 0.12, 0.13 }, { 0, 0.09, z }, Color3.fromRGB(206, 222, 120), nil, { 0, index * 10, 0 })
+    end
+end)
+
+food("kimchi", function(m)
+    for index = 0, 4 do
+        add(m, { 0.4, 0.09, 0.26 }, { math.cos(index * 2.4) * 0.2, 0.06 + index * 0.05, math.sin(index * 2.4) * 0.2 },
+            index % 2 == 0 and Color3.fromRGB(224, 84, 46) or Color3.fromRGB(246, 176, 110), nil, { index * 6, index * 55, 10 })
+    end
+end)
+
+food("salmon", function(m)
+    local orange = Color3.fromRGB(250, 138, 96)
+    add(m, { 0.78, 0.18, 0.42 }, { 0, 0.09, 0 }, orange)
+    for _, x in ipairs({ -0.26, -0.04, 0.18 }) do
+        add(m, { 0.05, 0.02, 0.42 }, { x, 0.185, 0 }, Color3.fromRGB(255, 208, 180), nil, { 0, 24, 0 })
+    end
+end)
+
+food("tortilla", function(m)
+    disc(m, 0.9, 0.06, { 0, 0.03, 0 }, Color3.fromRGB(244, 212, 140))
+    for index = 0, 4 do
+        disc(m, 0.13, 0.02, { math.cos(index * 2.4) * 0.26, 0.065, math.sin(index * 2.4) * 0.26 }, Color3.fromRGB(206, 154, 84))
+    end
+end)
+
+local BUN = Color3.fromRGB(220, 150, 72)
+
+food("bun", function(m)
+    disc(m, 0.8, 0.16, { 0, 0.08, 0 }, BUN)
+    disc(m, 0.76, 0.06, { 0, 0.18, 0 }, Color3.fromRGB(250, 226, 170))
+    disc(m, 0.8, 0.14, { 0, 0.28, 0 }, BUN)
+    disc(m, 0.6, 0.12, { 0, 0.4, 0 }, BUN)
+end)
+
+food("cola", function(m)
+    disc(m, 0.7, 0.3, { 0, 0.15, 0 }, Color3.fromRGB(66, 34, 28))
 end)
 
 ---------------------------------------------------------------- raw ingredients
@@ -844,6 +1132,104 @@ raw("strawberry", function(m)
     end
 end)
 
+raw("pasta", function(m)
+    for index = 0, 12 do
+        disc(m, 0.07, 0.86, { math.cos(index * 2.4) * index * 0.014, 0.43, math.sin(index * 2.4) * index * 0.014 },
+            index % 3 == 0 and Color3.fromRGB(236, 200, 96) or Color3.fromRGB(250, 222, 120))
+    end
+    disc(m, 0.46, 0.2, { 0, 0.4, 0 }, Color3.fromRGB(46, 110, 70))
+end)
+
+raw("mushroom", function(m)
+    addMushroom(m, -0.16, 0, 1.35)
+    addMushroom(m, 0.28, -0.14, 0.95)
+end)
+
+raw("potato", function(m)
+    local skin = Color3.fromRGB(196, 150, 92)
+    ball(m, 0.5, { -0.18, 0.25, 0 }, skin)
+    ball(m, 0.44, { -0.02, 0.24, 0.02 }, skin)
+    ball(m, 0.4, { 0.26, 0.2, -0.16 }, Color3.fromRGB(208, 164, 104))
+    for _, spot in ipairs({ { -0.3, 0.34, -0.2 }, { -0.1, 0.4, -0.18 }, { 0.26, 0.28, -0.34 } }) do
+        ball(m, 0.06, spot, Color3.fromRGB(140, 100, 60))
+    end
+end)
+
+raw("lettuce", function(m)
+    ball(m, 0.62, { 0, 0.32, 0 }, Color3.fromRGB(176, 220, 120))
+    for index = 0, 7 do
+        add(m, { 0.4, 0.5, 0.06 }, { math.cos(index * 0.785) * 0.3, 0.3 + index % 2 * 0.08, math.sin(index * 0.785) * 0.3 },
+            index % 2 == 0 and Color3.fromRGB(122, 188, 76) or Color3.fromRGB(150, 206, 96), nil, { 0, 90 - index * 45, 0 })
+    end
+end)
+
+raw("corn", function(m)
+    add(m, { 0.8, 0.32, 0.32 }, { 0, 0.18, 0 }, Color3.fromRGB(250, 204, 60), nil, nil, Enum.PartType.Cylinder)
+    for index = 0, 6 do
+        add(m, { 0.03, 0.335, 0.335 }, { -0.36 + index * 0.12, 0.18, 0 }, Color3.fromRGB(226, 172, 40), nil, nil, Enum.PartType.Cylinder)
+    end
+    for _, z in ipairs({ -0.12, 0.12 }) do
+        add(m, { 0.5, 0.26, 0.1 }, { 0.3, 0.16, z }, LEAF, nil, { 0, z * 150, 0 })
+    end
+end)
+
+local function can(m, color, label)
+    disc(m, 0.52, 0.7, { 0, 0.35, 0 }, color)
+    disc(m, 0.54, 0.04, { 0, 0.02, 0 }, STEEL, Material.Metal)
+    disc(m, 0.54, 0.04, { 0, 0.7, 0 }, STEEL, Material.Metal)
+    disc(m, 0.53, 0.3, { 0, 0.35, 0 }, label)
+end
+
+raw("beans", function(m)
+    can(m, Color3.fromRGB(120, 38, 38), Color3.fromRGB(246, 230, 196))
+end)
+
+raw("avocado", function(m)
+    ball(m, 0.5, { -0.2, 0.25, 0.06 }, Color3.fromRGB(62, 92, 48))
+    ball(m, 0.34, { -0.2, 0.5, 0.06 }, Color3.fromRGB(66, 98, 50))
+    disc(m, 0.5, 0.2, { 0.28, 0.1, -0.12 }, Color3.fromRGB(70, 110, 50))
+    disc(m, 0.42, 0.22, { 0.28, 0.1, -0.12 }, Color3.fromRGB(214, 226, 126))
+    ball(m, 0.22, { 0.28, 0.2, -0.12 }, Color3.fromRGB(134, 84, 48))
+end)
+
+raw("kimchi", function(m)
+    disc(m, 0.66, 0.5, { 0, 0.25, 0 }, Color3.fromRGB(110, 62, 44))
+    disc(m, 0.54, 0.12, { 0, 0.52, 0 }, Color3.fromRGB(126, 74, 52))
+    for index = 0, 3 do
+        add(m, { 0.3, 0.1, 0.2 }, { math.cos(index * 1.6) * 0.12, 0.61, math.sin(index * 1.6) * 0.12 },
+            index % 2 == 0 and Color3.fromRGB(224, 84, 46) or Color3.fromRGB(246, 176, 110), nil, { 10, index * 60, 8 })
+    end
+end)
+
+raw("salmon", function(m)
+    add(m, { 0.9, 0.28, 0.5 }, { 0, 0.18, 0 }, Color3.fromRGB(250, 138, 96))
+    add(m, { 0.91, 0.06, 0.51 }, { 0, 0.03, 0 }, Color3.fromRGB(150, 160, 170))
+    for _, x in ipairs({ -0.3, -0.1, 0.1, 0.3 }) do
+        add(m, { 0.05, 0.02, 0.5 }, { x, 0.325, 0 }, Color3.fromRGB(255, 208, 180), nil, { 0, 20, 0 })
+    end
+end)
+
+raw("tortilla", function(m)
+    for index = 0, 4 do
+        disc(m, 0.86 - index % 2 * 0.04, 0.07, { index % 3 * 0.03, 0.04 + index * 0.075, 0 },
+            index % 2 == 0 and Color3.fromRGB(244, 212, 140) or Color3.fromRGB(230, 190, 112))
+    end
+end)
+
+raw("bun", function(m)
+    disc(m, 0.84, 0.18, { 0, 0.09, 0 }, BUN)
+    disc(m, 0.8, 0.06, { 0, 0.21, 0 }, Color3.fromRGB(250, 226, 170))
+    disc(m, 0.84, 0.18, { 0, 0.33, 0 }, BUN)
+    disc(m, 0.66, 0.12, { 0, 0.48, 0 }, BUN)
+    for index = 0, 6 do
+        add(m, { 0.07, 0.03, 0.04 }, { math.cos(index * 2.4) * index * 0.04, 0.55, math.sin(index * 2.4) * index * 0.04 }, WHITE, nil, { 0, index * 50, 0 })
+    end
+end)
+
+raw("cola", function(m)
+    can(m, Color3.fromRGB(200, 44, 44), WHITE)
+end)
+
 -- A slice of cake looks the same before and after.
 Raw.cake = Food.cake
 
@@ -897,6 +1283,129 @@ served("pancakes", function(m)
 
     disc(m, 0.8, 0.03, { 0, 0.46, 0 }, Color3.fromRGB(140, 74, 26)) -- syrup
     add(m, { 0.3, 0.12, 0.3 }, { 0, 0.52, 0 }, Color3.fromRGB(252, 226, 120), nil, { 0, 25, 0 })
+end)
+
+served("pizza", function(m) -- crust, sauce and cheese
+    disc(m, 2, 0.12, { 0, 0.06, 0 }, Color3.fromRGB(222, 164, 88))
+    disc(m, 1.76, 0.14, { 0, 0.07, 0 }, Color3.fromRGB(204, 66, 40))
+    disc(m, 1.62, 0.16, { 0, 0.08, 0 }, Color3.fromRGB(252, 214, 110))
+    for index = 0, 7 do
+        disc(m, 0.26, 0.17, { math.cos(index * 2.4) * index * 0.095, 0.085, math.sin(index * 2.4) * index * 0.095 }, Color3.fromRGB(255, 236, 170))
+    end
+    for index = 0, 3 do -- the cuts
+        add(m, { 1.98, 0.02, 0.03 }, { 0, 0.165, 0 }, Color3.fromRGB(176, 110, 56), nil, { 0, index * 45, 0 })
+    end
+end)
+
+served("fries", function(m)
+    for index = 0, 21 do
+        local turn = index * 2.4
+        add(m, { 0.9, 0.13, 0.13 }, { math.cos(turn) * index * 0.024, 0.08 + (21 - index) * 0.026, math.sin(turn) * index * 0.024 },
+            index % 3 == 0 and Color3.fromRGB(232, 172, 70) or Color3.fromRGB(250, 206, 96), nil, { 0, index * 67, index % 5 * 5 - 10 })
+    end
+end)
+
+served("steak", function(m)
+    add(m, { 1.3, 0.24, 0.8 }, { 0, 0.12, 0 }, Color3.fromRGB(116, 62, 44))
+    add(m, { 0.9, 0.22, 1 }, { 0.1, 0.12, 0 }, Color3.fromRGB(116, 62, 44))
+    for _, x in ipairs({ -0.4, -0.1, 0.2, 0.5 }) do
+        add(m, { 0.07, 0.02, 0.78 }, { x, 0.245, 0 }, BLACK, nil, { 0, 28, 0 })
+    end
+end)
+
+served("fillet", function(m) -- of salmon
+    add(m, { 1.4, 0.26, 0.66 }, { 0, 0.13, 0 }, Color3.fromRGB(244, 140, 96))
+    add(m, { 1.41, 0.05, 0.67 }, { 0, 0.025, 0 }, Color3.fromRGB(140, 146, 156))
+    for _, x in ipairs({ -0.5, -0.25, 0, 0.25, 0.5 }) do
+        add(m, { 0.06, 0.02, 0.66 }, { x, 0.265, 0 }, Color3.fromRGB(196, 92, 52), nil, { 0, 24, 0 })
+    end
+end)
+
+served("sushi", function(m) -- rice with fish and a band of seaweed
+    for index = 0, 3 do
+        local x, z = index % 2 * 0.72 - 0.36, math.floor(index / 2) * 0.96 - 0.48
+        add(m, { 0.44, 0.24, 0.72 }, { x, 0.12, z }, WHITE)
+        add(m, { 0.5, 0.12, 0.8 }, { x, 0.3, z }, Color3.fromRGB(250, 138, 96))
+        for _, offset in ipairs({ -0.24, 0.02, 0.26 }) do
+            add(m, { 0.5, 0.02, 0.05 }, { x, 0.365, z + offset }, Color3.fromRGB(255, 208, 180), nil, { 0, 14, 0 })
+        end
+        add(m, { 0.52, 0.37, 0.16 }, { x, 0.19, z }, Color3.fromRGB(34, 62, 44))
+    end
+end)
+
+served("riceRolls", function(m)
+    for index = 0, 5 do
+        local x, z = (index % 3 - 1) * 0.6, math.floor(index / 3) * 0.7 - 0.35
+        disc(m, 0.56, 0.32, { x, 0.16, z }, Color3.fromRGB(34, 62, 44))
+        disc(m, 0.48, 0.34, { x, 0.16, z }, WHITE)
+        disc(m, 0.2, 0.35, { x, 0.16, z }, index % 2 == 0 and Color3.fromRGB(150, 84, 54) or Color3.fromRGB(250, 190, 70))
+    end
+end)
+
+-- An open shell along X. The filling goes in at the top, see DishModel.
+served("taco", function(m)
+    local shell = Color3.fromRGB(240, 192, 100)
+
+    for _, side in ipairs({ -1, 1 }) do
+        for index = -4, 4 do -- half a circle of small strips
+            local height = 0.64 * math.sqrt(1 - (index / 4.8) ^ 2)
+            add(m, { 0.145, height, 0.05 }, { index * 0.14, height / 2 + 0.03, side * 0.14 }, index % 3 == 0 and shell:Lerp(BRASS, 0.3) or shell, nil, { side * 14, 0, 0 })
+        end
+    end
+
+    add(m, { 1.1, 0.08, 0.16 }, { 0, 0.05, 0 }, shell)
+end)
+
+served("burrito", function(m)
+    local wrap = Color3.fromRGB(244, 218, 160)
+
+    for _, side in ipairs({ -1, 1 }) do
+        add(m, { 1, 0.54, 0.54 }, { side * 0.12, 0.27, side * 0.36 }, wrap, nil, { 0, 12, 0 }, Enum.PartType.Cylinder)
+        add(m, { 1.03, 0.4, 0.4 }, { side * 0.12, 0.27, side * 0.36 }, Color3.fromRGB(150, 74, 46), nil, { 0, 12, 0 }, Enum.PartType.Cylinder)
+        add(m, { 1.05, 0.16, 0.16 }, { side * 0.12, 0.3, side * 0.4 }, WHITE, nil, { 0, 12, 0 }, Enum.PartType.Cylinder)
+        add(m, { 0.06, 0.56, 0.56 }, { side * 0.12 + 0.2, 0.27, side * 0.36 - 0.05 }, Color3.fromRGB(206, 154, 84), nil, { 0, 12, 0 }, Enum.PartType.Cylinder)
+    end
+end)
+
+-- One layer of a burger, 0.14 high. The colors are for the kinds of food that go on one.
+local LAYERS = {
+    beef = Color3.fromRGB(104, 56, 40), chicken = Color3.fromRGB(216, 150, 76), pork = Color3.fromRGB(190, 80, 62),
+    cheese = Color3.fromRGB(252, 196, 64), tomato = Color3.fromRGB(218, 60, 46), onion = Color3.fromRGB(240, 226, 240),
+    lettuce = Color3.fromRGB(134, 200, 84),
+}
+
+function PartModels.GetBurgerLayer(id)
+    local model = Instance.new("Model")
+    local color = LAYERS[id] or LAYERS.lettuce
+
+    if id == "cheese" or id == "lettuce" then
+        add(model, { 1.16, 0.08, 1.16 }, { 0, 0.07, 0 }, color, nil, { 0, 45, 0 })
+        add(model, { 1.12, 0.08, 1.12 }, { 0, 0.05, 0 }, color, nil, { 0, id == "lettuce" and 12 or 45, 0 })
+    else
+        disc(model, (id == "beef" or id == "chicken") and 1.32 or 1.2, (id == "beef" or id == "chicken") and 0.2 or 0.12, { 0, 0.07, 0 }, color)
+    end
+
+    return model
+end
+
+served("bunBottom", function(m)
+    disc(m, 1.3, 0.2, { 0, 0.1, 0 }, BUN)
+    disc(m, 1.24, 0.04, { 0, 0.21, 0 }, Color3.fromRGB(250, 226, 170))
+end)
+
+served("bunTop", function(m)
+    disc(m, 1.32, 0.14, { 0, 0.07, 0 }, BUN)
+
+    local dome = add(m, { 1.32, 0.72, 1.32 }, { 0, 0.13, 0 }, BUN)
+    local mesh = Instance.new("SpecialMesh")
+    mesh.MeshType = Enum.MeshType.Sphere
+    mesh.Parent = dome
+
+    for index = 1, 12 do
+        local turn, out = index * 2.4, math.sqrt(index / 13) * 0.5
+        add(m, { 0.1, 0.03, 0.05 }, { math.cos(turn) * out, 0.13 + 0.36 * math.sqrt(1 - (out / 0.66) ^ 2), math.sin(turn) * out },
+            Color3.fromRGB(250, 236, 200), nil, { 0, index * 50, 0 })
+    end
 end)
 
 served("boiledEgg", function(m)

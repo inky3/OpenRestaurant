@@ -1,4 +1,6 @@
-
+-- Building: the menu in the middle of the screen shows everything there is. Choosing
+-- something closes it, then it can be placed as often as the player likes, and CANCEL
+-- brings the menu back for the next thing.
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -6,7 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
+local Money = require(Shared:WaitForChild("Money"))
 local BuildCatalog = require(Shared:WaitForChild("BuildCatalog"))
 local FurnitureCatalog = require(Shared:WaitForChild("FurnitureCatalog"))
 local Photo = require(Shared:WaitForChild("Photo"))
@@ -24,21 +26,33 @@ local TEXT = Color3.fromRGB(255, 255, 255)
 local GREEN = Color3.fromRGB(84, 214, 134)
 local RED = Color3.fromRGB(255, 120, 112)
 
+-- The tabs of the menu. Category is the one in FurnitureCatalog.
+local TABS = {
+    { Name = "Kitchen", Icon = "🍳", Category = "Kitchen" },
+    { Name = "Tables", Icon = "🍽", Category = "Dining" },
+    { Name = "Decoration", Icon = "🌿", Category = "Decor" },
+    { Name = "Floors", Icon = "🔲" },
+    { Name = "Walls", Icon = "🧱" },
+    { Name = "Roofs", Icon = "🏠" },
+    { Name = "Bigger", Icon = "📐" },
+}
+
 local editing = false
 local busy = false
+local closedHere = false -- the restaurant was closed to build, so it opens again afterwards
 local restaurant -- data from the server
 local model
 local localParts -- grid lines and ghost
-local ghost, arrow
+local ghost, arrow, ghostItem
 
 -- What the ghost shows: { Id, X, Z, R, Uid }. Uid is set when moving placed furniture.
 local selection
 
--- "Furniture", "Floors", "Roofs" or "Walls"
-local tab = "Furniture"
-local floorBrush = "Oak" -- nil removes
-local roofBrush = "Slate" -- nil removes
-local wallBrush = "Wall" -- nil removes
+-- What a click does: "New" places the selection, "Move" picks up furniture, and "Floors",
+-- "Roofs" and "Walls" build with the brush. nil while the menu is open.
+local mode
+local openTab = TABS[1]
+local brush -- the id of a floor, roof or wall; nil removes
 local paperBrush = "Cream"
 local storey = 1 -- the one being edited
 local dragFrom, dragTo -- grid points { X, Z } while building floors or walls
@@ -57,115 +71,198 @@ end
 local gui = create("ScreenGui", {
     Name = "LayoutEditorUI",
     ResetOnSpawn = false,
+    DisplayOrder = 1,
 }, player:WaitForChild("PlayerGui"))
 
-local function makeButton(text, size, position, color, parent)
+local function round(object, radius)
+    create("UICorner", { CornerRadius = UDim.new(0, radius) }, object)
+end
+
+local function makeButton(text, size, color, parent)
     local button = create("TextButton", {
         Size = size,
-        Position = position,
         BackgroundColor3 = color,
         Text = text,
-        TextColor3 = color == PANEL and TEXT or BACKGROUND,
-        TextSize = 14,
+        TextColor3 = (color == PANEL or color == BACKGROUND) and TEXT or BACKGROUND,
+        TextSize = 16,
         TextWrapped = true,
         Font = Enum.Font.GothamBold,
     }, parent)
-    create("UICorner", { CornerRadius = UDim.new(0, 8) }, button)
+    round(button, 10)
 
     return button
 end
 
-local openButton = makeButton("🔨 BUILD [B]", UDim2.fromOffset(150, 44),
-    UDim2.new(0, 184, 1, -68), ACCENT, gui)
-
-local status = create("TextLabel", {
-    Size = UDim2.new(1, -40, 0, 48),
-    AnchorPoint = Vector2.new(0.5, 0),
-    Position = UDim2.new(0.5, 0, 0, 8),
-    BackgroundColor3 = BACKGROUND,
-    TextColor3 = TEXT,
-    TextSize = 15,
-    TextWrapped = true,
-    Font = Enum.Font.GothamBold,
-    Visible = false,
-}, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(560, 48) }, status)
-create("UICorner", { CornerRadius = UDim.new(0, 8) }, status)
-
-local panel = create("Frame", {
-    Size = UDim2.new(1, 0, 0, 224),
-    Position = UDim2.new(0, 0, 1, -224),
-    BackgroundColor3 = BACKGROUND,
-    BorderSizePixel = 0,
-    Active = true, -- clicks on the panel do not reach the grid
-    Visible = false,
-}, gui)
-
-local function makeRow(y)
-    local row = create("Frame", {
-        Size = UDim2.new(1, -20, 0, 38),
-        Position = UDim2.fromOffset(10, y),
+local function makeLabel(text, size, position, area, parent)
+    return create("TextLabel", {
+        Size = area,
+        Position = position,
         BackgroundTransparency = 1,
-    }, panel)
-    create("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        Padding = UDim.new(0, 8),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, row)
-
-    return row
+        Text = text,
+        TextColor3 = TEXT,
+        TextSize = size,
+        TextWrapped = true,
+        Font = Enum.Font.GothamBold,
+    }, parent)
 end
 
-local tabRow = makeRow(6)
-local tools = makeRow(50)
+local openButton = makeButton("🔨 BUILD [B]", UDim2.fromOffset(150, 44), ACCENT, gui)
+openButton.Position = UDim2.new(0, 184, 1, -68)
 
-local TOOL_SIZE = UDim2.new(0.2, -7, 1, 0)
-local placeButton = makeButton("PLACE", TOOL_SIZE, UDim2.new(), GREEN, tools)
-local rotateButton = makeButton("ROTATE (R)", TOOL_SIZE, UDim2.new(), ACCENT, tools)
-local cancelButton = makeButton("CANCEL", TOOL_SIZE, UDim2.new(), PANEL, tools)
-local sellButton = makeButton("SELL", TOOL_SIZE, UDim2.new(), RED, tools)
+-- One sentence at the top: what to do now, or what went wrong
+local status = makeLabel("", 17, UDim2.new(0.5, 0, 0, 8), UDim2.new(1, -40, 0, 52), gui)
+status.AnchorPoint = Vector2.new(0.5, 0)
+status.BackgroundTransparency = 0
+status.BackgroundColor3 = BACKGROUND
+status.Visible = false
+create("UISizeConstraint", { MaxSize = Vector2.new(620, 52) }, status)
+round(status, 10)
 
-local shop = create("ScrollingFrame", {
-    Size = UDim2.new(1, -20, 0, 122),
-    Position = UDim2.fromOffset(10, 96),
+---------------------------------------------------------------- the menu
+
+local menu = create("Frame", {
+    Name = "BuildMenu",
+    Size = UDim2.new(0.92, 0, 0.78, 0),
+    Position = UDim2.fromScale(0.5, 0.53),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = BACKGROUND,
+    Active = true, -- clicks on the menu do not reach the grid
+    Visible = false,
+}, gui)
+create("UISizeConstraint", { MaxSize = Vector2.new(940, 600) }, menu)
+round(menu, 16)
+
+local menuTitle = makeLabel("WHAT DO YOU WANT TO BUILD?", 22, UDim2.fromOffset(20, 10), UDim2.new(1, -260, 0, 36), menu)
+menuTitle.TextXAlignment = Enum.TextXAlignment.Left
+local walletLabel = makeLabel("", 19, UDim2.new(1, -230, 0, 10), UDim2.fromOffset(210, 36), menu)
+walletLabel.TextXAlignment = Enum.TextXAlignment.Right
+walletLabel.TextColor3 = ACCENT
+
+local tabRow = create("Frame", {
+    Size = UDim2.new(1, -32, 0, 44),
+    Position = UDim2.fromOffset(16, 52),
     BackgroundTransparency = 1,
-    BorderSizePixel = 0,
-    ScrollBarThickness = 5,
-    ScrollingDirection = Enum.ScrollingDirection.X,
-    CanvasSize = UDim2.new(),
-    AutomaticCanvasSize = Enum.AutomaticSize.X,
-}, panel)
+}, menu)
 create("UIListLayout", {
     FillDirection = Enum.FillDirection.Horizontal,
-    Padding = UDim.new(0, 8),
+    Padding = UDim.new(0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, tabRow)
+
+local note = makeLabel("", 14, UDim2.fromOffset(20, 98), UDim2.new(1, -40, 0, 38), menu)
+note.TextXAlignment = Enum.TextXAlignment.Left
+note.TextColor3 = Color3.fromRGB(206, 196, 236)
+
+local shop = create("ScrollingFrame", {
+    Size = UDim2.new(1, -32, 1, -214),
+    Position = UDim2.fromOffset(16, 140),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 7,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, menu)
+create("UIGridLayout", {
+    CellSize = UDim2.fromOffset(140, 150),
+    CellPadding = UDim2.fromOffset(10, 10),
     SortOrder = Enum.SortOrder.LayoutOrder,
 }, shop)
 
+local moveButton = makeButton("✋ MOVE, UPGRADE OR SELL", UDim2.new(0.42, -20, 0, 48), ACCENT, menu)
+moveButton.Position = UDim2.new(0, 16, 1, -62)
+local storeyButton = makeButton("FLOOR 1", UDim2.new(0.16, -8, 0, 48), PANEL, menu)
+storeyButton.Name = "Storey"
+storeyButton.Position = UDim2.new(0.42, 4, 1, -62)
+local doneButton = makeButton("✔ FINISH BUILDING", UDim2.new(0.42, -20, 0, 48), GREEN, menu)
+doneButton.Position = UDim2.new(0.58, 4, 1, -62)
+doneButton.Modal = true -- frees the mouse in first person
+
+---------------------------------------------------------------- the buttons while placing
+
+local tools = create("Frame", {
+    Name = "Tools",
+    Size = UDim2.new(1, -20, 0, 56),
+    Position = UDim2.new(0, 10, 1, -70),
+    BackgroundTransparency = 1,
+    Visible = false,
+}, gui)
+create("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    HorizontalAlignment = Enum.HorizontalAlignment.Center,
+    Padding = UDim.new(0, 10),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, tools)
+
+local placeButton = makeButton("✔ PLACE", UDim2.new(0, 120, 1, 0), GREEN, tools)
+local rotateButton = makeButton("🔄 ROTATE [R]", UDim2.new(0, 140, 1, 0), ACCENT, tools)
+local upgradeButton = makeButton("", UDim2.new(0, 230, 1, 0), Color3.fromRGB(150, 210, 255), tools)
+local sellButton = makeButton("", UDim2.new(0, 130, 1, 0), RED, tools)
+local cancelButton = makeButton("", UDim2.new(0, 180, 1, 0), PANEL, tools)
+cancelButton.Name = "Cancel"
+cancelButton.Modal = true
+
+-- Wall colors, above the buttons
+local papers = create("Frame", {
+    Name = "Papers",
+    Size = UDim2.new(1, -20, 0, 44),
+    Position = UDim2.new(0, 10, 1, -124),
+    BackgroundTransparency = 1,
+    Visible = false,
+}, gui)
+create("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    HorizontalAlignment = Enum.HorizontalAlignment.Center,
+    Padding = UDim.new(0, 8),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, papers)
+
+---------------------------------------------------------------- closing first
+
+local ask = create("Frame", {
+    Name = "CloseFirst",
+    Size = UDim2.fromOffset(420, 180),
+    Position = UDim2.fromScale(0.5, 0.45),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = BACKGROUND,
+    Active = true,
+    Visible = false,
+}, gui)
+round(ask, 16)
+local askLabel = makeLabel("", 18, UDim2.fromOffset(20, 16), UDim2.new(1, -40, 0, 84), ask)
+local askYes = makeButton("CLOSE AND BUILD", UDim2.new(0.5, -26, 0, 48), GREEN, ask)
+askYes.Position = UDim2.new(0, 20, 1, -64)
+askYes.Modal = true
+local askNo = makeButton("NOT NOW", UDim2.new(0.5, -26, 0, 48), PANEL, ask)
+askNo.Position = UDim2.new(0.5, 6, 1, -64)
+
+---------------------------------------------------------------- what to do now
+
 local function showHelp(problem)
     status.TextColor3 = problem and RED or TEXT
+    status.Visible = problem ~= nil or mode ~= nil
 
     if problem then
         status.Text = problem
-    elseif tab == "Floors" then
-        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag over the ground to "
-            .. (floorBrush and "lay " .. BuildCatalog.Get("Floors", floorBrush).Name:lower() or "remove the floor")
-    elseif tab == "Roofs" then
-        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag to "
-            .. (roofBrush and "lay a " .. BuildCatalog.Get("Roofs", roofBrush).Name:lower() or "remove the roof")
-            .. ". You see it when you are done."
-    elseif tab == "Walls" then
-        status.Text = "Wallet " .. Money(restaurant.PlayerCash) .. "  •  Drag along the grid lines to "
-            .. (wallBrush and "build: " .. BuildCatalog.Get("Walls", wallBrush).Name:lower() .. ", "
-                .. BuildCatalog.Get("Papers", paperBrush).Name:lower() or "remove walls")
-            .. ". Closed rooms get a roof."
-    elseif not selection then
-        status.Text = "Wallet " .. Money(restaurant.PlayerCash)
-            .. "  •  Pick something to buy, or click furniture to move it"
-    else
+        return
+    end
+
+    local wallet = Money(restaurant.PlayerCash)
+
+    if selection and selection.Uid then
+        status.Text = FurnitureCatalog.Get(selection.Id).Name .. ": click a new spot, or use a button below"
+    elseif mode == "New" then
         local item = FurnitureCatalog.Get(selection.Id)
-        status.Text = item.Name .. (selection.Uid
-            and "  •  Click a new spot, or sell it for " .. Money(math.floor(item.Price / 2))
-            or "  •  " .. Money(item.Price) .. "  •  Click a spot to place it")
+        status.Text = "Click to place: " .. item.Name .. " for " .. Money(item.Price) .. ". You have " .. wallet
+    elseif mode == "Move" then
+        status.Text = "Click something to move, upgrade or sell it"
+    elseif mode == "Walls" then
+        status.Text = (brush and "Drag along the lines to build: " .. BuildCatalog.Get("Walls", brush).Name
+            .. " (" .. BuildCatalog.Get("Papers", paperBrush).Name:lower() .. ")"
+            or "Drag along walls to remove them") .. ". Closed rooms get a roof. You have " .. wallet
+    elseif mode then
+        status.Text = (brush and "Drag over the ground to lay: " .. BuildCatalog.Get(mode, brush).Name
+            or "Drag over the ground to remove it")
+            .. (mode == "Roofs" and ". You see roofs when you finish" or "") .. ". You have " .. wallet
     end
 end
 
@@ -193,14 +290,43 @@ local function getZRange()
     return base + 1, base + rows
 end
 
+-- Furniture that is being moved is hidden where it stood.
+local function setPickedUp(uid, isPickedUp)
+    local placed = model.Furniture:FindFirstChild("Item_" .. uid)
+
+    for _, descendant in ipairs(placed and placed:GetDescendants() or {}) do
+        if descendant:IsA("BasePart") then
+            descendant.LocalTransparencyModifier = isPickedUp and 1 or 0
+        end
+    end
+end
+
+local function updateTools()
+    local entry = selection and selection.Entry
+    local price = entry and FurnitureCatalog.GetUpgradePrice(entry)
+
+    tools.Visible = mode ~= nil
+    papers.Visible = mode == "Walls" and brush ~= nil
+    placeButton.Visible = selection ~= nil and UserInputService.TouchEnabled == true
+    rotateButton.Visible = selection ~= nil
+    sellButton.Visible = entry ~= nil
+    upgradeButton.Visible = price ~= nil
+    cancelButton.Text = entry and "✖ PUT IT BACK [Q]" or "✖ CANCEL [Q]\nback to the menu"
+
+    if entry then
+        sellButton.Text = "SELL\n+" .. Money(math.floor(FurnitureCatalog.GetValue(entry) / 2))
+    end
+
+    if price then
+        upgradeButton.Text = "⬆ UPGRADE FOR " .. Money(price) .. "\n" .. FurnitureCatalog.TIERS[(entry.Tier or 1) + 1].Text
+        upgradeButton.TextSize = 13
+    end
+end
+
 local function updateGhost()
     local visible = selection ~= nil
 
-    placeButton.Visible = visible
-    rotateButton.Visible = visible
-    cancelButton.Visible = visible
-    sellButton.Visible = visible and selection.Uid ~= nil
-    ghost.Transparency = visible and 0.55 or 1
+    ghost.Transparency = visible and 0.4 or 1
     arrow.Transparency = visible and 0 or 1
 
     if not visible then
@@ -210,22 +336,51 @@ local function updateGhost()
     local width, depth = LayoutRules.GetFootprint(selection.Id, selection.R)
     local x, z = LayoutRules.GetCenter(selection.Id, selection.X, selection.Z, selection.R)
     local center = getFloor() + Vector3.new(x, 0, z)
-    local color = getProblem() and RED or GREEN
+    local turn = CFrame.Angles(0, math.rad(selection.R * 90), 0)
 
-    ghost.Size = Vector3.new(width * LayoutRules.CELL, 4, depth * LayoutRules.CELL)
-    ghost.CFrame = CFrame.new(center + Vector3.new(0, 2, 0))
-    ghost.Color = color
+    -- A green or red plate under the furniture, and an arrow where its front is
+    ghost.Size = Vector3.new(width * LayoutRules.CELL, 0.2, depth * LayoutRules.CELL)
+    ghost.CFrame = CFrame.new(center + Vector3.new(0, 0.12, 0))
+    ghost.Color = getProblem() and RED or GREEN
+    ghostItem:PivotTo(CFrame.new(center) * turn)
 
-    -- The arrow shows which way the front faces.
     local size = FurnitureCatalog.Get(selection.Id).Size
-    arrow.CFrame = CFrame.new(center + Vector3.new(0, 4.1, 0))
-        * CFrame.Angles(0, math.rad(selection.R * 90), 0)
-        * CFrame.new(0, 0, -size[2] * LayoutRules.CELL / 2)
+    arrow.CFrame = CFrame.new(center + Vector3.new(0, 0.4, 0)) * turn
+        * CFrame.new(0, 0, -size[2] * LayoutRules.CELL / 2 - 0.9)
 end
 
 local function select(newSelection)
+    if selection and selection.Uid then
+        setPickedUp(selection.Uid, false)
+    end
+
+    if ghostItem then
+        ghostItem:Destroy()
+        ghostItem = nil
+    end
+
     selection = newSelection
+
+    if selection then
+        ghostItem = ReplicatedStorage:WaitForChild("FurnitureModels")[selection.Id]:Clone()
+
+        for _, part in ipairs(ghostItem:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.Anchored = true
+                part.CanCollide = false
+                part.CanQuery = false
+            end
+        end
+
+        ghostItem.Parent = localParts
+    end
+
+    if selection and selection.Uid then
+        setPickedUp(selection.Uid, true)
+    end
+
     updateGhost()
+    updateTools()
     showHelp()
 end
 
@@ -257,6 +412,18 @@ end
 
 local setRoofHidden
 
+local function invoke(action, data)
+    local called, success, result = pcall(function()
+        return remote:InvokeServer(action, data)
+    end)
+
+    if not called then
+        return false, "Connection error"
+    end
+
+    return success, result
+end
+
 local function request(action, data)
     if busy then
         return false
@@ -264,15 +431,11 @@ local function request(action, data)
 
     busy = true
     data.RestaurantId = restaurant.RestaurantId
-
-    local called, success, result = pcall(function()
-        return remote:InvokeServer(action, data)
-    end)
-
+    local success, result = invoke(action, data)
     busy = false
 
-    if not called or not success then
-        showHelp(called and tostring(result) or "Connection error")
+    if not success then
+        showHelp(tostring(result))
         return false
     end
 
@@ -282,10 +445,35 @@ local function request(action, data)
     task.delay(0.2, function()
         if editing then
             setRoofHidden(true)
+
+            if selection and selection.Uid then
+                setPickedUp(selection.Uid, true)
+            end
         end
     end)
 
     return true
+end
+
+local function findEntry(uid)
+    for _, entry in ipairs(restaurant.Building.Furniture) do
+        if entry.Uid == uid then
+            return entry
+        end
+    end
+end
+
+local function pickUp(uid)
+    local entry = findEntry(uid)
+
+    if not entry then
+        return
+    elseif LayoutRules.SplitZ(entry.Z) ~= storey then
+        showHelp("Move the stairs from the floor below")
+        return
+    end
+
+    select({ Uid = uid, Id = entry.Id, X = entry.X, Z = entry.Z, R = entry.R, Entry = entry })
 end
 
 local function place()
@@ -311,8 +499,8 @@ local function place()
     elseif request("PlaceFurniture", {
         Id = current.Id, X = current.X, Z = current.Z, R = current.R,
     }) then
-        -- Keep the item selected, so several can be placed in a row.
-        select(current)
+        updateGhost() -- the same thing again, until CANCEL
+        showHelp()
     end
 end
 
@@ -326,22 +514,6 @@ local function rotate()
         selection.X = math.min(selection.X, maxX - width + 1)
         selection.Z = math.min(selection.Z, maxZ - depth + 1)
         updateGhost()
-    end
-end
-
-local function selectPlaced(cellX, cellZ)
-    local uid = LayoutRules.GetUidAt(
-        restaurant.Building, math.floor(cellX) + 1, math.floor(cellZ) + 1
-    )
-
-    for _, entry in ipairs(restaurant.Building.Furniture) do
-        if entry.Uid == uid and LayoutRules.SplitZ(entry.Z) ~= storey then
-            showHelp("Move the stairs from the floor below")
-            return
-        elseif entry.Uid == uid then
-            select({ Uid = uid, Id = entry.Id, X = entry.X, Z = entry.Z, R = entry.R })
-            return
-        end
     end
 end
 
@@ -407,7 +579,7 @@ local function getDragEdges()
     local firstCell, lastCell = math.floor(first) + 1, math.floor(last) + 1
 
     -- One tile is too narrow for a player.
-    if wallBrush == "Door" then
+    if brush == "Door" then
         lastCell = math.max(lastCell, firstCell + 1)
     end
 
@@ -417,7 +589,7 @@ local function getDragEdges()
     for cell = firstCell, lastCell do
         local edge = alongX and { X = cell, Z = line, Side = "N" } or { X = line, Z = cell, Side = "W" }
 
-        if LayoutRules.CanBuildWall(restaurant.Building, edge.X, edge.Z, edge.Side, wallBrush, occupied) then
+        if LayoutRules.CanBuildWall(restaurant.Building, edge.X, edge.Z, edge.Side, brush, occupied) then
             table.insert(edges, edge)
         end
     end
@@ -446,9 +618,7 @@ local function showPreview()
 
     local floor = getFloor()
 
-    if tab ~= "Walls" then
-        local brush = tab == "Roofs" and roofBrush or tab == "Floors" and floorBrush
-
+    if mode ~= "Walls" then
         for _, cell in ipairs(getDragCells()) do
             local x, z = LayoutRules.GetCellCenter(cell.X, cell.Z)
             table.insert(previews, makeLocalPart({
@@ -467,7 +637,7 @@ local function showPreview()
                 Position = floor + Vector3.new(
                     isFront and x or x - LayoutRules.CELL / 2, 2, isFront and z - LayoutRules.CELL / 2 or z
                 ),
-                Color = wallBrush and GREEN or RED,
+                Color = brush and GREEN or RED,
                 Transparency = 0.3,
             }))
         end
@@ -479,40 +649,21 @@ local function finishDrag()
         return
     end
 
-    local cells = tab ~= "Walls" and getDragCells()
-    local edges = tab == "Walls" and getDragEdges()
+    local cells = mode ~= "Walls" and getDragCells()
+    local edges = mode == "Walls" and getDragEdges()
     dragFrom, dragTo = nil, nil
     clearPreview()
 
     local success
 
     if cells then
-        success = tab == "Roofs" and request("BuildRoof", { Cells = cells, Id = roofBrush })
-            or tab == "Floors" and request("BuildFloor", { Cells = cells, Id = floorBrush })
+        success = request(mode == "Roofs" and "BuildRoof" or "BuildFloor", { Cells = cells, Id = brush })
     elseif edges and #edges > 0 then
-        success = request("BuildWalls", { Edges = edges, Kind = wallBrush, Paper = paperBrush })
+        success = request("BuildWalls", { Edges = edges, Kind = brush, Paper = paperBrush })
     end
 
     if success then
         showHelp()
-    end
-end
-
-local function stopEditing()
-    editing = false
-    player:SetAttribute("Editing", nil)
-    selection = nil
-    dragFrom, dragTo = nil, nil
-    previews = {}
-    localParts:Destroy()
-    panel.Visible = false
-    status.Visible = false
-    openButton.Visible = true
-    ProximityPromptService.Enabled = true
-    Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
-
-    if model.Parent then
-        setRoofHidden(false)
     end
 end
 
@@ -571,12 +722,11 @@ local function showMessageBriefly(text)
     end)
 end
 
-local showTab
-
 -- Redraws the grid and moves the camera to this storey.
 local function showStorey(newStorey)
     storey = newStorey
-    selection = nil
+    storeyButton.Text = "FLOOR " .. storey
+    selection, ghostItem = nil, nil
     dragFrom, dragTo = nil, nil
     previews = {}
 
@@ -586,73 +736,62 @@ local function showStorey(newStorey)
 
     localParts = create("Folder", { Name = "LayoutEditor" }, Workspace)
     drawGrid()
-    ghost = makeLocalPart({ Material = Enum.Material.SmoothPlastic })
-    arrow = makeLocalPart({ Size = Vector3.new(0.6, 0.3, 1.6), Color = ACCENT, Material = Enum.Material.Neon })
+    ghost = makeLocalPart({ Material = Enum.Material.Neon, Transparency = 1 })
+    arrow = makeLocalPart({
+        Size = Vector3.new(0.7, 0.3, 1.6), Color = ACCENT, Material = Enum.Material.Neon, Transparency = 1,
+    })
     setRoofHidden(true)
 
     local camera = Workspace.CurrentCamera
     camera.CameraType = Enum.CameraType.Scriptable
 
-    -- Far enough to see the whole lot above the panel.
+    -- Far enough to see the whole lot above the buttons.
     local middle, width, depth = getLotArea()
-    local distance = math.max(width, depth) * 0.95 + 8
+    local distance = math.max(width, depth) * 0.9 + 8
     camera.CFrame = CFrame.lookAt(
-        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.12)
+        middle + Vector3.new(0, distance, -distance * 0.5), middle + Vector3.new(0, 0, -depth * 0.06)
     )
 end
 
-local function startEditing()
-    if editing or busy then
-        return
-    end
+---------------------------------------------------------------- choosing
 
-    busy = true
-    local called, success, result = pcall(function()
-        return remote:InvokeServer("GetData")
-    end)
-    busy = false
+local openMenu
 
-    restaurant = called and success and result[1]
-    model = Workspace:WaitForChild("Restaurants"):FindFirstChild("Restaurant_" .. player.UserId)
-
-    if not restaurant or not model then
-        showMessageBriefly("Claim a plot first")
-        return
-    end
-
-    if restaurant.IsOpen then
-        showMessageBriefly("Close your restaurant first: MANAGE > Settings")
-        return
-    end
-
-    editing = true
-    player:SetAttribute("Editing", true)
-    showStorey(1)
-    openButton.Visible = false
-    panel.Visible = true
-    status.Visible = true
-    ProximityPromptService.Enabled = false
-
-    showTab("Furniture")
+local function startMode(newMode, newBrush, newSelection)
+    mode, brush = newMode, newBrush
+    menu.Visible = false
+    select(newSelection)
 end
 
-local function clearShop()
-    for _, child in ipairs(shop:GetChildren()) do
-        if child:IsA("TextButton") then
-            child:Destroy()
-        end
+-- A picture (a model, or a color), a name, and the price or what is missing
+local function addCard(name, price, picture, callback, extra, isLocked)
+    local card = makeButton("", UDim2.new(), PANEL, shop)
+    card.Name = "Card_" .. name
+    card.AutoButtonColor = not isLocked
+
+    if typeof(picture) == "Color3" then
+        round(create("Frame", {
+            Size = UDim2.new(1, -20, 1, -72), Position = UDim2.fromOffset(10, 10), BackgroundColor3 = picture,
+        }, card), 8)
+    elseif type(picture) == "string" then
+        makeLabel(picture, 42, UDim2.fromOffset(0, 8), UDim2.new(1, 0, 1, -66), card)
+    else
+        Photo(card, picture:Clone(), UDim2.new(1, -8, 1, -58), UDim2.fromOffset(4, 2))
     end
-end
 
--- model is for the picture, or nil.
-local function addShopButton(text, color, callback, itemModel)
-    local button = makeButton(text, UDim2.fromOffset(124, 112), UDim2.new(), color, shop)
-    button.Activated:Connect(callback)
+    makeLabel(name, 14, UDim2.new(0, 4, 1, -56), UDim2.new(1, -8, 0, 32), card)
 
-    if itemModel then
-        button.TextYAlignment = Enum.TextYAlignment.Bottom
-        button.TextSize = 13
-        Photo(button, itemModel:Clone(), UDim2.new(1, -8, 1, -38), UDim2.fromOffset(4, 2))
+    local bottom = makeLabel(type(price) == "number" and Money(price) or price, 14, UDim2.new(0, 4, 1, -25), UDim2.new(1, -8, 0, 20), card)
+    bottom.TextSize = type(price) == "number" and 14 or 12
+    bottom.TextColor3 = (isLocked or type(price) == "number" and price > restaurant.PlayerCash) and RED or ACCENT
+
+    if extra then
+        local badge = makeLabel(extra, 13, UDim2.new(1, -58, 0, 4), UDim2.fromOffset(54, 20), card)
+        badge.TextColor3 = GREEN
+    end
+
+    if not isLocked then
+        card.Activated:Connect(callback)
     end
 end
 
@@ -660,122 +799,311 @@ local function toColor(rgb)
     return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
 end
 
-showTab = function(name)
-    tab = name
-    dragFrom, dragTo = nil, nil
-    clearPreview()
-    clearShop()
-    select(nil)
+local function addFurnitureCards(category)
+    local pictures = ReplicatedStorage:WaitForChild("FurnitureModels")
 
-    if name == "Furniture" then
-        local pictures = ReplicatedStorage:WaitForChild("FurnitureModels")
+    for _, item in ipairs(FurnitureCatalog.All) do
+        if item.Category == category then
+            local isLocked = (item.Level or 1) > restaurant.Building.Level
 
-        for _, item in ipairs(FurnitureCatalog.All) do
-            if (item.Level or 1) <= restaurant.Building.Level then
-                addShopButton(item.Name .. "\n" .. Money(item.Price), PANEL, function()
-                    local minZ, maxZ = getZRange()
-                    select({ Id = item.Id, X = 1, Z = minZ, R = 0 })
-                    moveGhost(LayoutRules.COLUMNS / 2, (minZ + maxZ) / 2)
-                end, pictures:FindFirstChild(item.Id))
-            end
-        end
-    elseif name == "Floors" then
-        addShopButton("REMOVE", RED, function()
-            floorBrush = nil
-            showHelp()
-        end)
+            addCard(item.Name, isLocked and "Needs more space" or item.Price, pictures:FindFirstChild(item.Id), function()
+                local minZ, maxZ = getZRange()
 
-        for _, floor in ipairs(BuildCatalog.Floors) do
-            addShopButton(floor.Name .. "\n" .. Money(floor.Price), toColor(floor.Color), function()
-                floorBrush = floor.Id
-                showHelp()
-            end)
-        end
-    elseif name == "Roofs" then
-        addShopButton("REMOVE", RED, function()
-            roofBrush = nil
-            showHelp()
-        end)
-
-        for _, roof in ipairs(BuildCatalog.Roofs) do
-            addShopButton(roof.Name .. "\n" .. Money(roof.Price), toColor(roof.Color), function()
-                roofBrush = roof.Id
-                showHelp()
-            end)
-        end
-    else
-        addShopButton("REMOVE", RED, function()
-            wallBrush = nil
-            showHelp()
-        end)
-
-        for _, wall in ipairs(BuildCatalog.Walls) do
-            addShopButton(wall.Name .. "\n" .. Money(wall.Price), ACCENT, function()
-                wallBrush = wall.Id
-                showHelp()
-            end)
-        end
-
-        for _, paper in ipairs(BuildCatalog.Papers) do
-            addShopButton(paper.Name, toColor(paper.Color), function()
-                paperBrush = paper.Id
-                wallBrush = wallBrush or "Wall"
-                showHelp()
-            end)
+                startMode("New", nil, { Id = item.Id, X = 1, Z = minZ, R = 0 })
+                moveGhost(LayoutRules.COLUMNS / 2, (minZ + maxZ) / 2)
+            end, item.Decor and "✨ +" .. item.Decor, isLocked)
         end
     end
 end
 
-local TAB_SIZE = UDim2.new(1 / 6, -7, 1, 0)
+-- Floors, roofs or walls
+local function addBrushCards(group)
+    addCard("Remove", "Half price back", "🧹", function()
+        startMode(group, nil)
+    end)
 
-for _, entry in ipairs({ { "FURNITURE", "Furniture" }, { "FLOOR", "Floors" }, { "WALLS", "Walls" }, { "ROOF", "Roofs" } }) do
-    makeButton(entry[1], TAB_SIZE, UDim2.new(), PANEL, tabRow).Activated:Connect(function()
-        showTab(entry[2])
+    for _, piece in ipairs(BuildCatalog[group]) do
+        local picture = piece.Color and toColor(piece.Color)
+            or ({ Wall = "🧱", Window = "🖼", Door = "🚪", Awning = "🎪" })[piece.Id]
+
+        addCard(piece.Name, piece.Price, picture, function()
+            startMode(group, piece.Id)
+        end)
+    end
+end
+
+local function addSizeCards()
+    local building = restaurant.Building
+    local size = LayoutRules.LEVELS[building.Level + 1]
+    local storeyPrice = LayoutRules.STOREY_PRICES[building.Storeys + 1]
+
+    local function buy(action)
+        if request(action, {}) then
+            showStorey(storey)
+            openMenu()
+        else
+            note.Text = status.Text
+        end
+    end
+
+    if size then
+        addCard(size.Name .. "\n" .. size.Columns .. " x " .. size.Rows .. " tiles", size.Price, "📐", function()
+            buy("Upgrade")
+        end)
+    end
+
+    if storeyPrice then
+        local isLocked = building.Level < LayoutRules.STOREY_LEVEL
+
+        addCard("Floor " .. building.Storeys + 1 .. "\n+2 staff", isLocked and "Needs more space" or storeyPrice, "🏢", function()
+            buy("BuyStorey")
+        end, nil, isLocked)
+    end
+
+    addFurnitureCards("Stairs")
+end
+
+local NOTES = {
+    Kitchen = "Every kitchen needs a fridge, a prep counter, a stove and a plate counter. Better stations: MOVE, UPGRADE OR SELL.",
+    Tables = "More seats, more guests. You also need one cashier.",
+    Floors = "Choose a floor, then drag over the ground.",
+    Walls = "Choose a wall, then drag along the lines. A closed room gets a roof by itself.",
+    Roofs = "Choose a roof, then drag over the ground.",
+}
+
+local function getNote()
+    local building = restaurant.Building
+
+    if openTab.Name == "Decoration" then
+        local _, word = FurnitureCatalog.GetDecor(building)
+        return "Your place looks: " .. word .. ". Nice places get better ratings. Different things count more than many of the same."
+    elseif openTab.Name == "Bigger" then
+        return "You have: " .. LayoutRules.LEVELS[building.Level].Name:lower() .. ", floors: " .. building.Storeys .. "."
+            .. (building.Level + 1 == LayoutRules.TABLE_ORDER_LEVEL and " In the next size guests order at the table, so you need a bill printer." or "")
+            .. (building.Storeys > 1 and " You need stairs to go up." or "")
+    end
+
+    return NOTES[openTab.Name]
+end
+
+openMenu = function()
+    mode, brush = nil, nil
+    select(nil)
+
+    for _, child in ipairs(shop:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+
+    for _, child in ipairs(tabRow:GetChildren()) do
+        if child:IsA("TextButton") then
+            local isOpen = child.Name == "Tab_" .. openTab.Name
+
+            child.BackgroundColor3 = isOpen and ACCENT or PANEL
+            child.TextColor3 = isOpen and BACKGROUND or TEXT
+        end
+    end
+
+    if openTab.Category then
+        addFurnitureCards(openTab.Category)
+    elseif openTab.Name == "Bigger" then
+        addSizeCards()
+    else
+        addBrushCards(openTab.Name)
+    end
+
+    walletLabel.Text = "👛 " .. Money(restaurant.PlayerCash)
+    note.Text = getNote()
+    storeyButton.Visible = restaurant.Building.Storeys > 1
+    shop.CanvasPosition = Vector2.new(0, 0)
+    menu.Visible = true
+end
+
+for _, tab in ipairs(TABS) do
+    local button = makeButton(tab.Icon .. " " .. tab.Name, UDim2.new(1 / #TABS, -6, 1, 0), PANEL, tabRow)
+    button.Name = "Tab_" .. tab.Name
+    button.TextSize = 14
+    button.Activated:Connect(function()
+        openTab = tab
+        openMenu()
     end)
 end
 
-local storeyButton = makeButton("LEVEL 1", TAB_SIZE, UDim2.new(), ACCENT, tabRow)
-storeyButton.Activated:Connect(function()
-    if restaurant.Building.Storeys == 1 then
-        showHelp("Buy a second floor in MANAGE > Settings")
+for _, paper in ipairs(BuildCatalog.Papers) do
+    local button = makeButton(paper.Name, UDim2.new(0, 78, 1, 0), toColor(paper.Color), papers)
+    button.Name = "Paper_" .. paper.Id
+    button.TextSize = 12
+    button.TextColor3 = TEXT
+    button.TextStrokeTransparency = 0.4
+    button.Activated:Connect(function()
+        paperBrush = paper.Id
+        showHelp()
+    end)
+end
+
+-- Puts back what is in the hand, or goes back to the menu.
+local function cancel()
+    dragFrom, dragTo = nil, nil
+    clearPreview()
+
+    if mode == "Move" and selection then
+        select(nil)
+    elseif mode then
+        openMenu()
+    end
+end
+
+---------------------------------------------------------------- starting and finishing
+
+local function getModel()
+    return Workspace:WaitForChild("Restaurants"):FindFirstChild("Restaurant_" .. player.UserId)
+end
+
+local function startEditing()
+    local success, result = invoke("GetData")
+
+    restaurant = success and result[1]
+    model = getModel()
+
+    if not restaurant or not model then
+        showMessageBriefly("Claim a plot first")
         return
     end
 
-    showStorey(storey % restaurant.Building.Storeys + 1)
-    storeyButton.Text = "LEVEL " .. storey
-    showTab(tab)
-end)
-
-local doneButton = makeButton("DONE", TAB_SIZE, UDim2.new(), GREEN, tabRow)
-doneButton.Modal = true -- frees the mouse in first person
-
-local function open()
-    startEditing()
-    storeyButton.Text = "LEVEL 1"
+    editing = true
+    player:SetAttribute("Editing", true)
+    openButton.Visible = false
+    ProximityPromptService.Enabled = false
+    showStorey(1)
+    openMenu()
 end
 
+local function stopEditing()
+    select(nil)
+    editing = false
+    mode = nil
+    player:SetAttribute("Editing", nil)
+    dragFrom, dragTo = nil, nil
+    previews = {}
+    localParts:Destroy()
+    menu.Visible = false
+    tools.Visible = false
+    papers.Visible = false
+    status.Visible = false
+    openButton.Visible = true
+    ProximityPromptService.Enabled = true
+    Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+
+    if model.Parent then
+        setRoofHidden(false)
+    end
+
+    if closedHere then
+        closedHere = false
+
+        local success, problem = invoke("ToggleOpen", { RestaurantId = restaurant.RestaurantId, IsOpen = true })
+
+        if not success then
+            showMessageBriefly("Still closed: " .. tostring(problem))
+        end
+    end
+end
+
+local function isInUse(place)
+    return place:GetAttribute("IsOpen") or (place:GetAttribute("Visitors") or 0) > 0
+end
+
+-- Nobody can build around guests, so this closes the restaurant and waits for them.
+local function open()
+    if editing or busy or ask.Visible then
+        return
+    end
+
+    local place = getModel()
+
+    if place and isInUse(place) then
+        askLabel.Text = "Guests cannot be here while you build. Close now, and start when the last ones have finished?"
+        askYes.Visible = true
+        ask.Visible = true
+        return
+    end
+
+    startEditing()
+end
+
+askYes.Activated:Connect(function()
+    local place = getModel()
+
+    askYes.Visible = false
+
+    if place:GetAttribute("IsOpen") then
+        closedHere = invoke("ToggleOpen", { RestaurantId = place:GetAttribute("RestaurantId"), IsOpen = false }) == true
+    end
+
+    while ask.Visible and place.Parent and isInUse(place) do
+        askLabel.Text = "Closed. Waiting for the last guests: " .. (place:GetAttribute("Visitors") or 0)
+            .. "\nServe them, and building starts by itself."
+        task.wait(0.5)
+    end
+
+    if ask.Visible then
+        ask.Visible = false
+        startEditing()
+    end
+end)
+
+askNo.Activated:Connect(function()
+    ask.Visible = false
+
+    if closedHere then
+        closedHere = false
+        invoke("ToggleOpen", { RestaurantId = getModel():GetAttribute("RestaurantId"), IsOpen = true })
+    end
+end)
+
 openButton.Activated:Connect(open)
-UserInputService.InputBegan:Connect(function(input, handled)
-    if input.KeyCode == Enum.KeyCode.B and not handled and not editing then
+
+-- The management window has a button for this too.
+player:GetAttributeChangedSignal("WantsToBuild"):Connect(function()
+    if player:GetAttribute("WantsToBuild") then
+        player:SetAttribute("WantsToBuild", nil)
         open()
     end
 end)
+
 doneButton.Activated:Connect(stopEditing)
 placeButton.Activated:Connect(place)
 rotateButton.Activated:Connect(rotate)
-cancelButton.Activated:Connect(function()
-    select(nil)
+cancelButton.Activated:Connect(cancel)
+
+moveButton.Activated:Connect(function()
+    startMode("Move")
 end)
+
+storeyButton.Activated:Connect(function()
+    showStorey(storey % restaurant.Building.Storeys + 1)
+    openMenu()
+end)
+
 sellButton.Activated:Connect(function()
     if selection and selection.Uid and request("SellFurniture", { Uid = selection.Uid }) then
         select(nil)
     end
 end)
 
+upgradeButton.Activated:Connect(function()
+    local uid = selection and selection.Uid
+
+    if uid and request("UpgradeFurniture", { Uid = uid }) then
+        pickUp(uid)
+    end
+end)
+
 UserInputService.InputChanged:Connect(function(input, handled)
     local isMouse = input.UserInputType == Enum.UserInputType.MouseMovement
 
-    if not editing or busy or not (isMouse or input.UserInputType == Enum.UserInputType.Touch) then
+    if not mode or busy or not (isMouse or input.UserInputType == Enum.UserInputType.Touch) then
         return
     end
 
@@ -794,12 +1122,18 @@ UserInputService.InputChanged:Connect(function(input, handled)
 end)
 
 UserInputService.InputBegan:Connect(function(input, handled)
-    if not editing or handled or busy then
+    if handled then
         return
-    end
-
-    if input.KeyCode == Enum.KeyCode.R then
+    elseif input.KeyCode == Enum.KeyCode.B and not editing then
+        open()
+        return
+    elseif not mode or busy then
+        return
+    elseif input.KeyCode == Enum.KeyCode.R then
         rotate()
+        return
+    elseif input.KeyCode == Enum.KeyCode.Q or input.UserInputType == Enum.UserInputType.MouseButton2 then
+        cancel()
         return
     end
 
@@ -815,12 +1149,12 @@ UserInputService.InputBegan:Connect(function(input, handled)
         return
     end
 
-    if tab ~= "Furniture" then
+    if mode ~= "New" and mode ~= "Move" then
         dragFrom = { X = x, Z = z }
         dragTo = dragFrom
         showPreview()
     elseif not selection then
-        selectPlaced(x, z)
+        pickUp(LayoutRules.GetUidAt(restaurant.Building, math.floor(x) + 1, math.floor(z) + 1))
     else
         moveGhost(x, z)
 
@@ -832,7 +1166,7 @@ UserInputService.InputBegan:Connect(function(input, handled)
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-    if editing and (input.UserInputType == Enum.UserInputType.MouseButton1
+    if mode and (input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch) then
         finishDrag()
     end

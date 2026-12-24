@@ -687,14 +687,13 @@ local function updateTrail()
         end
     end
 
-    if count > 0 then
-        text = text .. "  " .. SkillCheck.GetGrade(points / count).Name
-    end
-
     if danger >= SkillCheck.BURN_DANGER then
-        text = text .. "   🔥 BURNT!"
-    elseif danger >= SkillCheck.BURN_DANGER - SkillCheck.MISS.Danger then
-        text = text .. "   🔥 One more miss burns it!"
+        text = text .. "  🔥 BURNT!"
+    elseif danger >= SkillCheck.OVERCOOK_DANGER then
+        text = text .. "  OVERCOOKED   🔥 It is about to burn!"
+    elseif count > 0 then
+        text = text .. "  " .. SkillCheck.GetGrade(points / count).Name
+            .. (danger > 0 and "   ⚠ Too much red overcooks it" or "")
     end
 
     trailLabel.Text = text

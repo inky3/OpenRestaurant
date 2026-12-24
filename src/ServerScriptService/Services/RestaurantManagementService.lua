@@ -91,6 +91,7 @@ local BUILD_ACTIONS = {
     PlaceFurniture = true,
     MoveFurniture = true,
     SellFurniture = true,
+    UpgradeFurniture = true,
     BuildFloor = true,
     BuildRoof = true,
     BuildWalls = true,
@@ -491,6 +492,8 @@ function RestaurantManagementService:Init()
                 )
             elseif action == "SellFurniture" then
                 success, problem = FurnitureService:Sell(model, building, playerProfile, data.Uid)
+            elseif action == "UpgradeFurniture" then
+                success, problem = FurnitureService:Upgrade(model, building, playerProfile, data.Uid)
             elseif action == "BuildFloor" then
                 success, problem = BuildingService:BuildCells(
                     model, building, playerProfile, "Floors", data.Cells, data.Id

@@ -21,8 +21,8 @@ local SCALE = 1.25
 local LayoutRules = {
     SCALE = SCALE,
     CELL = 2 * SCALE,
-    COLUMNS = 28,
-    ROWS = 28,
+    COLUMNS = 20,
+    ROWS = 20,
     FLOOR_HEIGHT = 0.6, -- above the middle of the plot
     MAX_ITEMS = 250,
     STOREY_HEIGHT = 9.6 * SCALE,
@@ -32,9 +32,9 @@ local LayoutRules = {
     TABLE_ORDER_LEVEL = 3, -- from here customers order at the table and bills are printed
     LEVELS = {
         { Name = "Food stand", Columns = 12, Rows = 10, Price = 0 },
-        { Name = "Small restaurant", Columns = 16, Rows = 14, Price = 2500 },
-        { Name = "Restaurant", Columns = 22, Rows = 20, Price = 7000 },
-        { Name = "Big restaurant", Columns = 28, Rows = 28, Price = 15000 },
+        { Name = "Small restaurant", Columns = 16, Rows = 12, Price = 2500 },
+        { Name = "Restaurant", Columns = 18, Rows = 16, Price = 7000 },
+        { Name = "Big restaurant", Columns = 20, Rows = 20, Price = 15000 },
     },
 }
 
@@ -45,7 +45,7 @@ local COLUMNS, ROWS, CELL = LayoutRules.COLUMNS, LayoutRules.ROWS, LayoutRules.C
 local STEP = LayoutRules.STOREY_STEP
 
 -- Always free and open, so customers can get in.
-local ENTRANCE = { MinX = 14, MaxX = 15, Z = 1 }
+local ENTRANCE = { MinX = 10, MaxX = 11, Z = 1 }
 
 local STATION_NAMES = {
     Cashier = "a cashier",

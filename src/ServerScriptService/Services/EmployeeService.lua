@@ -102,9 +102,11 @@ local function findStation(worker, step, special)
     )
 end
 
-local function doWork(worker, name)
+-- station: the part they work at, or nil. Better ones are faster.
+local function doWork(worker, name, station)
     Npc.Say(worker.Npc, WORK[name].Text)
-    task.wait(WORK[name].Seconds / EmployeeRules.GetStats(worker.Employee).Speed)
+    task.wait(WORK[name].Seconds / EmployeeRules.GetStats(worker.Employee).Speed
+        / (station and station:GetAttribute("Speed") or 1))
 end
 
 local function takePlate(worker, dish)
@@ -205,7 +207,7 @@ local function cook(worker, order)
             return nil
         end
 
-        doWork(worker, step)
+        doWork(worker, step, part)
 
         if step == "Stove" and math.random() < stats.BurnChance then
             dish = { Plate = DishModel.GetChefItems(order.Recipe, true), Quality = BURNT_QUALITY, Problem = "It is burnt." }
@@ -332,7 +334,7 @@ local function work(model, profile, employee, index)
     local isChef = employee.Roles.Chef
 
     -- They start in a row at the entrance.
-    local x, z = LayoutRules.GetCellCenter(15, index)
+    local x, z = LayoutRules.GetCellCenter(LayoutRules.COLUMNS / 2 + 1, index)
     local npc, humanoid = Npc.Create(
         model, "Staff", model:GetAttribute("Center") + Vector3.new(x, STANDING_HEIGHT, z), WALK_SPEED,
         isChef and Looks.Chef() or Looks.Random()

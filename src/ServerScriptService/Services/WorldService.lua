@@ -11,17 +11,17 @@ local Npc = require(script.Parent.Npc)
 
 local WorldService = {
     RINGS = 3,
-    SPACING = 110, -- from block to block
+    SPACING = 90, -- from block to block
 }
 
 local RINGS, SPACING = WorldService.RINGS, WorldService.SPACING
-local BLOCK_SIZE = 92 -- with the pavement; the rest is road
+local BLOCK_SIZE = 72 -- with the pavement; the rest is road
 local ROAD_WIDTH = SPACING - BLOCK_SIZE
 local TOWN_SIZE = (2 * RINGS + 1) * SPACING + ROAD_WIDTH
 local PAVEMENT_TOP = 0.4
 
 local WALKERS = 14
-local WALK_LINE = 42.5 -- where people walk, from the middle of a block
+local WALK_LINE = 33 -- where people walk, from the middle of a block
 
 local Material = Enum.Material
 
@@ -105,8 +105,8 @@ local function buildRoads()
 end
 
 local function buildSquare()
-    add({ 80, 0.3, 80 }, { 0, 0.5, 0 }, Color3.fromRGB(238, 214, 180), Material.Pavement)
-    add({ 0.3, 46, 46 }, { 0, 0.55, 0 }, Color3.fromRGB(232, 150, 110), Material.Brick, Enum.PartType.Cylinder)
+    add({ 60, 0.3, 60 }, { 0, 0.5, 0 }, Color3.fromRGB(238, 214, 180), Material.Pavement)
+    add({ 0.3, 40, 40 }, { 0, 0.55, 0 }, Color3.fromRGB(232, 150, 110), Material.Brick, Enum.PartType.Cylinder)
 
     -- Fountain
     local water = Color3.fromRGB(110, 200, 240)
@@ -127,10 +127,10 @@ local function buildSquare()
     spray.Parent = jet
 
     for _, corner in ipairs({ { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 } }) do
-        addTree(corner[1] * 33, corner[2] * 33)
-        addTree(corner[1] * 33, corner[2] * 21)
-        addLamp(corner[1] * 21, corner[2] * 33)
-        addBench(corner[1] * 27, corner[2] * 10, 90)
+        addTree(corner[1] * 25, corner[2] * 25)
+        addTree(corner[1] * 25, corner[2] * 16)
+        addLamp(corner[1] * 16, corner[2] * 25)
+        addBench(corner[1] * 22, corner[2] * 8, 90)
 
         local spawn = Instance.new("SpawnLocation")
         spawn.Size = Vector3.new(8, 0.2, 8)
@@ -233,9 +233,9 @@ function WorldService:Init()
             add({ BLOCK_SIZE, PAVEMENT_TOP, BLOCK_SIZE }, { center.X, PAVEMENT_TOP / 2, center.Z }, STONE, Material.Concrete)
 
             if x ~= 0 or z ~= 0 then
-                addTree(center.X + 44.5, center.Z - 20)
-                addTree(center.X - 44.5, center.Z + 20)
-                addLamp(center.X - 44.5, center.Z - 44.5)
+                addTree(center.X + 34.5, center.Z - 16)
+                addTree(center.X - 34.5, center.Z + 16)
+                addLamp(center.X - 34.5, center.Z - 34.5)
             end
         end
     end

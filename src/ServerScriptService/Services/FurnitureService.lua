@@ -35,7 +35,22 @@ local function cloneTemplate(name, scale, yaw)
     return clone
 end
 
-local function buildItem(item)
+-- A strip along the front, so upgraded stations can be told apart
+local TIER_COLORS = { [2] = Color3.fromRGB(150, 210, 255), [3] = Color3.fromRGB(255, 196, 0) }
+
+local function addTierStrip(built, item, tier)
+    local strip = Instance.new("Part")
+    strip.Name = "TierStrip"
+    strip.Size = Vector3.new(item.Size[1] * 2 - 0.2, 0.18, 0.1)
+    strip.CFrame = CFrame.new(0, 0.12, -item.Size[2] - 0.02)
+    strip.Color = TIER_COLORS[tier]
+    strip.Material = Enum.Material.Neon
+    strip.Anchored = true
+    strip.CanCollide = false
+    strip.Parent = built
+end
+
+local function buildItem(item, tier)
     local built
 
     if item.Template then
@@ -51,6 +66,10 @@ local function buildItem(item)
         model:PivotTo(CFrame.new(extra.Position[1], extra.Position[2], extra.Position[3])
             * model:GetPivot())
         model.Parent = built
+    end
+
+    if tier and tier > 1 then
+        addTierStrip(built, item, tier)
     end
 
     built.WorldPivot = CFrame.new()
@@ -75,7 +94,8 @@ end
 
 local function addToRestaurant(model, entry)
     local item = FurnitureCatalog.Get(entry.Id)
-    local built = buildItem(item)
+    local tier = FurnitureCatalog.TIERS[entry.Tier or 1]
+    local built = buildItem(item, entry.Tier)
 
     built.Name = "Item_" .. entry.Uid
 
@@ -98,7 +118,8 @@ local function addToRestaurant(model, entry)
         station:SetAttribute("Step", item.Station)
         station:SetAttribute("Uid", entry.Uid)
         station:SetAttribute("Special", item.Special and item.Id or nil)
-        station:SetAttribute("SkillZone", item.SkillZone)
+        station:SetAttribute("SkillZone", item.SkillZone and item.SkillZone * tier.Zone)
+        station:SetAttribute("Speed", tier.Speed)
         station:SetAttribute("Pan", item.Pan and Vector3.new(item.Pan[1], item.Pan[2], item.Pan[3]) or nil)
         -- Without table orders, the bills are at the cashier instead of a printer.
         station:SetAttribute("HasBills", item.Station == "Bills"
@@ -224,6 +245,24 @@ function FurnitureService:Move(model, building, uid, x, z, r)
     return true
 end
 
+function FurnitureService:Upgrade(model, building, playerProfile, uid)
+    local entry = findEntry(building.Furniture, uid)
+    local price = entry and FurnitureCatalog.GetUpgradePrice(entry)
+
+    if not price then
+        return false, "This cannot get any better"
+    elseif playerProfile.Economy.Cash < price then
+        return false, "You need " .. Money(price) .. " in your wallet"
+    end
+
+    playerProfile.Economy.Cash -= price
+    entry.Tier = (entry.Tier or 1) + 1
+    model.Furniture["Item_" .. uid]:Destroy()
+    addToRestaurant(model, entry)
+
+    return true
+end
+
 function FurnitureService:Sell(model, building, playerProfile, uid)
     local layout = building.Furniture
     local entry, index = findEntry(layout, uid)
@@ -234,7 +273,7 @@ function FurnitureService:Sell(model, building, playerProfile, uid)
 
     table.remove(layout, index)
     model.Furniture["Item_" .. entry.Uid]:Destroy()
-    playerProfile.Economy.Cash += math.floor(FurnitureCatalog.Get(entry.Id).Price * SELL_SHARE)
+    playerProfile.Economy.Cash += math.floor(FurnitureCatalog.GetValue(entry) * SELL_SHARE)
 
     return true
 end

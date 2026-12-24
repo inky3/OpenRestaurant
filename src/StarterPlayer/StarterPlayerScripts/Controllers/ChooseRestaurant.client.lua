@@ -51,12 +51,12 @@ local gui = create("ScreenGui", {
 }, player:WaitForChild("PlayerGui"))
 
 local window = create("Frame", {
-    Size = UDim2.new(0.94, 0, 0.86, 0),
+    Size = UDim2.new(0.94, 0, 0.94, 0),
     Position = UDim2.fromScale(0.5, 0.5),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = CREAM,
 }, gui)
-create("UISizeConstraint", { MaxSize = Vector2.new(860, 480) }, window)
+create("UISizeConstraint", { MaxSize = Vector2.new(1080, 660) }, window)
 round(window, 18)
 
 local title = addText(window, "", 26, 40)
@@ -121,17 +121,29 @@ local function choose(kind)
     end
 end
 
-for index, kind in ipairs(RestaurantKinds.All) do
-    local card = create("Frame", {
-        Size = UDim2.new(1 / 3, -20, 1, -118),
-        Position = UDim2.new((index - 1) / 3, 10, 0, 100),
-        BackgroundColor3 = WHITE,
-    }, window)
+local list = create("ScrollingFrame", {
+    Size = UDim2.new(1, -24, 1, -106),
+    Position = UDim2.fromOffset(12, 96),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 6,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, window)
+create("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, list)
+create("UIGridLayout", {
+    CellSize = UDim2.new(0.25, -14, 0, 236),
+    CellPadding = UDim2.fromOffset(12, 14),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, list)
+
+for _, kind in ipairs(RestaurantKinds.All) do
+    local card = create("Frame", { BackgroundColor3 = WHITE }, list)
     round(card, 14)
     create("UIStroke", { Color = kind.Color, Thickness = 3 }, card)
 
     local shelf = create("Frame", {
-        Size = UDim2.new(1, -16, 0, 100),
+        Size = UDim2.new(1, -16, 0, 70),
         Position = UDim2.fromOffset(8, 8),
         BackgroundColor3 = kind.Color:Lerp(WHITE, 0.6),
     }, card)
@@ -141,18 +153,18 @@ for index, kind in ipairs(RestaurantKinds.All) do
         FoodPicture(shelf, id, UDim2.new(1 / 3, 0, 1, 0), UDim2.fromScale((place - 1) / 3, 0))
     end
 
-    addText(card, kind.Name, 20, 34).Position = UDim2.fromOffset(0, 114)
+    addText(card, kind.Name, 18, 26).Position = UDim2.fromOffset(0, 82)
 
-    local description = addText(card, kind.Description, 14, 0, Color3.fromRGB(92, 80, 118))
-    description.Position = UDim2.fromOffset(12, 150)
-    description.Size = UDim2.new(1, -24, 1, -262)
+    local description = addText(card, kind.Description, 13, 0, Color3.fromRGB(92, 80, 118))
+    description.Position = UDim2.fromOffset(10, 108)
+    description.Size = UDim2.new(1, -20, 0, 40)
     description.TextYAlignment = Enum.TextYAlignment.Top
     description.Font = Enum.Font.GothamMedium
 
     local button = create("TextButton", {
         Name = "Choose_" .. kind.Id,
-        Size = UDim2.new(1, -24, 0, 46),
-        Position = UDim2.new(0, 12, 1, -56),
+        Size = UDim2.new(1, -20, 0, 42),
+        Position = UDim2.new(0, 10, 1, -50),
         BackgroundColor3 = kind.Color,
         Text = "",
         TextColor3 = INK,
@@ -165,8 +177,8 @@ for index, kind in ipairs(RestaurantKinds.All) do
         choose(kind)
     end)
 
-    local progress = addText(card, "", 14, 44, Color3.fromRGB(122, 108, 145))
-    progress.Position = UDim2.new(0, 0, 1, -106)
+    local progress = addText(card, "", 13, 38, Color3.fromRGB(122, 108, 145))
+    progress.Position = UDim2.new(0, 0, 1, -88)
     cards[kind.Id] = { Progress = progress, Button = button }
 end
 

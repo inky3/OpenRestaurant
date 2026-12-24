@@ -41,23 +41,23 @@ end
 -- A covered counter with tables outside
 local function buildThai()
     local building = newBuilding({
-        { "Fridge", 9, 9 }, { "Stove", 11, 9 }, { "PrepCounter", 13, 10 }, { "PlateCounter", 15, 10 },
-        { "Counter", 10, 6 }, { "Cashier", 12, 6 }, { "Counter", 14, 6 },
-        { "SmallTable", 9, 2 }, { "SmallTable", 17, 2 }, { "SmallTable", 17, 6 },
-        { "Plant", 9, 1 }, { "Plant", 20, 1 }, { "Plant", 17, 10 },
-        { "MenuBoard", 9, 5 }, { "FloorLamp", 20, 5 },
+        { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
+        { "Counter", 6, 6 }, { "Cashier", 8, 6 }, { "Counter", 10, 6 },
+        { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 }, { "SmallTable", 13, 6 },
+        { "Plant", 5, 1 }, { "Plant", 16, 1 }, { "Plant", 13, 10 },
+        { "MenuBoard", 5, 5 }, { "FloorLamp", 16, 5 },
     })
 
-    forCells(9, 20, 1, 7, function(cell)
+    forCells(5, 16, 1, 7, function(cell)
         building.Floors[cell] = "Stone"
     end)
-    forCells(9, 16, 6, 10, function(cell)
+    forCells(5, 12, 6, 10, function(cell)
         building.Floors[cell] = "Oak"
         building.Roofs[cell] = "Slate"
     end)
-    addKitchenWalls(building, 9, 16, 9, 10, "Sage")
+    addKitchenWalls(building, 5, 12, 9, 10, "Sage")
 
-    for x = 9, 16 do
+    for x = 5, 12 do
         building.Walls[x .. ",6,N"] = { Kind = "Awning", Paper = "Sage" }
     end
 
@@ -67,23 +67,23 @@ end
 -- A street bar: guests sit on stools at the counter, right in front of the cook
 local function buildRamen()
     local building = newBuilding({
-        { "Fridge", 9, 9 }, { "Stove", 11, 9 }, { "PrepCounter", 13, 10 }, { "PlateCounter", 15, 10 },
-        { "NoodlePot", 17, 10 },
-        { "BarCounter", 9, 5 }, { "BarCounter", 11, 5 }, { "Cashier", 13, 6 },
-        { "BarCounter", 15, 5 }, { "BarCounter", 17, 5 },
-        { "Lantern", 9, 3 }, { "Lantern", 18, 3 }, { "MenuBoard", 11, 2 }, { "Plant", 20, 1 }, { "Plant", 9, 1 },
+        { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
+        { "NoodlePot", 13, 10 },
+        { "BarCounter", 5, 5 }, { "BarCounter", 7, 5 }, { "Cashier", 9, 6 },
+        { "BarCounter", 11, 5 }, { "BarCounter", 13, 5 },
+        { "Lantern", 5, 3 }, { "Lantern", 14, 3 }, { "MenuBoard", 7, 2 }, { "Plant", 16, 1 }, { "Plant", 5, 1 },
     })
 
-    forCells(9, 20, 1, 6, function(cell)
+    forCells(5, 16, 1, 6, function(cell)
         building.Floors[cell] = "Stone"
     end)
-    forCells(9, 18, 7, 10, function(cell)
+    forCells(5, 14, 7, 10, function(cell)
         building.Floors[cell] = "Walnut"
         building.Roofs[cell] = "Slate"
     end)
-    addKitchenWalls(building, 9, 18, 9, 10, "Wood")
+    addKitchenWalls(building, 5, 14, 9, 10, "Wood")
 
-    for x = 9, 18 do
+    for x = 5, 14 do
         building.Walls[x .. ",7,N"] = { Kind = "Awning", Paper = "Red" }
     end
 
@@ -93,36 +93,108 @@ end
 -- A small bright room with windows, and tables outside
 local function buildCafe()
     local building = newBuilding({
-        { "Fridge", 9, 9 }, { "Stove", 11, 9 }, { "PrepCounter", 13, 10 }, { "PlateCounter", 15, 10 },
-        { "CoffeeMachine", 17, 10 },
-        { "Grinder", 9, 7, 2 }, { "Microwave", 11, 7, 2 }, { "Cashier", 13, 7 }, { "DisplayCase", 15, 7 },
-        { "BarCounter", 9, 5, 3 }, { "SmallTable", 9, 2 }, { "SmallTable", 17, 2 },
-        { "Plant", 18, 5 }, { "Plant", 20, 5 }, { "MenuBoard", 13, 1 },
+        { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
+        { "CoffeeMachine", 13, 10 },
+        { "Grinder", 5, 7, 2 }, { "Microwave", 7, 7, 2 }, { "Cashier", 9, 7 }, { "DisplayCase", 11, 7 },
+        { "BarCounter", 5, 5, 3 }, { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 },
+        { "Plant", 14, 5 }, { "Plant", 16, 5 }, { "MenuBoard", 9, 1 },
     })
 
-    forCells(9, 20, 1, 4, function(cell)
+    forCells(5, 16, 1, 4, function(cell)
         building.Floors[cell] = "Terracotta"
     end)
-    forCells(9, 18, 5, 10, function(cell)
+    forCells(5, 14, 5, 10, function(cell)
         building.Floors[cell] = "WhiteTile"
         building.Roofs[cell] = "RedTile"
     end)
-    addKitchenWalls(building, 9, 18, 5, 10, "Rose")
+    addKitchenWalls(building, 5, 14, 5, 10, "Rose")
 
-    for x = 9, 18 do
-        local kind = (x == 14 or x == 15) and "Door" or "Window"
+    for x = 5, 14 do
+        local kind = (x == 10 or x == 11) and "Door" or "Window"
         building.Walls[x .. ",5,N"] = { Kind = kind, Paper = "Rose" }
     end
 
     return building
 end
 
+-- The other kinds share two shapes. style: { Floor, Kitchen, Paper, Awning, Roof, Cooker,
+-- Decor }. Cooker is the special station at the back, and Decor is more furniture.
+local function addDecor(furniture, style)
+    for _, item in ipairs(style.Decor) do
+        table.insert(furniture, item)
+    end
+
+    return newBuilding(furniture)
+end
+
+-- An open kitchen under an awning, with tables on the terrace
+local function buildTerrace(style)
+    local building = addDecor({
+        { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
+        { style.Cooker, 13, 10 },
+        { "Counter", 5, 7 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "Counter", 11, 7 },
+        { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 }, { "SmallTable", 5, 4 }, { "SmallTable", 13, 4 },
+    }, style)
+
+    forCells(5, 16, 1, 6, function(cell)
+        building.Floors[cell] = style.Floor
+    end)
+    forCells(5, 14, 7, 10, function(cell)
+        building.Floors[cell] = style.Kitchen
+        building.Roofs[cell] = style.Roof
+    end)
+    addKitchenWalls(building, 5, 14, 9, 10, style.Paper)
+
+    for x = 5, 14 do
+        building.Walls[x .. ",7,N"] = { Kind = "Awning", Paper = style.Awning }
+    end
+
+    return building
+end
+
+-- A room with windows and a bar, and two tables outside
+local function buildRoom(style)
+    local building = addDecor({
+        { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
+        { style.Cooker, 13, 10 },
+        { "Counter", 5, 7 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "Counter", 11, 7 },
+        { "BarCounter", 5, 5, 3 }, { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 },
+    }, style)
+
+    forCells(5, 16, 1, 4, function(cell)
+        building.Floors[cell] = style.Floor
+    end)
+    forCells(5, 14, 5, 10, function(cell)
+        building.Floors[cell] = style.Kitchen
+        building.Roofs[cell] = style.Roof
+    end)
+    addKitchenWalls(building, 5, 14, 5, 10, style.Paper)
+
+    for x = 5, 14 do
+        local kind = (x == 10 or x == 11) and "Door" or "Window"
+        building.Walls[x .. ",5,N"] = { Kind = kind, Paper = style.Paper }
+    end
+
+    return building
+end
+
+-- What the first dishes teach, for all kinds
+local TIPS = {
+    Drink = "Take both from the fridge, put them together at the plate counter, then serve.",
+    Heat = "Put the food on the heat. Press E when the marker is in the gold or green zone, and take it off when READY.",
+    Cut = "Some food has to be cut. Every cut is a skill check: press E in the gold or green zone.",
+    Red = "Watch out for red: too many red hits overcook the food, however good the rest was.",
+    Hard = "Harder dishes cook longer and have more skill checks.",
+    Pay = "Customers pay extra for good cooking, and most of all for gold.",
+    Last = "Your best dish. Next, buy new recipes in the recipe book!",
+}
+
 RestaurantKinds.All = {
     {
         Id = "Thai",
-        Name = "Regular",
-        Place = "Restaurant",
-        Description = "Fried rice, basil chicken, tom yum. A food stand with tables outside.",
+        Name = "Thai food",
+        Place = "Thai Kitchen",
+        Description = "Fried rice, basil chicken and tom yum at a food stand.",
         Color = Color3.fromRGB(74, 190, 120),
         Pictures = { "rice", "egg", "chili" },
         Build = buildThai,
@@ -147,14 +219,14 @@ RestaurantKinds.All = {
     },
     {
         Id = "Ramen",
-        Name = "Ramen bar",
+        Name = "Japanese food",
         Place = "Ramen Bar",
-        Description = "Hot bowls at a street counter. Guests sit right in front of you.",
+        Description = "Ramen and sushi, right in front of your guests.",
         Color = Color3.fromRGB(240, 90, 80),
-        Pictures = { "noodle", "pork", "seaweed" },
+        Pictures = { "noodle", "salmon", "seaweed" },
         Build = buildRamen,
         Specials = { "NoodlePot" },
-        Popular = { Text = "ramen and other noodles", Ingredients = { "noodle" } },
+        Popular = { Text = "ramen and sushi", Ingredients = { "noodle", "salmon" } },
         Dishes = {
             { Name = "Iced Green Tea", Method = "Fresh", Ingredients = { "tea", "water", "ice" },
                 Tip = "Take everything from the fridge, put it together at the plate counter, then serve." },
@@ -169,7 +241,135 @@ RestaurantKinds.All = {
             { Name = "Spicy Pork Ramen", Method = "Boil", Ingredients = { "pork", "noodle", "chili", "garlic" },
                 Tip = "Harder dishes cook longer and have more skill checks." },
             { Name = "Big Bowl Special", Method = "Boil", Ingredients = { "pork", "beef", "noodle", "egg", "garlic" },
-                Tip = "Your best bowl. Next, buy new recipes in the recipe book!" },
+                Tip = TIPS.Red },
+            { Name = "Salmon Sushi", Method = "Boil", Ingredients = { "rice", "salmon", "seaweed" },
+                Tip = "Only the rice is boiled. Cut the salmon and put it on raw. Next, buy new recipes in the recipe book!" },
+        },
+    },
+    {
+        Id = "Italian",
+        Name = "Italian food",
+        Place = "Trattoria",
+        Description = "Pizza from the oven and fresh pasta on a sunny terrace.",
+        Color = Color3.fromRGB(96, 180, 90),
+        Pictures = { "pasta", "tomato", "cheese" },
+        Build = function()
+            return buildTerrace({
+                Floor = "Terracotta", Kitchen = "WhiteTile", Paper = "Mustard", Awning = "Red", Roof = "RedTile", Cooker = "Oven",
+                Decor = { { "FlowerBed", 9, 2, 1 }, { "FlowerBed", 12, 2, 3 }, { "Plant", 9, 5 }, { "Plant", 12, 5 } },
+            })
+        end,
+        Specials = { "Oven" },
+        Popular = { Text = "pizza and pasta", Ingredients = { "pasta", "flour" } },
+        Dishes = {
+            { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" }, Tip = TIPS.Drink },
+            { Name = "Garlic Bread", Method = "Bake", Ingredients = { "flour", "garlic" }, Tip = TIPS.Heat },
+            { Name = "Caprese", Method = "Fresh", Ingredients = { "tomato", "cheese", "basil" }, Tip = TIPS.Cut },
+            { Name = "Tomato Pasta", Method = "Boil", Ingredients = { "pasta", "tomato", "basil" }, Tip = TIPS.Hard },
+            { Name = "Mushroom Pizza", Method = "Bake", Ingredients = { "flour", "tomato", "cheese", "mushroom" }, Tip = TIPS.Pay },
+            { Name = "Carbonara", Method = "Boil", Ingredients = { "pasta", "egg", "pork", "cheese" }, Tip = TIPS.Red },
+            { Name = "Seafood Pasta", Method = "Boil", Ingredients = { "pasta", "shrimp", "garlic", "chili", "tomato" }, Tip = TIPS.Last },
+        },
+    },
+    {
+        Id = "European",
+        Name = "European food",
+        Place = "Bistro",
+        Description = "Steak, salmon and stew in a cosy bistro with a bar.",
+        Color = Color3.fromRGB(110, 140, 220),
+        Pictures = { "potato", "beef", "mushroom" },
+        Build = function()
+            return buildRoom({
+                Floor = "Stone", Kitchen = "Walnut", Paper = "Navy", Roof = "Slate", Cooker = "Oven",
+                Decor = { { "Bookshelf", 7, 5 }, { "FloorLamp", 14, 5 }, { "MenuBoard", 9, 1 }, { "FlowerBed", 12, 1 } },
+            })
+        end,
+        Specials = { "Oven" },
+        Popular = { Text = "steak, salmon and potatoes", Ingredients = { "potato", "beef", "salmon" } },
+        Dishes = {
+            { Name = "Iced Water", Method = "Fresh", Ingredients = { "water", "ice" }, Tip = TIPS.Drink },
+            { Name = "Roast Potatoes", Method = "Bake", Ingredients = { "potato", "garlic" }, Tip = TIPS.Heat },
+            { Name = "Green Salad", Method = "Fresh", Ingredients = { "lettuce", "tomato", "onion" }, Tip = TIPS.Cut },
+            { Name = "Mushroom Cream Soup", Method = "Boil", Ingredients = { "mushroom", "milk", "potato" }, Tip = TIPS.Hard },
+            { Name = "Steak and Potatoes", Method = "Grill", Ingredients = { "beef", "potato", "garlic" }, Tip = TIPS.Pay },
+            { Name = "Grilled Salmon", Method = "Grill", Ingredients = { "salmon", "lime", "potato" }, Tip = TIPS.Red },
+            { Name = "Beef Stew", Method = "Boil", Ingredients = { "beef", "potato", "onion", "mushroom" }, Tip = TIPS.Last },
+        },
+    },
+    {
+        Id = "Mexican",
+        Name = "Mexican food",
+        Place = "Taqueria",
+        Description = "Tacos, burritos and guacamole on a colourful terrace.",
+        Color = Color3.fromRGB(255, 150, 60),
+        Pictures = { "tortilla", "avocado", "chili" },
+        Build = function()
+            return buildTerrace({
+                Floor = "Terracotta", Kitchen = "Oak", Paper = "Rose", Awning = "Mustard", Roof = "Straw", Cooker = "Counter",
+                Decor = { { "Plant", 9, 2 }, { "Plant", 12, 2 }, { "Lantern", 9, 4 }, { "Lantern", 12, 4 } },
+            })
+        end,
+        Specials = {},
+        Popular = { Text = "tacos and burritos", Ingredients = { "tortilla" } },
+        Dishes = {
+            { Name = "Iced Lime Water", Method = "Fresh", Ingredients = { "lime", "water", "ice" }, Tip = TIPS.Cut },
+            { Name = "Cheese Quesadilla", Method = "Fry", Ingredients = { "tortilla", "cheese" }, Tip = TIPS.Heat },
+            { Name = "Guacamole", Method = "Fresh", Ingredients = { "avocado", "onion", "lime" }, Tip = TIPS.Cut },
+            { Name = "Chicken Tacos", Method = "Fry", Ingredients = { "tortilla", "chicken", "onion" }, Tip = TIPS.Hard },
+            { Name = "Chili con Carne", Method = "Boil", Ingredients = { "beef", "beans", "chili", "corn" }, Tip = TIPS.Red },
+            { Name = "Shrimp Tacos", Method = "Fry", Ingredients = { "tortilla", "shrimp", "avocado", "chili" }, Tip = TIPS.Pay },
+            { Name = "Beef Burrito", Method = "Fry", Ingredients = { "tortilla", "beef", "beans", "rice" }, Tip = TIPS.Last },
+        },
+    },
+    {
+        Id = "American",
+        Name = "American food",
+        Place = "Burger Diner",
+        Description = "Burgers, fries and shakes in a neon diner.",
+        Color = Color3.fromRGB(230, 80, 90),
+        Pictures = { "bun", "beef", "cola" },
+        Build = function()
+            return buildRoom({
+                Floor = "Stone", Kitchen = "WhiteTile", Paper = "Red", Roof = "Slate", Cooker = "Counter",
+                Decor = { { "NeonSign", 7, 5 }, { "Plant", 14, 5 }, { "MenuBoard", 9, 1 }, { "Plant", 16, 1 } },
+            })
+        end,
+        Specials = {},
+        Popular = { Text = "burgers and fries", Ingredients = { "bun", "potato" } },
+        Dishes = {
+            { Name = "Iced Cola", Method = "Fresh", Ingredients = { "cola", "ice" }, Tip = TIPS.Drink },
+            { Name = "Cheese Fries", Method = "Fry", Ingredients = { "potato", "cheese" }, Tip = TIPS.Heat },
+            { Name = "Corn Salad", Method = "Fresh", Ingredients = { "lettuce", "tomato", "corn" }, Tip = TIPS.Cut },
+            { Name = "Hamburger", Method = "Grill", Ingredients = { "bun", "beef", "onion" }, Tip = TIPS.Hard },
+            { Name = "Chocolate Shake", Method = "Fresh", Ingredients = { "chocolate", "milk", "ice" }, Tip = TIPS.Pay },
+            { Name = "Cheeseburger", Method = "Grill", Ingredients = { "bun", "beef", "cheese", "lettuce" }, Tip = TIPS.Pay },
+            { Name = "Chicken Burger", Method = "Fry", Ingredients = { "bun", "chicken", "lettuce", "tomato" }, Tip = TIPS.Red },
+            { Name = "Big Bacon Burger", Method = "Grill", Ingredients = { "bun", "beef", "pork", "cheese", "tomato" }, Tip = TIPS.Last },
+        },
+    },
+    {
+        Id = "Korean",
+        Name = "Korean food",
+        Place = "Korean Grill",
+        Description = "Kimchi, barbecue and spicy noodles under red lanterns.",
+        Color = Color3.fromRGB(190, 90, 200),
+        Pictures = { "kimchi", "rice", "pork" },
+        Build = function()
+            return buildTerrace({
+                Floor = "Stone", Kitchen = "Walnut", Paper = "Wood", Awning = "Navy", Roof = "Slate", Cooker = "NoodlePot",
+                Decor = { { "Lantern", 9, 3 }, { "Lantern", 12, 3 }, { "MenuBoard", 9, 5 }, { "Plant", 12, 5 } },
+            })
+        end,
+        Specials = { "NoodlePot" },
+        Popular = { Text = "kimchi and barbecue", Ingredients = { "kimchi", "pork" } },
+        Dishes = {
+            { Name = "Iced Barley Tea", Method = "Fresh", Ingredients = { "tea", "ice" }, Tip = TIPS.Drink },
+            { Name = "Kimchi Fried Rice", Method = "Fry", Ingredients = { "kimchi", "rice", "egg" }, Tip = TIPS.Heat },
+            { Name = "Beef Gimbap", Method = "Boil", Ingredients = { "rice", "seaweed", "beef" }, Tip = TIPS.Cut },
+            { Name = "Kimchi Soup", Method = "Boil", Ingredients = { "kimchi", "pork", "onion" }, Tip = TIPS.Hard },
+            { Name = "Pork Barbecue", Method = "Grill", Ingredients = { "pork", "garlic", "lettuce" }, Tip = TIPS.Pay },
+            { Name = "Spicy Ramyeon", Method = "Boil", Ingredients = { "noodle", "kimchi", "egg", "chili" }, Tip = TIPS.Red },
+            { Name = "Bibimbap", Method = "Fry", Ingredients = { "rice", "beef", "egg", "mushroom", "kimchi" }, Tip = TIPS.Last },
         },
     },
     {

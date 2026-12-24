@@ -851,27 +851,6 @@ function CustomerService:ReleaseOrder(order)
     end
 end
 
--- Floors and walls count a little too.
-local function countDecor(building)
-    local count = 0
-
-    for _ in pairs(building.Floors) do
-        count += 0.02
-    end
-
-    for _ in pairs(building.Walls) do
-        count += 0.05
-    end
-
-    for _, entry in ipairs(building.Furniture) do
-        if FurnitureCatalog.Get(entry.Id).Category == "Decor" and entry.Id ~= "Stairs" then
-            count += 1
-        end
-    end
-
-    return count
-end
-
 -- Pays the restaurant. dish is { Plate, Quality, Problem, Grade, Share, OnServed }: Plate is
 -- the food items, Quality 0 to 1, Problem the customer's complaint or nil, Grade one of
 -- SkillCheck.GRADES or nil, Share (0 to 1) goes to the friend who cooked it, and
@@ -889,7 +868,7 @@ function CustomerService:Serve(order, dish)
 
     local review = CookingRules.Review(
         order.Recipe, order.Price, dish.Quality, os.clock() - order.CreatedAt,
-        countDecor(profile.Building), #profile.Menu.Items, not dish.Problem and dish.Grade and dish.Grade.Bonus or 0
+        (FurnitureCatalog.GetDecor(profile.Building)), #profile.Menu.Items, not dish.Problem and dish.Grade and dish.Grade.Bonus or 0
     )
     local amount = review.Paid + review.Tip + review.SkillBonus
 

@@ -12,9 +12,10 @@ local LEAF = Color3.fromRGB(70, 160, 70)
 local GOLD = Color3.fromRGB(255, 196, 0)
 local BURNT_TINT = Color3.fromRGB(25, 20, 18)
 local SOUP = Color3.fromRGB(214, 158, 82)
-local SPICY_SOUP = Color3.fromRGB(206, 82, 36)
+local TOMATO_SAUCE = Color3.fromRGB(226, 84, 44)
 local FRIED_RICE = Color3.fromRGB(236, 196, 116)
 local WATER = Color3.fromRGB(176, 216, 238)
+local OVERCOOKED = 0.5 -- how much of the burnt color
 local BOTTOM = -0.1 -- of a plate, below the hand
 
 -- { color, how strong it is }
@@ -24,6 +25,14 @@ local LIQUIDS = {
     coffee = { Color3.fromRGB(104, 62, 40), 1 },
     chocolate = { Color3.fromRGB(88, 50, 36), 1 },
     strawberry = { Color3.fromRGB(240, 96, 120), 1 },
+    cola = { Color3.fromRGB(66, 34, 28), 1 },
+}
+
+-- The color of a soup: the first of these that is in it, or SOUP
+local SOUPS = {
+    { "chili", Color3.fromRGB(206, 82, 36) }, { "kimchi", Color3.fromRGB(214, 74, 40) },
+    { "milk", Color3.fromRGB(238, 222, 190) }, { "beans", Color3.fromRGB(150, 60, 40) },
+    { "potato", Color3.fromRGB(150, 88, 50) },
 }
 
 -- Food looks raw, cooked or burnt. Greens and the like look the same raw.
@@ -34,7 +43,9 @@ local function getColor(item, color)
         return color:Lerp(RAW_TINT, 0.6 * (1 - item.Heat))
     end
 
-    return color:Lerp(BURNT_TINT, math.clamp((item.Heat - 2) / 1, 0, 1) * 0.9)
+    return color:Lerp(BURNT_TINT, math.max(
+        math.clamp((item.Heat - 2) / 1, 0, 1) * 0.9, item.IsOvercooked and OVERCOOKED or 0
+    ))
 end
 
 -- item: whose heat colors the model, or nil
@@ -152,6 +163,60 @@ local function addDrink(attach, items, container)
     end
 end
 
+-- The dish that its food makes together, like "pizza", or nil. has is [id] = item.
+local function getForm(has, items)
+    if has.bun then
+        return "burger"
+    elseif has.tortilla then
+        return has.rice and "burrito" or "tacos"
+    elseif has.flour and has.cheese then
+        return "pizza"
+    elseif has.rice and has.salmon then
+        return "sushi"
+    elseif has.rice and has.seaweed then
+        return "riceRolls"
+    elseif has.salmon and #items > 1 then
+        return "fillet"
+    elseif has.beef and items[1].Method == "Grill" then
+        return "steak"
+    elseif has.potato and items[1].Method == "Fry" then
+        return "fries"
+    end
+end
+
+local function addBurger(attach, items, floor)
+    local height = floor + 0.2
+
+    addModel(attach, PartModels.Served.bunBottom(), CFrame.new(0, floor, 0), 1)
+
+    for _, item in ipairs(items) do
+        if item.Id ~= "bun" then
+            addModel(attach, PartModels.GetBurgerLayer(item.Id), CFrame.new(0, height, 0), 1, item)
+            height += 0.14
+        end
+    end
+
+    addModel(attach, PartModels.Served.bunTop(), CFrame.new(0, height, 0), 1)
+end
+
+local function addTacos(attach, items, floor)
+    for _, z in ipairs({ -0.4, 0.4 }) do
+        local place = CFrame.new(0, floor, z)
+        local count = 0
+
+        addModel(attach, PartModels.Served.taco(), place, 1)
+
+        for _, item in ipairs(items) do
+            if item.Id ~= "tortilla" then
+                local model = item.Id == "chicken" and PartModels.Served.chicken() or PartModels.Food[item.Id]()
+
+                addModel(attach, model, place * CFrame.new((count - (#items - 2) / 2) * 0.32, 0.46, 0), 0.52, item)
+                count += 1
+            end
+        end
+    end
+end
+
 local function addFood(attach, items, container)
     local floor = BOTTOM + (container == "Bowl" and 0.52 or 0.1)
     local has = {}
@@ -161,16 +226,42 @@ local function addFood(attach, items, container)
     end
 
     if container == "Bowl" then
-        addLiquid(attach, getColor(items[1], has.chili and SPICY_SOUP or SOUP), 2, 0.1, floor + 0.04)
+        local color = SOUP
+
+        for index = #SOUPS, 1, -1 do
+            color = has[SOUPS[index][1]] and SOUPS[index][2] or color
+        end
+
+        addLiquid(attach, getColor(items[1], color), 2, 0.1, floor + 0.04)
+    end
+
+    local form = container == "Plate" and getForm(has, items)
+
+    if form == "burger" then
+        addBurger(attach, items, floor)
+        return
+    elseif form == "tacos" then
+        addTacos(attach, items, floor)
+        return
+    elseif form == "burrito" or form == "sushi" or form == "riceRolls" then -- everything is inside
+        addModel(attach, PartModels.Served[form](), CFrame.new(0, floor, 0), 1, items[1])
+        return
     end
 
     -- The biggest part goes in the middle. Milk and eggs disappear in pancakes.
     local isPancakes = has.flour and has.milk and container == "Plate"
-    local base = has.rice or has.noodle or container == "Plate" and has.flour or has.cake
+    local base = form == "fillet" and has.salmon or form == "steak" and has.beef or form == "fries" and has.potato
+        or has.rice or has.noodle or has.pasta or container == "Plate" and has.flour or has.cake
     local top, radius, height = 0, 0.68, 0 -- of the middle, and where the rest lies
 
     if base == nil then
         radius = 0.45
+    elseif form == "pizza" then
+        addModel(attach, PartModels.Served.pizza(), CFrame.new(0, floor, 0), 1, base)
+        top, radius, height = 0.16, 0.48, 0.15
+    elseif form then
+        addModel(attach, PartModels.Served[form](), CFrame.new(0, floor, form == "fries" and 0 or -0.25), 1, base)
+        top, radius, height = 0.3, form == "fries" and 0.4 or 0.72, form == "fries" and 0.4 or 0
     elseif base == has.cake then
         addModel(attach, PartModels.Food.cake(), CFrame.new(0, floor, 0) * CFrame.Angles(0, 0.5, 0), 1.7, base)
         radius = 0.8
@@ -183,8 +274,14 @@ local function addFood(attach, items, container)
 
         addModel(attach, rice, CFrame.new(0, floor, 0), 1, base)
         top = 0.48
-    elseif base == has.noodle then
-        addModel(attach, PartModels.Served.noodle(), CFrame.new(0, floor, 0), 1.15, base)
+    elseif base == has.noodle or base == has.pasta then
+        local noodles = PartModels.Served.noodle()
+
+        for _, part in ipairs(base == has.pasta and has.tomato and noodles:GetChildren() or {}) do
+            part.Color = part.Color:Lerp(TOMATO_SAUCE, 0.45)
+        end
+
+        addModel(attach, noodles, CFrame.new(0, floor, 0), 1.15, base)
         top, radius, height = 0.3, 0.55, 0.26
     else
         addModel(attach, PartModels.Served[isPancakes and "pancakes" or "toast"](), CFrame.new(0, floor, 0), 1, base)
@@ -199,13 +296,16 @@ local function addFood(attach, items, container)
             if not isPancakes then
                 addModel(attach, PartModels.Food.egg(), CFrame.new(0, floor + top, 0), 1.1, item)
             end
-        elseif item ~= base and not (item.Id == "milk" and isPancakes) then
+        elseif item ~= base and not (item.Id == "milk" and (isPancakes or container == "Bowl"))
+            and not (form == "pizza" and (item.Id == "cheese" or item.Id == "tomato")) then
             table.insert(rest, item)
         end
     end
 
     for index, item in ipairs(rest) do
-        local angle = index * 2 * math.pi / #rest + 0.6
+        -- Next to a big piece the rest lies in front of it.
+        local isInFront = form == "steak" or form == "fillet"
+        local angle = isInFront and math.pi * (index - 0.5) / #rest or index * 2 * math.pi / #rest + 0.6
         local distance = #rest == 1 and not base and 0 or radius
         local spot = CFrame.new(math.cos(angle) * distance, floor + height, math.sin(angle) * distance)
         local model = item.Id == "egg" and container == "Bowl" and "boiledEgg" or item.Id == "chicken" and "chicken"
@@ -213,7 +313,7 @@ local function addFood(attach, items, container)
         if model then
             addModel(attach, PartModels.Served[model](), spot * CFrame.Angles(0, -angle, 0), 0.95, item)
         else
-            addItem(attach, item, spot)
+            addItem(attach, item, spot, not base and #items <= 2 and item.Chopped and 5 or nil)
         end
     end
 end
@@ -354,13 +454,15 @@ end
 
 function DishModel.GetContainer(items)
     local isDrink, isCold = true, false
+    local isDry = false -- boiled, but not a soup
 
     for _, item in ipairs(items) do
         isCold = isCold or item.Id == "ice"
+        isDry = isDry or item.Id == "pasta" or item.Id == "seaweed" and items[1].Id == "rice" or item.Id == "salmon"
         isDrink = isDrink and IngredientCatalog.Get(item.Id).Drink == true
     end
 
-    return isDrink and (isCold and "Glass" or "Cup") or items[1].Method == "Boil" and "Bowl" or "Plate"
+    return isDrink and (isCold and "Glass" or "Cup") or items[1].Method == "Boil" and not isDry and "Bowl" or "Plate"
 end
 
 return DishModel

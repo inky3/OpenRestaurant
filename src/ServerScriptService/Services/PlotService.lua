@@ -13,7 +13,7 @@ local RestaurantService = require(
     script.Parent:WaitForChild("RestaurantService")
 )
 
-local PLOT_SIZE = 80
+local PLOT_SIZE = 60
 
 local claimedPlots = {}
 
