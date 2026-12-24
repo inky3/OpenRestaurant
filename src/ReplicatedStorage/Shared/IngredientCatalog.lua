@@ -1,7 +1,8 @@
 
 -- PortionSize is in Unit. Recipes count ingredients in portions.
 -- A dish with only Drink ingredients is served in a glass. Special is the station (see
--- FurnitureCatalog) where it is taken, or cut if it has Chop. NoBoil food is added raw to
+-- FurnitureCatalog) where it is taken, or cut if it has Chop. With Mix
+-- it goes into the mixer first, but only in a restaurant that has one. NoBoil food is added raw to
 -- boiled dishes, like the fish on sushi rice.
 local IngredientCatalog = {
     {
@@ -14,6 +15,8 @@ local IngredientCatalog = {
         Icon = "🌾",
         PortionSize = 0.1,
         NeedsCooking = true,
+        Special = "Mixer",
+        Mix = true,
     },
     {
         Id = "rice",

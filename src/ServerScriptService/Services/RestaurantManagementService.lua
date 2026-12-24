@@ -165,6 +165,7 @@ local function describeRecipe(profile, recipe)
         Difficulty = KitchenRules.GetDifficulty(recipe),
         IsPopular = CookingRules.IsPopular(recipe, RestaurantKinds.Get(profile.Kind).Popular),
         IsNew = StandardMenu.IsLesson(profile, recipe),
+        BestStars = profile.DishStars[recipe.RecipeId or ""],
         Steps = KitchenRules.Describe(recipe, KitchenRules.GetSpecials(profile.Building.Furniture)),
     }
 end
@@ -210,6 +211,7 @@ local function describeShop(profile)
         entry.Cost = idea.Price
         entry.IsBought = profile.BoughtRecipes ~= nil and profile.BoughtRecipes[idea.Id] == true
         entry.IsOnMenu = isOnMenu(profile, idea.Id)
+        entry.Asked = profile.Asked and profile.Asked[idea.Id]
         table.insert(result, entry)
     end
 
@@ -273,6 +275,7 @@ end
 
 -- The hints on the player's screen use this.
 local function updateMenuSize(player, profile)
+    CookingRules.UpdateCap(profile)
     local model = workspace.Restaurants:FindFirstChild("Restaurant_" .. player.UserId)
 
     if model then

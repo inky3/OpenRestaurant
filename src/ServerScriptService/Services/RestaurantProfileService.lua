@@ -271,6 +271,9 @@ function RestaurantProfileService:CreateRestaurant(player, plot, playerProfile, 
         end
     end
 
+    profile.Case = profile.Case or {}
+    profile.DishStars = profile.DishStars or {}
+    CookingRules.UpdateCap(profile)
     profile.DataVersion = 9
     profile.Ratings.Stars = profile.Ratings.Stars or 0
 

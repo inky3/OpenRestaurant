@@ -233,6 +233,11 @@ local function addCard(dish, order)
     if tab == "Menu" then
         addLabel(dish.IsSoldOut and "SOLD OUT" or Money(dish.Price) .. (dish.IsNew and "   ✨ NEW" or ""), 16, 148, 20,
             dish.IsSoldOut and RED or FADED)
+
+        -- The best that the player cooked it so far
+        if dish.BestStars then
+            addLabel(string.rep("★", dish.BestStars) .. string.rep("☆", 3 - dish.BestStars), 18, 88, 22, Look.YELLOW)
+        end
     else
         addLabel(dish.IsOnMenu and "✓ On your menu" or dish.IsBought and "Yours" or "🔒 " .. Money(dish.Cost), 16, 148, 20,
             dish.IsOnMenu and GREEN or FADED)
@@ -304,6 +309,10 @@ local function renderDish(dish)
     if tab == "Shop" then
         addText("“" .. dish.Idea .. "”", 16, INK, Look.BODY)
         addText("Sells for about " .. Money(dish.FairPrice), 15, FADED)
+
+        if dish.Asked and not dish.IsOnMenu then
+            addText("🙋 " .. dish.Asked .. (dish.Asked == 1 and " guest" or " guests") .. " asked for this", 15, COVER)
+        end
 
         if dish.IsOnMenu then
             addText("✓ This dish is on your menu", 16, GREEN, Look.FONT)

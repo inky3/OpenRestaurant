@@ -35,7 +35,12 @@ local FurnitureCatalog = {
         Station = "Stove", Special = true, SkillZone = 0.04, Pan = { 0, 0.2, -0.55 } },
     { Id = "Grinder", Name = "Coffee grinder", Category = "Kitchen", Price = 250, Size = { 2, 1 },
         Station = "Prep", Special = true, SkillZone = 0.045, Pan = { -0.5, 0.16, 0 } },
-    { Id = "DisplayCase", Name = "Cake display", Category = "Kitchen", Price = 320, Size = { 2, 1 },
+    { Id = "Mixer", Name = "Mixer", Category = "Kitchen", Price = 450, Size = { 2, 1 },
+        Station = "Prep", Special = true, SkillZone = 0.055, Pan = { 0, 0.35, -0.25 } },
+    -- Guests without a table buy from its front, see CaseService.
+    { Id = "ServingCase", Name = "Display case", Category = "Kitchen", Price = 600, Size = { 2, 1 },
+        Station = "Case" },
+    { Id = "DisplayCase", Name = "Cake cabinet", Category = "Kitchen", Price = 320, Size = { 2, 1 },
         Station = "Storage", Special = true },
     { Id = "PlateCounter", Name = "Plate counter", Category = "Kitchen", Price = 200, Size = { 2, 1 },
         Station = "Plate" },

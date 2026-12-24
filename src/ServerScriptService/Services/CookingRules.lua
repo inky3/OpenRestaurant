@@ -25,6 +25,8 @@ local CARELESS_QUALITY = 0.6 -- up to here nobody gives a tip
 local SPOILED_PAY = 0.5 -- part of the price
 local CARELESS_PAY = 0.75
 local BAD_VISIT_STEP = 0.03 -- at least this many stars are lost
+local STARS_CAP = 1.9 -- until there is a dish on the menu that did not come for free
+local ASK_STEP = 0.02 -- lost when somebody asks for a dish that is not on the menu
 local HAPPY_STARS = 3.8 -- tips from here; reachable with one good dish on the menu
 
 local WEIGHTS = { Taste = 2, Service = 2, Price = 2, Decoration = 1, Variety = 1, Creativity = 1 }
@@ -280,7 +282,7 @@ end
 -- has no Overall.
 function CookingRules.AddReview(ratings, review)
     if review.Overall and not review.IsSpoiled then
-        ratings.Stars = moveStars(ratings.Stars, review.Overall)
+        ratings.Stars = math.min(moveStars(ratings.Stars, review.Overall), ratings.Cap or 5)
     else
         ratings.Stars = math.max(0, ratings.Stars - math.max(ratings.Stars * STARS_DOWN, BAD_VISIT_STEP))
     end
@@ -298,6 +300,23 @@ function CookingRules.AddReview(ratings, review)
     end
 
     ratings.ReviewCount = count + 1
+end
+
+-- Without a recipe of their own a restaurant stays below 2 stars. Call it when the menu changes.
+function CookingRules.UpdateCap(profile)
+    local hasOwn = next(profile.BoughtRecipes or {}) ~= nil
+
+    for _, recipe in ipairs(profile.Menu.Items) do
+        hasOwn = hasOwn or not recipe.Standard
+    end
+
+    profile.Ratings.Cap = not hasOwn and STARS_CAP or nil
+    profile.Ratings.Stars = math.min(profile.Ratings.Stars, profile.Ratings.Cap or 5)
+end
+
+-- Somebody came for a dish that this restaurant does not have.
+function CookingRules.OnAskedInVain(ratings)
+    ratings.Stars = math.max(0, ratings.Stars - ASK_STEP)
 end
 
 return CookingRules

@@ -42,7 +42,7 @@ end
 local function buildThai()
     local building = newBuilding({
         { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
-        { "Counter", 6, 6 }, { "Cashier", 8, 6 }, { "Counter", 10, 6 },
+        { "Counter", 6, 6 }, { "Cashier", 8, 6 }, { "ServingCase", 10, 6 },
         { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 }, { "SmallTable", 13, 6 },
         { "Plant", 5, 1 }, { "Plant", 16, 1 }, { "Plant", 13, 10 },
         { "MenuBoard", 5, 5 }, { "FloorLamp", 16, 5 },
@@ -118,7 +118,7 @@ local function buildCafe()
 end
 
 -- The other kinds share two shapes. style: { Floor, Kitchen, Paper, Awning, Roof, Cooker,
--- Decor }. Cooker is the special station at the back, and Decor is more furniture.
+-- Decor }. Cooker is the special station at the back, Mixer is "Mixer" where they need dough, and Decor is more furniture.
 local function addDecor(furniture, style)
     for _, item in ipairs(style.Decor) do
         table.insert(furniture, item)
@@ -132,7 +132,7 @@ local function buildTerrace(style)
     local building = addDecor({
         { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
         { style.Cooker, 13, 10 },
-        { "Counter", 5, 7 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "Counter", 11, 7 },
+        { style.Mixer or "Counter", 5, 7, style.Mixer and 2 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "ServingCase", 11, 7 },
         { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 }, { "SmallTable", 5, 4 }, { "SmallTable", 13, 4 },
     }, style)
 
@@ -157,7 +157,7 @@ local function buildRoom(style)
     local building = addDecor({
         { "Fridge", 5, 9 }, { "Stove", 7, 9 }, { "PrepCounter", 9, 10 }, { "PlateCounter", 11, 10 },
         { style.Cooker, 13, 10 },
-        { "Counter", 5, 7 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "Counter", 11, 7 },
+        { style.Mixer or "Counter", 5, 7, style.Mixer and 2 }, { "Counter", 7, 7 }, { "Cashier", 9, 7 }, { "ServingCase", 11, 7 },
         { "BarCounter", 5, 5, 3 }, { "SmallTable", 5, 2 }, { "SmallTable", 13, 2 },
     }, style)
 
@@ -255,7 +255,7 @@ RestaurantKinds.All = {
         Pictures = { "pasta", "tomato", "cheese" },
         Build = function()
             return buildTerrace({
-                Floor = "Terracotta", Kitchen = "WhiteTile", Paper = "Mustard", Awning = "Red", Roof = "RedTile", Cooker = "Oven",
+                Floor = "Terracotta", Kitchen = "WhiteTile", Paper = "Mustard", Awning = "Red", Roof = "RedTile", Cooker = "Oven", Mixer = "Mixer",
                 Decor = { { "FlowerBed", 9, 2, 1 }, { "FlowerBed", 12, 2, 3 }, { "Plant", 9, 5 }, { "Plant", 12, 5 } },
             })
         end,

@@ -29,6 +29,8 @@ local RestaurantProfileTemplate = {
     },
 
     Employees = {},
+    Case = {}, -- see CaseService
+    DishStars = {}, -- [RecipeId] = 0 to 3, the best that a player made
 
     SalesHistory = {},
     Transactions = {},

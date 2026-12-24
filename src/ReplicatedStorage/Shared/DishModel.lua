@@ -63,6 +63,11 @@ end
 -- small pieces, whole food is one big one. canBeRaw: untouched food looks like it does
 -- in the fridge.
 local function addItem(attach, item, spot, pieces, canBeRaw)
+    if item.Id == "flour" and item.Chopped and item.Heat < 1 then -- from the mixer
+        addModel(attach, PartModels.Served.dough(), spot, 1, item)
+        return
+    end
+
     pieces = pieces or (item.Chopped and 3 or 1)
 
     local isRaw = canBeRaw and pieces == 1 and not item.Chopped and item.Heat == 0

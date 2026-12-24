@@ -6,6 +6,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local FurnitureCatalog = require(ReplicatedStorage.Shared.FurnitureCatalog)
 local LayoutRules = require(ReplicatedStorage.Shared.LayoutRules)
 local Npc = require(script.Parent.Npc)
+local CozyModels = require(ReplicatedStorage.Shared.CozyModels)
 local PartModels = require(ReplicatedStorage.Shared.PartModels)
 
 local FurnitureService = {}
@@ -50,15 +51,19 @@ end
 local function buildItem(item, tier)
     local built
 
-    if item.Template then
-        built = cloneTemplate(item.Template, item.Scale, item.Yaw)
-    else
+    local isCozy = CozyModels.Has("Furniture_" .. item.Id)
+
+    if PartModels.Furniture[item.Id] and (isCozy or not item.Template) then
         built = PartModels.Furniture[item.Id]()
+    elseif isCozy then
+        built = CozyModels.Dress(Instance.new("Model"), "Furniture_" .. item.Id)
+    else
+        built = cloneTemplate(item.Template, item.Scale, item.Yaw)
     end
 
     local extra = item.Extra
 
-    if extra then
+    if extra and not isCozy then
         local model = cloneTemplate(extra.Template, extra.Scale, extra.Yaw)
         model:PivotTo(CFrame.new(extra.Position[1], extra.Position[2], extra.Position[3])
             * model:GetPivot())

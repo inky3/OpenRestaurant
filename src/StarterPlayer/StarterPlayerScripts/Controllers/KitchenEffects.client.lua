@@ -1,15 +1,21 @@
 
--- Moves the knife when somebody cuts, and lets bits of food fly. CutCount, IsCutting and
+-- Moves the knife when somebody cuts, turns the whisk of the mixer, and lets food fly. CutCount, IsCutting and
 -- Pan are attributes of the station; see KitchenService.
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local LayoutRules = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LayoutRules"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local LayoutRules = require(Shared:WaitForChild("LayoutRules"))
+local PartModels = require(Shared:WaitForChild("PartModels"))
 
 local STROKES = 3
 local STROKE_SECONDS = 0.13
 local BITS = 12
+local FLIGHT_SECONDS = 0.38
+local FLIGHT_GAP = 0.07
+local FLIGHT_HEIGHT = 2.2
+local WHISK_TURNS = 14 -- radians for each stroke
 
 local function makeBits(station)
     local spot = Instance.new("Part")
@@ -40,6 +46,8 @@ local function onStation(station)
     end
 
     local knife = station.Parent:FindFirstChild("Knife") -- the grinder has none
+    local whisk = station.Parent:FindFirstChild("Whisk")
+    local whiskRest = whisk and whisk:GetPivot()
     local rest -- where the knife lies, while it is in use
     local bits
     local lastCut = 0
@@ -85,6 +93,10 @@ local function onStation(station)
         while time < STROKES * STROKE_SECONDS and cut == lastCut and station:IsDescendantOf(workspace) do
             local stroke = time / STROKE_SECONDS
 
+            if whisk then
+                whisk:PivotTo(whiskRest * CFrame.Angles(0, stroke * WHISK_TURNS, 0))
+            end
+
             moveKnife(0.15 + 0.7 * math.abs(math.cos(stroke * math.pi)), 0.4 - 0.8 * stroke / STROKES)
             time += RunService.RenderStepped:Wait()
         end
@@ -98,6 +110,48 @@ local function onStation(station)
         end
     end)
 end
+
+-- data: { Items, From, To, Offset }. From and To are parts, which may move.
+local function fly(data, item, wait)
+    task.wait(wait)
+
+    if not data.From or not data.To then
+        return -- too far away to be here
+    end
+
+    local model = PartModels.Food[item.Id]()
+    local start = data.From.Position + Vector3.new(0, 0.8, 0)
+    local time = 0
+
+    for _, part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
+        end
+    end
+
+    model.WorldPivot = CFrame.new()
+    model:ScaleTo(LayoutRules.SCALE)
+    model.Parent = workspace
+
+    while time < FLIGHT_SECONDS and data.To:IsDescendantOf(workspace) do
+        local part = time / FLIGHT_SECONDS
+        local target = data.Offset and data.To.CFrame * data.Offset or data.To.Position
+
+        model:PivotTo(CFrame.new(start:Lerp(target, part) + Vector3.new(0, math.sin(part * math.pi) * FLIGHT_HEIGHT, 0))
+            * CFrame.Angles(part * 6, part * 4, 0))
+        time += RunService.RenderStepped:Wait()
+    end
+
+    model:Destroy()
+end
+
+ReplicatedStorage:WaitForChild("KitchenEvent").OnClientEvent:Connect(function(kind, data)
+    if kind == "Fly" then
+        for index, item in ipairs(data.Items) do
+            task.spawn(fly, data, item, (index - 1) * FLIGHT_GAP)
+        end
+    end
+end)
 
 CollectionService:GetInstanceAddedSignal("KitchenStation"):Connect(onStation)
 

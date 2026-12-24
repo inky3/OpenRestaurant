@@ -14,6 +14,7 @@ local GoalService = require(script.Parent.GoalService)
 local Ledger = require(script.Parent.Ledger)
 local Looks = require(script.Parent.Looks)
 local Npc = require(script.Parent.Npc)
+local RecipeShop = require(script.Parent.RecipeShop)
 local RestaurantProfileService = require(script.Parent.RestaurantProfileService)
 local Sounds = require(script.Parent.Sounds)
 local StandardMenu = require(script.Parent.StandardMenu)
@@ -26,6 +27,7 @@ local CustomerService = {
     OnOrderCancelled = nil, -- (order)
     OnOrdersChanged = nil, -- (model)
     OnNoSeat = nil, -- (model)
+    OnAskedInVain = nil, -- (model, name of the dish)
 }
 
 local WALK_SPEED = 12
@@ -41,6 +43,9 @@ local POPULAR_CHANCE = 0.85 -- how often a customer picks what the restaurant is
 local PAIR_CHANCE = 0.4 -- two friends who share a table
 local SEAT_PATIENCE_SECONDS = 20
 local ORDER_SECONDS = 2
+local ASK_CHANCE = 0.1 -- that somebody comes for a dish from the recipe shop
+local ASK_AFTER_ORDERS = 10 -- not while everything is new
+local ASK_SECONDS = 2.5
 local CASHIER_ORDER_SECONDS = 0.8
 local CASHIER_PATIENCE = 15 -- seconds that guests wait longer when somebody greeted them
 
@@ -728,6 +733,58 @@ local function spawnCustomer(model, profile, party, wantedDish)
     end)
 end
 
+-- A recipe from the shop that is not on the menu, or nil
+local function getWish(profile)
+    local missing, popular = {}, {}
+
+    for _, idea in ipairs(RecipeShop.All) do
+        local isHere = false
+        local ingredients = {}
+
+        for index, id in ipairs(idea.Ingredients) do
+            ingredients[index] = { IngredientId = id }
+        end
+
+        for _, recipe in ipairs(profile.Menu.Items) do
+            isHere = isHere or recipe.ShopId == idea.Id
+        end
+
+        if not isHere then
+            local isPopular = CookingRules.IsPopular({ Ingredients = ingredients }, RestaurantKinds.Get(profile.Kind).Popular)
+            table.insert(isPopular and popular or missing, idea)
+        end
+    end
+
+    -- First what fits this kind of restaurant
+    return #popular > 0 and pick(popular) or #missing > 0 and pick(missing) or nil
+end
+
+-- Somebody walks up to the cashier, asks for a dish they do not have here, and leaves.
+local function ask(model, profile, idea)
+    local path, toCashier = findCashierPath(profile.Building)
+
+    if not path then
+        return
+    end
+
+    local npc, humanoid = Npc.Create(model, "Shopper", getOutside(model, 0), WALK_SPEED, Looks.Random())
+
+    if Npc.Walk(npc, humanoid, toPoints(model, path)) then
+        Npc.Face(npc, LayoutRules.ToDirection(model, toCashier.X, toCashier.Z))
+        Npc.Say(npc, "🤔 Do you have " .. idea.Name .. "?")
+        task.wait(ASK_SECONDS)
+    end
+
+    if npc:IsDescendantOf(Workspace) then
+        profile.Asked = profile.Asked or {}
+        profile.Asked[idea.Id] = (profile.Asked[idea.Id] or 0) + 1
+        CookingRules.OnAskedInVain(profile.Ratings)
+        CustomerService.OnAskedInVain(model, idea.Name)
+        Npc.Say(npc, "😕 No? What a pity.")
+        leave(model, npc, humanoid, reverse(path))
+    end
+end
+
 local function trySpawn(model, profile)
     local state = getState(model)
 
@@ -737,6 +794,14 @@ local function trySpawn(model, profile)
 
     local wantedDish = state.WantedDish
     state.WantedDish = nil
+
+    if not wantedDish and profile.Business.TotalOrders >= ASK_AFTER_ORDERS and math.random() < ASK_CHANCE then
+        local wish = getWish(profile)
+
+        if wish then
+            task.spawn(ask, model, profile, wish)
+        end
+    end
 
     local party = {}
     local isPair = not wantedDish and math.random() < PAIR_CHANCE

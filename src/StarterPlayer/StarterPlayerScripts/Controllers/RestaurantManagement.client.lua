@@ -340,6 +340,10 @@ local function renderHome()
         end },
     })
 
+    if ratings.Cap then
+        addNote(body, "🔒 To get 2 stars or more, unlock a new recipe in the recipe book [R]")
+    end
+
     local card = Look.Card(body, { Size = UDim2.new(1, 0, 0, 160) })
     local full = math.floor(restaurant.Stars + 0.5)
 

@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Money = require(ReplicatedStorage.Shared.Money)
+local CaseService = require(script.Parent.CaseService)
 local CookingRules = require(script.Parent.CookingRules)
 local CustomerService = require(script.Parent.CustomerService)
 local DeliveryService = require(script.Parent.DeliveryService)
@@ -29,6 +30,7 @@ local KitchenService = {}
 local SCALE = LayoutRules.SCALE
 local MAX_STATION_DISTANCE = 18
 local MAX_ITEMS = 10
+local MAX_BILLS = 5
 local HELPER_SHARE = 0.3 -- part of each sale a helping player earns
 local CUT_GAP = 0.35 -- between two cuts
 local CUT_PATIENCE = 3600 -- the food on the board waits
@@ -36,6 +38,7 @@ local LATE_SECONDS = 0.4 -- a press at the last moment still has to reach the se
 local MAX_PAPERS = 3
 local MAX_LAG_SECONDS = 1
 local DRAWER_SECONDS = 1.5
+local FILL_SECONDS = 4 -- the heat waits this long for the next ingredient
 local CUT_ANIMATION = "rbxassetid://522635514"
 
 
@@ -46,12 +49,13 @@ local ACTIONS = {
     Prep = "Chop",
     Stove = "Cook",
     Plate = "Put on a plate",
+    Case = "Cook for the display case",
 }
 
 local event
 
--- [player] = { Order, Items, Plate, Tool, Station }
--- Order is the bill they follow. Items are in their hands, Plate is a list or nil.
+-- [player] = { Order, Queue, Items, Plate, Tool, Station }
+-- Order is the bill they follow, and Queue the ones they picked for later, the next one first. Items are in their hands, Plate is a list or nil.
 local cooks = {}
 
 -- [station] = { Item, Cuts, CutAt }
@@ -64,6 +68,7 @@ local SPECIAL_ACTIONS = {
     Microwave = "Heat up",
     CoffeeMachine = "Brew coffee",
     Grinder = "Grind coffee",
+    Mixer = "Mix the dough",
     DisplayCase = "Take cake",
 }
 
@@ -78,7 +83,7 @@ local function getCook(player)
     local cook = cooks[player]
 
     if not cook then
-        cook = { Items = {} }
+        cook = { Items = {}, Queue = {} }
         cooks[player] = cook
     end
 
@@ -141,6 +146,17 @@ local function updateHands(player)
     humanoid:EquipTool(cook.Tool)
 end
 
+-- Everybody sees the food fly from one part to the other. offset is from the target.
+local function fly(items, from, to, offset)
+    if from and to and #items > 0 then
+        event:FireAllClients("Fly", { Items = table.clone(items), From = from, To = to, Offset = offset })
+    end
+end
+
+local function getRoot(player)
+    return player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+end
+
 local function getPlaces(player, cook)
     local places = {
         Hands = cook.Items, Plate = cook.Plate or {}, Board = {}, Pan = {}, Friends = {},
@@ -190,6 +206,16 @@ local function getGuide(player)
     return KitchenRules.GetGuide(order.Recipe, getPlaces(player, cook), getSpecials(order.Model))
 end
 
+local function getDishNames(order)
+    local names = {}
+
+    for index = order.Served + 1, #order.Recipes do
+        table.insert(names, order.Recipes[index].Name)
+    end
+
+    return names
+end
+
 local function sendStatus(player)
     local cook = getCook(player)
     local status = { Holding = #cook.Items > 0 or cook.Plate ~= nil }
@@ -197,7 +223,24 @@ local function sendStatus(player)
 
     -- For the fridge window
     if cook.Station and cook.Station:GetAttribute("Step") == "Storage" and cook.Station:IsDescendantOf(Workspace) then
-        status.Stock = Stock.Of(getProfile(getModel(cook.Station)))
+        local profile = getProfile(getModel(cook.Station))
+        status.Stock = Stock.Of(profile)
+        status.OnMenu = {}
+
+        for _, recipe in ipairs(profile.Menu.Items) do
+            for _, item in ipairs(recipe.Ingredients) do
+                status.OnMenu[item.IngredientId] = true
+            end
+        end
+    end
+
+    status.Queue = {}
+
+    for _, waiting in ipairs(cook.Queue) do
+        table.insert(status.Queue, {
+            Number = waiting.Number, Dish = getDishNames(waiting)[1],
+            SecondsLeft = not waiting.IsForCase and CustomerService:GetSecondsLeft(waiting) or nil,
+        })
     end
 
     if order then
@@ -223,7 +266,7 @@ local function sendStatus(player)
             Tip = StandardMenu.GetTip(getProfile(order.Model), order.Recipe),
             Customer = order.Customer,
             OwnerUserId = order.Model:GetAttribute("OwnerUserId"),
-            SecondsLeft = CustomerService:GetSecondsLeft(order),
+            SecondsLeft = not order.IsForCase and CustomerService:GetSecondsLeft(order) or nil,
         }
     end
 
@@ -242,16 +285,6 @@ end
 ---------------------------------------------------------------- bills
 
 -- The dishes that are still to come
-local function getDishNames(order)
-    local names = {}
-
-    for index = order.Served + 1, #order.Recipes do
-        table.insert(names, order.Recipes[index].Name)
-    end
-
-    return names
-end
-
 local function addPaper(folder, station, order, offset)
     local paper = Instance.new("Part")
     paper.Size = Vector3.new(0.85, 1.15, 0.03) * SCALE
@@ -313,22 +346,59 @@ end
 
 local function stopFollowing(player)
     local cook = getCook(player)
-    local order = cook.Order
-    cook.Order = nil
+    local orders = cook.Queue
+    table.insert(orders, 1, cook.Order)
+    cook.Order, cook.Queue = nil, {}
 
-    if not order then
-        return
-    end
+    for _, order in ipairs(orders) do
+        local isTaken = false
 
-    for _, other in pairs(cooks) do
-        if other.Order == order then
-            return
+        for _, other in pairs(cooks) do
+            isTaken = isTaken or other.Order == order or table.find(other.Queue, order) ~= nil
+        end
+
+        -- Nobody has this bill any more, so it goes back on the rail.
+        if not isTaken then
+            CustomerService:ReleaseOrder(order)
         end
     end
-
-    -- Nobody has this bill any more, so it goes back on the rail.
-    CustomerService:ReleaseOrder(order)
 end
+
+-- This bill is done or gone. The next one the player picked is up.
+local function finishBill(cook, order)
+    if cook.Order == order then
+        cook.Order = table.remove(cook.Queue, 1)
+        return true
+    end
+
+    local index = table.find(cook.Queue, order)
+
+    if index then
+        table.remove(cook.Queue, index)
+    end
+
+    return index ~= nil
+end
+
+-- Puts one more bill at the end of the player's list. Returns false if it is full.
+local function addBill(player, order)
+    local cook = getCook(player)
+
+    if #cook.Queue + (cook.Order and 1 or 0) >= MAX_BILLS then
+        toast(player, "You already have " .. MAX_BILLS .. " bills. Serve one first")
+        return false
+    end
+
+    if cook.Order then
+        table.insert(cook.Queue, order)
+    else
+        cook.Order = order
+    end
+
+    return true
+end
+
+local showBillWindow -- below
 
 local function takeBill(player, number)
     local cook = getCook(player)
@@ -346,13 +416,12 @@ local function takeBill(player, number)
 
     for _, order in ipairs(CustomerService:GetOrders(model)) do
         if order.Number == number and order.Printed and not order.ByChef then
-            if cook.Order ~= order then
-                stopFollowing(player)
-                cook.Order = order
+            if cook.Order ~= order and not table.find(cook.Queue, order) and addBill(player, order) then
                 CustomerService:TakeOrder(order)
             end
 
             sendStatusToKitchen(model)
+            showBillWindow(player, station)
             return
         end
     end
@@ -403,7 +472,7 @@ local function takeIngredient(player, id)
     local special = IngredientCatalog.Get(id).Special
 
     if special == "DisplayCase" and getSpecials(getModel(getCook(player).Station))[special] then
-        toast(player, "Take that from the cake display")
+        toast(player, "Take that from the cake cabinet")
         return
     end
 
@@ -414,7 +483,9 @@ local function takeIngredient(player, id)
         return
     end
 
-    Sounds.Play(getCook(player).Station, "PickUp")
+    local cook = getCook(player)
+    Sounds.Play(cook.Station, "PickUp")
+    fly({ cook.Items[#cook.Items] }, cook.Station, getRoot(player))
     updateHands(player)
     sendStatus(player)
 end
@@ -437,6 +508,10 @@ local function takeAll(player)
 
             problem = problem or lineProblem
             count += (lineProblem and 0 or 1)
+
+            if not lineProblem then
+                fly({ cook.Items[#cook.Items] }, cook.Station, getRoot(player))
+            end
         end
     end
 
@@ -517,7 +592,7 @@ end
 
 local function askForCut(station)
     openCheck(station, Workspace:GetServerTimeNow() + CUT_GAP, CUT_PATIENCE,
-        "Cut " .. boards[station].Cuts + 1 .. " of " .. KitchenRules.CUTS)
+        station:GetAttribute("Special") == "Mixer" and "Mix!" or station:GetAttribute("Special") == "Grinder" and "Grind!" or "Cut!")
 end
 
 -- Puts the next uncut food on the board. If there is only food for another station, it
@@ -531,10 +606,13 @@ local function fillBoard(player, station)
         local ingredient = IngredientCatalog.Get(item.Id)
         local special = specials[ingredient.Special or ""] and ingredient.Special or nil
 
-        if ingredient.Chop and not item.Chopped and special ~= station:GetAttribute("Special") then
+        local needsPrep = KitchenRules.NeedsPrep(item.Id, specials) and not item.Chopped
+
+        if needsPrep and special ~= station:GetAttribute("Special") then
             other = FurnitureCatalog.Get(special or "PrepCounter").Name:lower()
-        elseif ingredient.Chop and not item.Chopped then
+        elseif needsPrep then
             table.remove(cook.Items, index)
+            fly({ item }, getRoot(player), station, getPanOffset(station).Position)
             boards[station] = { Item = item, Cuts = 0 }
             station:SetAttribute("Trail", nil)
             station:SetAttribute("IsCutting", true)
@@ -579,8 +657,13 @@ local function chop(player, station, pressedAt)
     board.Cuts += 1
     score(station, { board.Item }, zone)
     station:SetAttribute("CutCount", (station:GetAttribute("CutCount") or 0) + 1) -- moves the knife
-    playCutAnimation(player)
-    Sounds.Play(station, "Chop")
+
+    if station:GetAttribute("Special") == "Mixer" then
+        Sounds.Play(station, "Stir")
+    else
+        playCutAnimation(player)
+        Sounds.Play(station, "Chop")
+    end
 
     if board.Cuts < KitchenRules.CUTS then
         DishModel.ShowOn(station, { board.Item }, getPanOffset(station), board.Cuts + 1)
@@ -593,12 +676,13 @@ local function chop(player, station, pressedAt)
     station:SetAttribute("IsCutting", nil)
     DishModel.ShowOn(station, {}, getPanOffset(station))
     table.insert(cook.Items, board.Item)
+    fly({ board.Item }, station, getRoot(player))
     fillBoard(player, station)
     updateHands(player)
 end
 
 local function getHeat(entry)
-    return entry.Heat + (os.clock() - entry.From) / entry.Seconds
+    return entry.Heat + math.max(0, os.clock() - entry.From) / entry.Seconds
 end
 
 local function getItems(pan)
@@ -632,8 +716,8 @@ local function scorePan(station, zone)
     end
 end
 
--- A new slider comes every few seconds, as long as it can still end before the food is
--- ready. Not pressing is a miss.
+-- Opens the next slider, if there is one and it can still end before the food is ready.
+-- Not pressing is a miss.
 local function updateChecks(station)
     local pan = pans[station]
     local now = Workspace:GetServerTimeNow()
@@ -649,12 +733,17 @@ local function updateChecks(station)
     local secondsLeft = 0
 
     for _, entry in ipairs(pan.Entries) do
+        if entry.From > os.clock() then
+            return -- something is still missing in the pan
+        end
+
         secondsLeft = math.max(secondsLeft, (KitchenRules.READY - getHeat(entry)) * entry.Seconds)
     end
 
     local gap = SkillCheck.MIN_GAP + math.random() * (SkillCheck.MAX_GAP - SkillCheck.MIN_GAP)
 
-    if gap + SkillCheck.OPEN_SECONDS <= secondsLeft then
+    if pan.ChecksLeft > 0 and gap + SkillCheck.OPEN_SECONDS <= secondsLeft then
+        pan.ChecksLeft -= 1
         openCheck(station, now + gap, SkillCheck.OPEN_SECONDS, "Skill check!")
     end
 end
@@ -731,6 +820,8 @@ local function takeOffPan(player, station)
         return
     end
 
+    fly(getItems(pans[station]), station, getRoot(player))
+
     for _, entry in ipairs(pans[station].Entries) do
         table.insert(cook.Items, entry.Item)
     end
@@ -773,11 +864,12 @@ local function useStove(player, station, pressedAt)
     local recipe = cook.Order and cook.Order.Recipe
     local method = recipe and recipe.Method
     local pan = pans[station]
+    local specials = getSpecials(getModel(station))
     local toCook, unchopped = {}, nil
 
     for _, item in ipairs(cook.Items) do
         if item.Heat < KitchenRules.READY and recipe and KitchenRules.NeedsHeat(recipe, item.Id) then
-            if IngredientCatalog.Get(item.Id).Chop and not item.Chopped then
+            if KitchenRules.NeedsPrep(item.Id, specials) and not item.Chopped then
                 unchopped = item
             else
                 table.insert(toCook, item)
@@ -787,7 +879,7 @@ local function useStove(player, station, pressedAt)
 
     if #toCook > 0 and (not pan or pan.Method == method) then
         local best = KitchenRules.GetSpecial(recipe, "Stove")
-        best = getSpecials(getModel(station))[best or ""] and best or nil
+        best = specials[best or ""] and best or nil
 
         if station:GetAttribute("Special") ~= best then
             toast(player, "Use the " .. FurnitureCatalog.Get(best or "Stove").Name:lower() .. " for this dish")
@@ -795,18 +887,27 @@ local function useStove(player, station, pressedAt)
         end
 
         if not pan then
-            pan = { Method = method, Entries = {}, Danger = 0 }
+            pan = { Method = method, Entries = {}, Danger = 0, ChecksLeft = KitchenRules.GetChecks(recipe) }
             pans[station] = pan
             station:SetAttribute("Trail", nil)
             station:SetAttribute("Danger", 0)
         end
 
-        for _, item in ipairs(toCook) do
-            table.remove(cook.Items, table.find(cook.Items, item))
-            table.insert(pan.Entries, {
-                Item = item, Heat = item.Heat, From = os.clock(), 
-                Seconds = KitchenRules.GetCookSeconds(recipe) / station:GetAttribute("Speed"),
-            })
+        -- One at a time. The heat starts with the last one, or when nobody adds more.
+        local item = toCook[1]
+        local now = os.clock()
+
+        table.remove(cook.Items, table.find(cook.Items, item))
+        table.insert(pan.Entries, {
+            Item = item, Heat = item.Heat, From = now,
+            Seconds = KitchenRules.GetCookSeconds(recipe) / station:GetAttribute("Speed"),
+        })
+        fly({ item }, getRoot(player), station, getPanOffset(station).Position)
+
+        for _, entry in ipairs(pan.Entries) do
+            if entry.Item == item or entry.From > now then
+                entry.From = #toCook > 1 and now + FILL_SECONDS or now
+            end
         end
 
         Sounds.Play(station, "IntoPan")
@@ -838,7 +939,7 @@ local function useStove(player, station, pressedAt)
     elseif method == "Fresh" then
         toast(player, "This dish is served fresh, without cooking")
     elseif unchopped then
-        toast(player, "Chop the " .. IngredientCatalog.Get(unchopped.Id).Name:lower() .. " first")
+        toast(player, (unchopped.Id == "flour" and "Mix the " or "Chop the ") .. IngredientCatalog.Get(unchopped.Id).Name:lower() .. " first")
     else
         toast(player, "You have nothing to cook")
     end
@@ -850,8 +951,8 @@ end
 -- What the player and their friends see when the dish has been served
 local function onServed(player, order, recipe, dish, review)
     for other, otherCook in pairs(cooks) do
-        if otherCook.Order == order then
-            otherCook.Order = not order.Review and order or nil
+        -- The same bill goes on while there are more dishes on it.
+        if order.Review and finishBill(otherCook, order) or otherCook.Order == order then
             sendStatus(other)
         end
     end
@@ -879,7 +980,7 @@ local function onServed(player, order, recipe, dish, review)
             .. (review.IsSpoiled and "  (half price, no tip)" or "")
             .. (review.Tip > 0 and "  tip " .. Money(review.Tip) or "")
             .. (review.SkillBonus > 0 and "  " .. dish.Grade.Name:lower() .. " cooking " .. Money(review.SkillBonus) or "")
-            .. (not order.Review and "\nNext: " .. order.Recipe.Name or "")
+            .. (getCook(player).Order and "\nNext: " .. getCook(player).Order.Recipe.Name or "")
             .. (unlocked and "\nNew dish: " .. unlocked.Name .. "!" or ""))
     end
 end
@@ -930,7 +1031,7 @@ end
 local function handToWaiter(player, station)
     local order = getCook(player).Order
 
-    if not order or getGuide(player) ~= "Serve"
+    if not order or order.IsForCase or getGuide(player) ~= "Serve"
         or not EmployeeRules.HasRole(getProfile(order.Model).Employees, "Waiter") then
         return
     end
@@ -938,14 +1039,35 @@ local function handToWaiter(player, station)
     CustomerService:SetReady(order, createDish(player, order), station)
 
     for other, otherCook in pairs(cooks) do
-        if otherCook.Order == order then
-            otherCook.Order = nil
+        if finishBill(otherCook, order) then
             sendStatus(other)
         end
     end
 
     emptyPlate(player)
     toast(player, "Your waiter brings it to the guest")
+end
+
+-- A complete dish: remembers the best stars for it, and celebrates the first time.
+local function showFirstTime(player)
+    local cook = getCook(player)
+    local order = cook.Order
+    local step = order and getGuide(player)
+
+    if step ~= "Serve" and step ~= "Case" then
+        return
+    end
+
+    local profile = getProfile(order.Model)
+    local id = order.Recipe.RecipeId
+    local stars = KitchenRules.GetStars(KitchenRules.Judge(order.Recipe, cook.Plate))
+    local best = profile.DishStars[id]
+
+    profile.DishStars[id] = math.max(best or 0, stars)
+
+    if not best then
+        event:FireClient(player, "FirstTime", { Recipe = order.Recipe, Name = order.Recipe.Name, Stars = stars })
+    end
 end
 
 local function putOnPlate(player, station)
@@ -975,11 +1097,69 @@ local function putOnPlate(player, station)
         return
     end
 
+    fly(cook.Items, getRoot(player), station)
     cook.Items = left
     cook.Plate = plate
     Sounds.Play(station, "Plate")
     updateHands(player)
+    showFirstTime(player)
     handToWaiter(player, station)
+end
+
+-- A plate that is done goes into the display case. Otherwise it shows what is in there and
+-- what the player can cook for it.
+local function useCase(player, station)
+    local cook = getCook(player)
+    local order = cook.Order
+    local model = getModel(station)
+    local profile = getProfile(model)
+
+    if order and order.IsForCase and order.Model == model and cook.Plate then
+        local quality, problem = KitchenRules.Judge(order.Recipe, cook.Plate)
+
+        if problem then
+            toast(player, problem .. " THROW IT AWAY and try again")
+            return
+        end
+
+        fly(cook.Plate, getRoot(player), station)
+        CaseService:Fill(model, profile, order.Recipe, cook.Plate, quality)
+        GoalService:Count(player, "Cook")
+        cook.Plate = nil
+        finishBill(cook, order)
+        updateHands(player)
+        toast(player, CaseService.BATCH .. "x " .. order.Recipe.Name .. " in the display case. Guests can buy them now")
+        return
+    elseif cook.Plate or #cook.Items > 0 then
+        toast(player, "Your hands are full")
+        return
+    end
+
+    event:FireClient(player, "OpenCase", CaseService:Describe(profile))
+end
+
+-- A bill without a guest, for the display case
+local function cookForCase(player, recipeId)
+    local cook = getCook(player)
+    local station = cook.Station
+
+    if not station or station:GetAttribute("Step") ~= "Case" or not isNear(player, station)
+        or not canCook(player, getModel(station)) then
+        return
+    end
+
+    local recipe, problem = CaseService:GetBatch(getProfile(getModel(station)), recipeId)
+
+    if not recipe then
+        toast(player, problem)
+        return
+    end
+
+    addBill(player, {
+        Model = getModel(station), Recipe = recipe, Recipes = { recipe }, Served = 0, Number = 0, Price = recipe.Price,
+        IsForCase = true, Taken = true, Printed = true,
+    })
+    sendStatus(player)
 end
 
 -- What the owner can take out at this station, or nil for anyone else and anywhere else
@@ -988,6 +1168,54 @@ local function getTill(player, station)
 
     if station:GetAttribute("Step") == "Cashier" and model and model:GetAttribute("OwnerUserId") == player.UserId then
         return getProfile(model).Business.Balance
+    end
+end
+
+-- Every bill that a player can take, the most urgent one first. Place is where it is in
+-- the player's own list, or nil.
+function showBillWindow(player, station)
+    local cook = getCook(player)
+    local model = getModel(station)
+    local step = station:GetAttribute("Step")
+    local bills = {}
+
+    for _, order in ipairs(CustomerService:GetOrders(model)) do
+        if order.Printed and not order.ByChef then
+            local ids = {}
+            local names = getDishNames(order)
+            local total = 0
+
+            for index = order.Served + 1, #order.Recipes do
+                total += order.Recipes[index].Price
+            end
+
+            for _, item in ipairs(order.Recipe.Ingredients) do
+                table.insert(ids, item.IngredientId)
+            end
+
+            table.insert(bills, {
+                Number = order.Number,
+                Dish = order.Recipe.Name,
+                Dishes = names,
+                Method = order.Recipe.Method,
+                Taken = order.Taken,
+                Place = order == cook.Order and 1 or table.find(cook.Queue, order) and table.find(cook.Queue, order) + 1 or nil,
+                SecondsLeft = CustomerService:GetSecondsLeft(order),
+                Patience = CookingRules.PATIENCE_SECONDS,
+                Price = total,
+                Ingredients = ids,
+            })
+        end
+    end
+
+    if #bills == 0 and step == "Bills" then
+        toast(player, model:GetAttribute("WaitingOrders") > 0
+            and "Print the new orders at the cashier first" or "No bills yet")
+    else
+        table.sort(bills, function(a, b)
+            return a.SecondsLeft < b.SecondsLeft
+        end)
+        event:FireClient(player, "OpenBills", { Till = getTill(player, station), Bills = bills })
     end
 end
 
@@ -1009,46 +1237,7 @@ local function onStation(player, station, pressedAt)
         toast(player, count > 0 and count .. " printed in the kitchen" or "No new orders")
         event:FireClient(player, "OpenBills", { Till = getTill(player, station), Bills = {} })
     elseif station:GetAttribute("HasBills") then
-        local bills = {}
-
-        for _, order in ipairs(CustomerService:GetOrders(model)) do
-            if order.Printed and not order.ByChef then
-                local ids = {}
-                local names = getDishNames(order)
-                local total = 0
-
-                for index = order.Served + 1, #order.Recipes do
-                    total += order.Recipes[index].Price
-                end
-
-                for _, item in ipairs(order.Recipe.Ingredients) do
-                    table.insert(ids, item.IngredientId)
-                end
-
-                table.insert(bills, {
-                    Number = order.Number,
-                    Dish = order.Recipe.Name,
-                    Dishes = names,
-                    Method = order.Recipe.Method,
-                    Taken = order.Taken,
-                    IsMine = order == cook.Order,
-                    SecondsLeft = CustomerService:GetSecondsLeft(order),
-                    Patience = CookingRules.PATIENCE_SECONDS,
-                    Price = total,
-                    Ingredients = ids,
-                })
-            end
-        end
-
-        if #bills == 0 and step == "Bills" then
-            toast(player, model:GetAttribute("WaitingOrders") > 0
-                and "Print the new orders at the cashier first" or "No bills yet")
-        else
-            table.sort(bills, function(a, b)
-                return a.SecondsLeft < b.SecondsLeft
-            end)
-            event:FireClient(player, "OpenBills", { Till = getTill(player, station), Bills = bills })
-        end
+        showBillWindow(player, station)
     elseif step == "Storage" and station:GetAttribute("Special") then
         takeAll(player)
     elseif step == "Storage" then
@@ -1059,6 +1248,8 @@ local function onStation(player, station, pressedAt)
         chop(player, station, pressedAt)
     elseif step == "Stove" then
         useStove(player, station, pressedAt)
+    elseif step == "Case" then
+        useCase(player, station)
     elseif step == "Plate" then
         putOnPlate(player, station)
     end
@@ -1073,8 +1264,7 @@ end
 
 local function onOrderCancelled(order)
     for player, cook in pairs(cooks) do
-        if cook.Order == order then
-            cook.Order = nil
+        if finishBill(cook, order) then
             sendStatus(player)
             toast(player, "The customer got tired of waiting and left")
         end
@@ -1267,6 +1457,8 @@ function KitchenService:Init()
             takeIngredient(player, value)
         elseif action == "TakeAll" then
             takeAll(player)
+        elseif action == "CookForCase" then
+            cookForCase(player, value)
         elseif action == "CollectTill" then
             collectTill(player)
         elseif action == "Use" then
@@ -1332,6 +1524,9 @@ function KitchenService:Init()
         event:FireClient(player, "Applicant", personId)
     end
     CustomerService.OnOrdersChanged = showBills
+    CustomerService.OnAskedInVain = function(model, name)
+        DeliveryService.OnMessage(model, "A guest asked for " .. name .. ". Unlock it in the recipe book [R]")
+    end
     CustomerService.OnNoSeat = function(model)
         local owner = Players:GetPlayerByUserId(model:GetAttribute("OwnerUserId"))
 
@@ -1383,7 +1578,7 @@ function KitchenService:Init()
             -- A helper's bill ends when the owner leaves the game.
             for player, cook in pairs(cooks) do
                 if cook.Order and not cook.Order.Model:IsDescendantOf(Workspace) then
-                    cook.Order = nil
+                    finishBill(cook, cook.Order)
                     sendStatus(player)
                 end
             end

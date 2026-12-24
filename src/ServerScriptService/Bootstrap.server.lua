@@ -28,6 +28,10 @@ local KitchenService = require(
     Services:WaitForChild("KitchenService")
 )
 
+local CaseService = require(
+    Services:WaitForChild("CaseService")
+)
+
 local FurnitureService = require(
     Services:WaitForChild("FurnitureService")
 )
@@ -68,6 +72,7 @@ RestaurantService:Init()
 PlotService:Init()
 FurnitureService:Init()
 CustomerService:Init()
+CaseService:Init()
 KitchenService:Init()
 EmployeeService:Init()
 DeliveryService:Init()

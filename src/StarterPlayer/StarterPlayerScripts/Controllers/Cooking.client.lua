@@ -11,6 +11,7 @@ local player = Players.LocalPlayer
 local event = ReplicatedStorage:WaitForChild("KitchenEvent")
 
 local Money = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Money"))
+local DishPhoto = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("DishPhoto"))
 local FitScreen = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FitScreen"))
 local FoodPicture = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("FoodPicture"))
 
@@ -32,11 +33,11 @@ local PAPER = Color3.fromRGB(255, 252, 242)
 local INK = Color3.fromRGB(45, 35, 60)
 
 local STEP_NAMES = {
-    Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter",
+    Storage = "fridge", Prep = "prep counter", Stove = "stove", Plate = "plate counter", Case = "display case",
 }
 
 local isPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local status = {} -- the last one from the server
+local status = { Queue = {} } -- the last one from the server
 local statusAt = 0
 local highlight, highlightTarget
 
@@ -172,7 +173,7 @@ local function showBill()
         return
     end
 
-    addBillText("BILL #" .. data.Number .. "   " .. Money(data.Price), 14)
+    addBillText(data.SecondsLeft and "BILL #" .. data.Number .. "   " .. Money(data.Price) or "FOR THE DISPLAY CASE", 14)
 
     -- What this customer ordered, and which dish is next
     for index, name in ipairs(data.Dishes) do
@@ -182,7 +183,7 @@ local function showBill()
     end
 
     addBillText(data.Method == "Fresh" and "Serve fresh" or "Method: " .. data.Method, 13)
-    billTime = addBillText("", 13)
+    billTime = data.SecondsLeft and addBillText("", 13) or nil
     addBillText("- - - - - - - - - - - -", 13)
 
     for _, line in ipairs(data.Lines) do
@@ -194,6 +195,12 @@ local function showBill()
 
     addBillText("- - - - - - - - - - - -", 13)
     addBillText("➜ " .. data.Text, 15, Color3.fromRGB(170, 95, 30), Enum.Font.GothamBold)
+
+    -- The other bills they picked
+    for index, waiting in ipairs(status.Queue) do
+        addBillText((index == 1 and "NEXT  " or "          ") .. (waiting.SecondsLeft and "#" .. waiting.Number .. " " or "") .. waiting.Dish,
+            13, Color3.fromRGB(120, 100, 130), Enum.Font.GothamBold)
+    end
 
     if data.Tip then
         addBillText("NEW: " .. data.Tip, 13, Color3.fromRGB(50, 105, 130), Enum.Font.GothamMedium)
@@ -256,7 +263,30 @@ end)
 tillButton.Name = "CollectTill"
 tillButton.Position = UDim2.new(1, -244, 0, 8)
 
-local openWindow -- "Fridge", "Bills" or "Cashier"
+-- After picking one or more bills
+local startButton = makeButton("▶ START COOKING", UDim2.fromOffset(190, 36), GREEN, window, closeWindow)
+startButton.Position = UDim2.new(1, -244, 0, 8)
+startButton.Name = "StartCooking"
+
+local openWindow -- "Fridge", "Bills", "Cashier" or "Case"
+
+-- What is in the fridge: for the menu, the rest, and what they never had
+local fridgeTab = "Menu"
+local LOW = 5 -- portions
+local showFridge, showToast -- below
+local fridgeTabs = {}
+
+for index, info in ipairs({ { "Menu", "ON YOUR MENU" }, { "Other", "NOT USED" }, { "Locked", "🔒 LOCKED" } }) do
+    local button = makeButton(info[2], UDim2.new(1 / 3, -14, 0, 32), PANEL, window, function()
+        fridgeTab = info[1]
+        showFridge()
+    end)
+    button.Name = "Fridge" .. info[1]
+    button.Position = UDim2.new((index - 1) / 3, 10, 0, 48)
+    fridgeTabs[info[1]] = button
+end
+
+local GRID_SIZE, GRID_POSITION = grid.Size, grid.Position
 
 local function clearGrid(title, cellSize)
     for _, child in ipairs(grid:GetChildren()) do
@@ -265,16 +295,25 @@ local function clearGrid(title, cellSize)
         end
     end
 
+    for _, button in pairs(fridgeTabs) do
+        button.Visible = openWindow == "Fridge"
+    end
+
+    -- The groups of the fridge need a line of their own.
+    local tabsHeight = openWindow == "Fridge" and 38 or 0
+    grid.Size = GRID_SIZE - UDim2.fromOffset(0, tabsHeight)
+    grid.Position = GRID_POSITION + UDim2.fromOffset(0, tabsHeight)
+    startButton.Visible = false
     windowTitle.Text = title
     gridLayout.CellSize = cellSize
     window.Visible = true
     gui.DisplayOrder = 3 -- over the money and the buttons
 end
 
-local function showFridge()
+function showFridge()
     openWindow = "Fridge"
     tillButton.Visible = false
-    clearGrid("FRIDGE", UDim2.fromOffset(98, 112))
+    clearGrid("FRIDGE", UDim2.fromOffset(98, 122))
 
     local needed = {}
 
@@ -286,22 +325,45 @@ local function showFridge()
 
     takeAllButton.Visible = next(needed) ~= nil
 
-    for _, ingredient in ipairs(IngredientCatalog.All) do
-        local left = status.Stock and status.Stock[ingredient.Id] or 0
-        -- Only what is there, or on the bill
-        local button = (needed[ingredient.Id] or left > 0 and ingredient.Special ~= "DisplayCase") and makeButton(
-            ingredient.Name .. " (" .. left .. ")",
-            UDim2.new(), needed[ingredient.Id] and (left > 0 and GREEN or RED) or PANEL, grid,
-            function()
-                event:FireServer("TakeIngredient", ingredient.Id)
-            end
-        )
+    local counts = { Menu = 0, Other = 0, Locked = 0 }
 
-        if button then
-            button.LayoutOrder = needed[ingredient.Id] and 0 or 1
+    for _, ingredient in ipairs(IngredientCatalog.All) do
+        local id = ingredient.Id
+        local left = status.Stock and status.Stock[id]
+        local group = (needed[id] or status.OnMenu and status.OnMenu[id]) and "Menu" or left and "Other" or "Locked"
+        left = left or 0
+        counts[group] += 1
+
+        if group == fridgeTab then
+            local isLocked = group == "Locked"
+            local button = makeButton(
+                isLocked and "???" or left == 0 and ingredient.Name .. "\nEMPTY" or ingredient.Name .. "\n" .. left .. (left <= LOW and " left!" or ""),
+                UDim2.new(), needed[id] and (left > 0 and GREEN or RED) or group == "Menu" and left <= LOW and (left == 0 and RED or ACCENT) or PANEL, grid,
+                function()
+                    if isLocked then
+                        showToast("You never had this. Unlock a recipe that needs it")
+                    else
+                        event:FireServer("TakeIngredient", id)
+                    end
+                end
+            )
+
+            -- What the bill needs, then what runs out first
+            button.LayoutOrder = needed[id] and 0 or group == "Menu" and 1 + math.min(left, 1000) or 1
             button.TextYAlignment = Enum.TextYAlignment.Bottom
-            FoodPicture(button, ingredient.Id, UDim2.new(1, -8, 1, -26), UDim2.fromOffset(4, 2))
+
+            local picture = FoodPicture(button, id, UDim2.new(1, -8, 1, -40), UDim2.fromOffset(4, 2))
+
+            if isLocked then
+                picture.ImageColor3 = Color3.new(0, 0, 0)
+            end
         end
+    end
+
+    for name, button in pairs(fridgeTabs) do
+        button.BackgroundColor3 = name == fridgeTab and ACCENT or PANEL
+        button.TextColor3 = name == fridgeTab and INK or TEXT
+        button.Text = ({ Menu = "ON YOUR MENU", Other = "NOT USED", Locked = "🔒 LOCKED" })[name] .. " (" .. counts[name] .. ")"
     end
 end
 
@@ -312,8 +374,7 @@ end
 -- Each bill is a paper card: number, dish, what goes in, and how long is left.
 local function addBillCard(data, order)
     local card = makeButton("", UDim2.new(), PAPER, grid, function()
-        event:FireServer("TakeBill", data.Number)
-        closeWindow()
+        event:FireServer("TakeBill", data.Number) -- the server sends the bills again
     end)
     card.Name = "Bill_" .. data.Number
     card.LayoutOrder = order
@@ -368,7 +429,7 @@ local function addBillCard(data, order)
     addText(formatTime(data.SecondsLeft), 16, UDim2.new(1, -66, 1, -30), UDim2.fromOffset(60, 24))
 
     if data.Taken then
-        local taken = addText(data.IsMine and "You are cooking this" or "A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
+        local taken = addText(data.Place and (data.Place == 1 and "✓ YOURS  •  cook this first" or "✓ YOURS  •  number " .. data.Place) or "A friend is on it. Join in?", 13, UDim2.new(0, 12, 1, -46), UDim2.new(1, -24, 0, 18))
         taken.TextColor3 = Color3.fromRGB(130, 70, 170)
     end
 end
@@ -378,15 +439,57 @@ local function showBills(data)
     openWindow = data.Till and "Cashier" or "Bills"
     takeAllButton.Visible = false
     tillButton.Visible = data.Till ~= nil
-    clearGrid(data.Till and "CASHIER" or "BILLS  •  the most urgent one is first", UDim2.new(0.5, -10, 0, 164))
+    clearGrid(data.Till and "CASHIER  •  pick up to 5" or "PICK UP TO 5 BILLS", UDim2.new(0.5, -10, 0, 164))
 
     if data.Till then
         tillButton.Text = data.Till > 0 and "💰 COLLECT " .. Money(data.Till) or "The till is empty"
         tillButton.BackgroundColor3 = data.Till > 0 and GREEN or PANEL
     end
 
+    local isMine, isFree = false, false
+
     for index, bill in ipairs(data.Bills) do
         addBillCard(bill, index)
+        isMine = isMine or bill.Place ~= nil
+        isFree = isFree or not bill.Taken
+    end
+
+    -- The till button is in the same place, but cooking is what they came for.
+    if isMine then
+        startButton.Visible = true
+        tillButton.Visible = false
+
+        if not isFree then
+            closeWindow()
+        end
+    end
+end
+
+-- data: see CaseService:Describe. Green dishes can be cooked now.
+local function showCase(data)
+    openWindow = "Case"
+    takeAllButton.Visible = false
+    tillButton.Visible = false
+    clearGrid("DISPLAY CASE  •  cook " .. data.Batch .. " at once, guests buy them to take away", UDim2.fromOffset(150, 168))
+
+    for index, entry in ipairs(data.Inside) do
+        makeButton("IN THE CASE\n\n" .. entry.Name .. "\n" .. entry.Left .. " left, " .. Money(entry.Price) .. " each",
+            UDim2.new(), ACCENT, grid, function() end).LayoutOrder = index
+    end
+
+    for index, dish in ipairs(data.Dishes) do
+        local button = makeButton(dish.Recipe.Name .. "\n" .. (dish.CanCook and "COOK " .. data.Batch or dish.Problem),
+            UDim2.new(), dish.CanCook and GREEN or PANEL, grid, function()
+                event:FireServer("CookForCase", dish.RecipeId)
+
+                if dish.CanCook then
+                    closeWindow()
+                end
+            end)
+
+        button.LayoutOrder = 10 + index
+        button.TextYAlignment = Enum.TextYAlignment.Bottom
+        DishPhoto(button, dish.Recipe, UDim2.new(1, -8, 1, -52), UDim2.fromOffset(4, 2))
     end
 end
 
@@ -606,7 +709,7 @@ end
 
 local toastId = 0
 
-local function showToast(text)
+function showToast(text)
     toastId += 1
     local id = toastId
 
@@ -900,9 +1003,12 @@ event.OnClientEvent:Connect(function(kind, data)
             end
         end
     elseif kind == "OpenFridge" then
+        fridgeTab = "Menu"
         showFridge()
     elseif kind == "OpenBills" then
         showBills(data)
+    elseif kind == "OpenCase" then
+        showCase(data)
     elseif kind == "Focus" then
         startFocus(data)
     end
@@ -918,6 +1024,7 @@ task.spawn(function()
             local model = getWorkplace()
             local owner = status.Bill and status.Bill.OwnerUserId or model and model:GetAttribute("OwnerUserId")
             local furniture = owner and (openWindow == "Fridge" and findStation(owner, "Storage")
+                or openWindow == "Case" and findStation(owner, "Case")
                 or openWindow == "Cashier" and findStation(owner, "Cashier") or findBills(owner))
 
             if not furniture or (furniture:GetPivot().Position

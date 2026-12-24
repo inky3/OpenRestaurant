@@ -2,6 +2,8 @@
 -- Furniture and food built from plain parts, so nothing has to be uploaded.
 -- Furniture stands on y = 0 around the origin, with its front facing -Z.
 -- Raw is how an ingredient looks in the fridge, Food how it looks prepared.
+local CozyModels = require(script.Parent.CozyModels)
+
 local PartModels = { Furniture = {}, Food = {}, Raw = {}, Served = {}, Dishware = {} }
 
 local Furniture, Food, Raw = PartModels.Furniture, PartModels.Food, PartModels.Raw
@@ -187,6 +189,87 @@ function Furniture.Shelf()
     end
     add(model, { 1.2, 0.9, 1.1 }, { -1, 4.72, 0 }, Color3.fromRGB(186, 146, 100), Material.Cardboard)
     disc(model, 1.2, 0.5, { 0.8, 4.52, 0 }, STEEL, Material.Metal)
+
+    return model
+end
+
+-- Only its smooth version is used, see FurnitureService. The block version is in KitchenModels.
+function Furniture.CafeTable()
+    local model = Instance.new("Model")
+
+    disc(model, 1.9, 0.2, { 0, 0.1, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 0.5, 2.8, { 0, 1.5, 0 }, DARK_WOOD, Material.Wood)
+    disc(model, 3.5, 0.34, { 0, 2.95, 0 }, WOOD, Material.Wood)
+
+    for index = 0, 3 do
+        local turn = CFrame.Angles(0, index * math.pi / 2, 0)
+
+        local function addPart(size, x, y, z, color)
+            local part = add(model, size, { 0, 0, 0 }, color, Material.Wood)
+            part.CFrame = turn * CFrame.new(x, y, z)
+        end
+
+        for _, x in ipairs({ -0.62, 0.62 }) do
+            addPart({ 0.22, 1.6, 0.22 }, x, 0.8, 2.15, DARK_WOOD)
+            addPart({ 0.22, 3.2, 0.22 }, x, 1.6, 3.35, DARK_WOOD)
+        end
+
+        addPart({ 1.65, 0.3, 1.55 }, 0, 1.62, 2.75, PANEL)
+        addPart({ 1.5, 0.75, 0.2 }, 0, 2.95, 3.38, PANEL)
+
+        local seat = Instance.new("Seat")
+        seat.Size = Vector3.new(1.5, 0.1, 1.5)
+        seat.CFrame = turn * CFrame.new(0, 1.8, 2.75)
+        seat.Transparency = 1
+        seat.Anchored = true
+        seat.CanCollide = false
+        seat.Parent = model
+    end
+
+    return model
+end
+
+-- For dough. The whisk turns while somebody mixes, see KitchenEffects.
+function Furniture.Mixer()
+    local model = counter()
+    local red = Color3.fromRGB(214, 70, 70)
+
+    add(model, { 1.1, 0.24, 1.7 }, { 0, 3.12, 0.1 }, red, Material.Metal)
+    add(model, { 0.7, 1.5, 0.5 }, { 0, 3.9, 0.65 }, red, Material.Metal)
+    add(model, { 0.8, 0.66, 1.7 }, { 0, 4.85, 0.05 }, red, Material.Metal)
+    disc(model, 1.2, 0.12, { 0, 3.3, -0.25 }, STEEL, Material.Metal)
+
+    for index = 0, 11 do -- the bowl
+        local side = add(model, { 0.36, 0.6, 0.06 }, { 0, 0, 0 }, STEEL, Material.Metal)
+        side.CFrame = CFrame.new(0, 3.6, -0.25) * CFrame.Angles(0, index * math.pi / 6, 0) * CFrame.new(0, 0, 0.62) * CFrame.Angles(0.2, 0, 0)
+    end
+
+    local whisk = Instance.new("Model")
+    whisk.Name = "Whisk"
+    disc(whisk, 0.12, 0.5, { 0, 4.35, -0.25 }, STEEL, Material.Metal)
+    for index = 0, 2 do
+        add(whisk, { 0.5, 0.6, 0.05 }, { 0, 3.95, -0.25 }, STEEL, Material.Metal, { 0, index * 60, 0 }).Transparency = 0.35
+    end
+    whisk.WorldPivot = CFrame.new(0, 4.35, -0.25)
+    whisk.Parent = model
+
+    return model
+end
+
+-- Guests buy from its front (-Z). CaseService puts the dishes on the two shelves.
+function Furniture.ServingCase()
+    local model = Instance.new("Model")
+
+    add(model, { 3.96, 1.7, 1.86 }, { 0, 0.85, 0 }, WHITE, Material.Wood)
+    add(model, { 4, 0.2, 1.96 }, { 0, 1.72, 0 }, WOOD, Material.Wood)
+    add(model, { 3.7, 1.6, 1.7 }, { 0, 2.6, 0 }, Color3.fromRGB(214, 238, 246), Material.Glass).Transparency = 0.8
+    add(model, { 3.7, 0.06, 1.6 }, { 0, 2.6, 0 }, Color3.fromRGB(190, 226, 236), Material.Glass).Transparency = 0.4
+    add(model, { 4, 0.2, 1.96 }, { 0, 3.45, 0 }, WOOD, Material.Wood)
+    add(model, { 3.4, 0.08, 0.1 }, { 0, 3.33, -0.7 }, Color3.fromRGB(255, 236, 200), Material.Neon)
+
+    for _, x in ipairs({ -1.9, 1.9 }) do
+        add(model, { 0.14, 1.6, 1.8 }, { x, 2.6, 0 }, WOOD, Material.Wood)
+    end
 
     return model
 end
@@ -2522,6 +2605,10 @@ served("toast", function(m)
     add(m, { 1.04, 0.18, 0.94 }, { 0, 0.08, 0 }, Color3.fromRGB(236, 196, 130))
 end)
 
+served("dough", function(m)
+    ball(m, 0.8, { 0, 0.34, 0 }, Color3.fromRGB(250, 232, 196))
+end)
+
 served("pancakes", function(m)
     for index = 0, 2 do
         disc(m, 1.36, 0.14, { index % 2 * 0.05, 0.07 + index * 0.15, 0 }, Color3.fromRGB(244, 208, 140))
@@ -2632,7 +2719,7 @@ function PartModels.GetBurgerLayer(id)
         disc(model, (id == "beef" or id == "chicken") and 1.32 or 1.2, (id == "beef" or id == "chicken") and 0.2 or 0.12, { 0, 0.07, 0 }, color)
     end
 
-    return model
+    return CozyModels.Dress(model, "Layer_" .. (LAYERS[id] and id or "lettuce"))
 end
 
 served("bunBottom", function(m)
@@ -2772,5 +2859,17 @@ dishware("DirtyCup", function(m)
     disc(m, 0.7, 0.03, { 0.08, 1.03, 0 }, STONE:Lerp(BLACK, 0.4))
     disc(m, 0.45, 0.04, { 0.1, 1.03, 0 }, DARK_WOOD)
 end)
+
+---------------------------------------------------------------- the smooth ones, if they are there
+
+for group, models in pairs(PartModels) do
+    if type(models) == "table" then
+        for id, build in pairs(models) do
+            models[id] = function()
+                return CozyModels.Dress(build(), group .. "_" .. id)
+            end
+        end
+    end
+end
 
 return PartModels

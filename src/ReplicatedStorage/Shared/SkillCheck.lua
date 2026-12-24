@@ -5,7 +5,7 @@
 local SWEEP_SECONDS = 1.2 -- from one end to the other
 
 local SkillCheck = {
-    -- While food cooks, a slider comes every few seconds until the food is ready.
+    -- One or two sliders while food cooks, see KitchenRules.GetChecks, and one for every cut.
     OPEN_SECONDS = 1.8,
     MIN_GAP = 0.8, -- between two sliders
     MAX_GAP = 3,
@@ -21,7 +21,7 @@ local SkillCheck = {
         { Name = "BAD", Width = 14.5, Points = 20, Danger = 1, Color = Color3.fromRGB(226, 62, 62) },
     },
     MISS = { Name = "MISS", Points = 0, Danger = 2, Color = Color3.fromRGB(18, 16, 22) },
-    OVERCOOK_DANGER = 3,
+    OVERCOOK_DANGER = 2,
     BURN_DANGER = 5,
 
     -- Score is the average of the points, at least: PERFECT is gold every single time.

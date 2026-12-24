@@ -258,8 +258,13 @@ function methods:UpdateAsync(k, change)
 end
 
 local lastToast, lastStatus, lastBills, lastTill, lastApplicant = {}, {}, {}, {}, {}
+local flights, lastCase, firstTimes = {}, {}, {}
+function methods:FireAllClients(kind, data)
+    assert(kind == "Fly" and data.From.IsA and data.To.IsA and #data.Items > 0)
+    table.insert(flights, data)
+end
 function methods:FireClient(p, kind, data)
-    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {}, Applicant = lastApplicant })[kind][p] = kind == "OpenBills" and data.Bills or data
+    ({ Toast = lastToast, Status = lastStatus, OpenBills = lastBills, OpenFridge = {}, Focus = {}, Applicant = lastApplicant, OpenCase = lastCase, FirstTime = firstTimes })[kind][p] = kind == "OpenBills" and data.Bills or data
     if kind == "OpenBills" then lastTill[p] = data.Till end
 end
 
@@ -285,12 +290,12 @@ end
 local SERVER = "src/ServerScriptService/"
 local shared = new("Folder", "Shared")
 shared.Parent = game:GetService("ReplicatedStorage")
-for _, name in ipairs({ "BuildBill", "BuildCatalog", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "InviteFriends", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "Rankings", "SkillCheck" }) do
+for _, name in ipairs({ "BuildBill", "BuildCatalog", "CozyData", "CozyModels", "DeliveryRules", "DishModel", "DishPhoto", "FitScreen", "FoodPicture", "IngredientCatalog", "Photo", "FurnitureCatalog", "GameConfig", "HiringRules", "InviteFriends", "Money", "RestaurantKinds", "LayoutRules", "Look", "PartModels", "Rankings", "SkillCheck" }) do
     module(shared, name, "src/ReplicatedStorage/Shared/" .. name .. ".lua")
 end
 local folder = new("Folder", "Services")
 folder.Parent = game:GetService("ServerScriptService")
-for _, name in ipairs({ "BuildingService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "Funnel", "FurnitureService", "GoalService", "HiringService", "Ledger", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
+for _, name in ipairs({ "BuildingService", "CaseService", "CookingRules", "CustomerService", "DeliveryService", "EmployeeRules", "EmployeeService", "Funnel", "FurnitureService", "GoalService", "HiringService", "Ledger", "KitchenRules", "KitchenService", "Looks", "NameFilter", "Npc",
     "PlayerProfileService", "PlayerProfileTemplate", "PlotService", "RankingService", "RecipeShop", "RestaurantManagementService",
     "RestaurantProfileService", "RestaurantProfileTemplate", "RestaurantService", "Sounds", "StandardMenu", "Stock", "TruckService", "WorldService" }) do
     module(folder, name, SERVER .. "Services/" .. name .. ".lua")
@@ -650,28 +655,22 @@ do -- skill checks come every few seconds until the food is ready, each worth it
             run(0.3)
         end
     end
-    assert(#starts >= 3 and #starts <= 9, #starts)
-    for i = 2, #starts do
-        local gap = starts[i] - starts[i - 1]
-        assert(gap >= 0.8 and gap <= 5, "a check every 1 to 5 seconds: " .. gap)
-    end
+    assert(#starts == require(folder.KitchenRules).GetChecks(lastStatus[ink].Bill and data(ink).Menu[1]), "only a few mini games: " .. #starts)
     run(3)
     assert(not stove:GetAttribute("CheckFrom"), "no checks after it is done")
 end
 use(ink, "Stove")
 send(ink, "ThrowAway")
--- Three misses burn the food, if there is time for three
-repeat
-    for _, order in ipairs(require(folder.CustomerService):GetOrders(model(ink))) do order.CreatedAt = now end -- nobody leaves
-    send(ink, "ThrowAway")
-    use(ink, "Storage")
-    send(ink, "TakeIngredient", "rice")
-    use(ink, "Stove")
-    run(30, function() return station(ink, "Stove"):GetAttribute("Danger") >= 5 or station(ink, "Stove"):GetAttribute("IsReady") end)
-    run(0.5)
-    local isBurnt = station(ink, "Stove"):GetAttribute("Danger") >= 5
-    use(ink, "Stove")
-until isBurnt
+-- Not pressing at all overcooks it, and leaving it there burns it
+for _, order in ipairs(require(folder.CustomerService):GetOrders(model(ink))) do order.CreatedAt = now end -- nobody leaves
+send(ink, "ThrowAway")
+use(ink, "Storage")
+send(ink, "TakeIngredient", "rice")
+use(ink, "Stove")
+run(30, function() return station(ink, "Stove"):GetAttribute("IsReady") end)
+assert(station(ink, "Stove"):GetAttribute("Danger") == 2, "one skill check, missed")
+run(60)
+use(ink, "Stove")
 assert(lastStatus[ink].Holding and lastStatus[ink].Bill.Text:find("burnt"), lastStatus[ink].Bill.Text)
 send(ink, "ThrowAway")
 assert(step(ink) == "Storage", "start again")
@@ -1743,7 +1742,7 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe", "Italian", "European", "Mex
             local ok, why = call(new1, "PlaceFurniture", { RestaurantId = newId, Id = item.Id, X = item.X, Z = item.Z, R = item.R })
             assert(ok, why)
         end
-        assert(data(new1).PlayerCash == 7500 - 3700 and not model(new1):GetAttribute("Problem"))
+        assert(data(new1).PlayerCash == 7500 - 4150 and not model(new1):GetAttribute("Problem"))
         assert(call(new1, "ToggleOpen", { RestaurantId = newId, IsOpen = true }))
     end
     local profile = require(folder.RestaurantProfileService):GetRestaurant(data(new1).RestaurantId)
@@ -1754,10 +1753,14 @@ for index, kind in ipairs({ "Thai", "Ramen", "Cafe", "Italian", "European", "Mex
         assert(served < 60, "stuck at " .. lesson.Name)
         cleanAll(new1)
         run(300, function() return model(new1):GetAttribute("KitchenBills") > 0 end)
-        takeBill(new1, new1)
+        call(new1, "GetData") send(new1, "ThrowAway")
+        require(folder.KitchenService):DropJob(new1)
+        useAt(new1, new1, "Cashier")
+        local pick = lastBills[new1][#lastBills[new1]].Number
         for _, choice in ipairs(lastBills[new1]) do
-            if table.concat(choice.Dishes, "|"):find(lesson.Name, 1, true) then send(new1, "TakeBill", choice.Number) end
+            if table.concat(choice.Dishes, "|"):find(lesson.Name, 1, true) then pick = choice.Number end
         end
+        send(new1, "TakeBill", pick)
         local bill = lastStatus[new1].Bill
         assert(#bill.Dishes == 1 or not bill.Dishes[1]:find("Rice") or not bill.Dishes[2]:find("Iced"), "drinks come first")
         assert(#bill.Dishes == 1 or profile.Business.TotalOrders >= 9, "one dish at first")
@@ -1898,6 +1901,136 @@ do
     assert(rules.GetGuide(coffee, places, all) == "Plate", "the milk is not brewed")
     beans.Hits, beans.Checks = 500, 5
     local best, why, skill = rules.Judge(coffee, { beans, milk }) assert(best == 1 and not why and skill.Name == "PERFECT")
+end
+
+-- Flour goes into the mixer, but only where there is one
+do
+    local rules = require(folder.KitchenRules)
+    local bread = { Method = "Bake", Ingredients = { { IngredientId = "flour", Name = "Flour", Quantity = 1 } } }
+    local flour = { Id = "flour", Heat = 0 }
+    local places = { Hands = { flour }, Plate = {}, Board = {}, Pan = {}, Friends = {} }
+    local at, text, lines, special = rules.GetGuide(bread, places, { Mixer = true })
+    assert(at == "Prep" and special == "Mixer" and text == "Mix: Flour" and lines[1].State == "mix it", text)
+    assert(rules.GetGuide(bread, places, {}) == "Stove")
+    flour.Chopped = true
+    assert(rules.GetGuide(bread, places, { Mixer = true }) == "Stove")
+    places.Hands = {}
+    at, text, lines, special = rules.GetGuide(bread, places, { Mixer = true })
+    assert(at == "Storage" and special == nil, "flour comes from the fridge")
+end
+
+-- Several bills at once, in the order they were picked
+do
+    local busy = join("Busy", 15)
+    claim(busy, 9, "Thai")
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(data(busy).RestaurantId)
+    local customers = require(folder.CustomerService)
+    run(600, function()
+        for _, order in ipairs(customers:GetOrders(model(busy))) do order.CreatedAt = now end
+        profile.Ratings.Stars = 1.5
+        return #customers:GetOrders(model(busy)) >= 4
+    end)
+    useAt(busy, busy, "Cashier")
+    local numbers = {}
+    for _, bill in ipairs(lastBills[busy]) do table.insert(numbers, bill.Number) end
+    assert(#numbers >= 4, #numbers .. " of " .. #customers:GetOrders(model(busy)))
+    for i = 1, 3 do send(busy, "TakeBill", numbers[i]) end
+    send(busy, "TakeBill", numbers[2]) -- again changes nothing
+    local status = lastStatus[busy]
+    assert(status.Bill.Number == numbers[1] and #status.Queue == 2 and status.Queue[1].Number == numbers[2] and status.Queue[2].Number == numbers[3])
+    for _, bill in ipairs(lastBills[busy]) do
+        assert(bill.Place == (table.find(numbers, bill.Number) <= 3 and table.find(numbers, bill.Number) or nil))
+    end
+    -- Not more than five
+    local cook = 0
+    for i = 4, #numbers do send(busy, "TakeBill", numbers[i]) end
+    assert(#lastStatus[busy].Queue <= 4)
+    -- Serving the first one brings up the second one
+    local first
+    for _, order in ipairs(customers:GetOrders(model(busy))) do first = order.Number == numbers[1] and order or first end
+    while not first.Review do
+        for _, order in ipairs(customers:GetOrders(model(busy))) do order.CreatedAt = now end
+        cookBill(busy, busy)
+        lastStatus[busy].Bill.Customer.HumanoidRootPart.ServePrompt.Triggered:Fire(busy)
+    end
+    assert(lastStatus[busy].Bill.Number == numbers[2] and lastStatus[busy].Queue[1].Number == numbers[3], "the next bill")
+    -- A guest who leaves takes the bill along
+    for _, order in ipairs(customers:GetOrders(model(busy))) do order.CreatedAt = order.Number == numbers[3] and now - 1000 or now end
+    run(6)
+    assert(lastStatus[busy].Bill.Number == numbers[2] and (not lastStatus[busy].Queue[1] or lastStatus[busy].Queue[1].Number ~= numbers[3]))
+    -- The first time a dish is made
+    assert(firstTimes[busy] and firstTimes[busy].Stars == 3 and next(profile.DishStars))
+    local rules = require(folder.KitchenRules)
+    assert(rules.GetStars(1, nil, { Name = "GOOD" }) == 2 and rules.GetStars(1, "It is raw", nil) == 0 and rules.GetStars(0.85) == 3)
+    -- The fridge knows what the menu needs
+    useAt(busy, busy, "Storage")
+    assert(lastStatus[busy].OnMenu.rice and not lastStatus[busy].OnMenu.cola)
+    -- Below 2 stars until there is a recipe of their own, and guests ask for some
+    local cooking = require(folder.CookingRules)
+    for _ = 1, 500 do cooking.AddReview(profile.Ratings, { Overall = 5 }) end
+    assert(profile.Ratings.Stars == 1.9, profile.Ratings.Stars)
+    profile.Business.TotalOrders = 50
+    run(600, function() return profile.Asked end)
+    local asked = next(profile.Asked)
+    assert(asked and profile.Asked[asked] == 1 and profile.Ratings.Stars < 1.9)
+    require(folder.PlayerProfileService):GetProfile(busy).Economy.Cash = 5000
+    assert(call(busy, "BuyRecipe", { RestaurantId = profile.Identity.RestaurantId, ShopId = asked }))
+    for _ = 1, 100 do cooking.AddReview(profile.Ratings, { Overall = 5 }) end
+    assert(profile.Ratings.Stars > 2, "no cap any more")
+    leave(busy)
+end
+
+-- The display case: cook ahead, and people from the street buy it
+do
+    local baker = join("Baker", 14)
+    claim(baker, 9, "Italian")
+    local profile = require(folder.RestaurantProfileService):GetRestaurant(data(baker).RestaurantId)
+    local cases = require(folder.CaseService)
+    local food
+    for _, recipe in ipairs(profile.Menu.Items) do food = food or not require(folder.CookingRules).IsDrink(recipe) and recipe end
+    if not food then
+        assert(call(baker, "CreateRecipe", { RestaurantId = profile.Identity.RestaurantId, Name = "Bread", Method = "Bake", Price = 20,
+            Ingredients = { { IngredientId = "flour", Quantity = 1 }, { IngredientId = "garlic", Quantity = 1 } } }))
+        food = profile.Menu.Items[#profile.Menu.Items]
+    end
+    fillStock(baker)
+    send(baker, "CookForCase", food.RecipeId)
+    assert(not (lastStatus[baker] or {}).Bill, "only at the case")
+    useAt(baker, baker, "Case")
+    assert(#lastCase[baker].Inside == 0 and lastCase[baker].Dishes[1].CanCook)
+    send(baker, "CookForCase", "nonsense")
+    assert(not (lastStatus[baker] or {}).Bill)
+    local stock = profile.Inventory.Ingredients[food.Ingredients[1].IngredientId]
+    send(baker, "CookForCase", food.RecipeId)
+    assert(lastStatus[baker].Bill.Step == "Storage" and not lastStatus[baker].Bill.SecondsLeft)
+    local flown = #flights
+    local actions = 0
+    while step(baker) ~= "Case" do
+        actions = actions + 1
+        assert(actions < 100, step(baker))
+        local current, special = step(baker), lastStatus[baker].Bill.Special
+        useAt(baker, baker, current, special)
+        if current == "Storage" then send(baker, "TakeAll") end
+        if current ~= "Storage" and step(baker) == current and lastStatus[baker].Bill.Text:find("green zone") then press(baker, station(baker, current, special), 100) end
+        run(0.3)
+    end
+    assert(#flights > flown + 2, "the food flies")
+    assert(profile.Inventory.Ingredients[food.Ingredients[1].IngredientId] == stock - 4 * food.Ingredients[1].Quantity, "ingredients for all of them")
+    useAt(baker, baker, "Case")
+    assert(#profile.Case == 1 and profile.Case[1].Left == 4 and profile.Case[1].Quality > 0.8 and not lastStatus[baker].Bill, lastToast[baker])
+    assert(#station(baker, "Case").Dishes:GetChildren() == 4)
+    assert(not cases:GetBatch(profile, food.RecipeId), "one batch of a dish at a time")
+    local earned = data(baker).Balance
+    local orders = data(baker).TotalOrders
+    run(260, function() return #profile.Case == 0 end)
+    assert(#profile.Case == 0 and data(baker).Balance >= earned + 4 * math.floor(food.Price * 0.8), data(baker).Balance)
+    run(30)
+    for _, c in ipairs(model(baker):GetChildren()) do assert(c.Name ~= "Shopper" or not c.Parent) end
+    -- It is saved, and there is room for three kinds
+    profile.Case = { { RecipeId = "a", Left = 1 }, { RecipeId = "b", Left = 1 }, { RecipeId = "c", Left = 1 } }
+    assert(select(2, cases:GetBatch(profile, food.RecipeId)):find("full"))
+    profile.Case = {}
+    leave(baker)
 end
 
 -- An old cafe gets its machines in place of spare counters
@@ -2080,10 +2213,10 @@ do -- the grade is a score
         end
         return isBurnt and "BURNT" or danger >= Check.OVERCOOK_DANGER and "OVERCOOKED" or Check.GetGrade(points / select("#", ...)).Name
     end
-    assert(grade(miss, gold, gold, gold, gold) == "GOOD" and grade(gold, red, red) == "COMMON" and grade(red, red, gold) == "COMMON")
+    assert(grade(miss) == "OVERCOOKED" and grade(red, red) == "OVERCOOKED" and grade(red) == "POOR" and grade(gold, red) == "COMMON")
     assert(grade(yellow, yellow, yellow, yellow) == "COMMON" and grade(green, green, green) == "GOOD" and grade(green, green, yellow) == "COMMON")
     assert(grade(gold, gold, gold) == "PERFECT" and grade(gold, gold, gold, gold, gold, green) == "GOOD", "perfect is gold every time")
-    assert(grade(red, red, yellow, red) == "OVERCOOKED" and grade(gold, gold, gold, red, gold, red, gold, red) == "OVERCOOKED" and grade(miss, miss, miss) == "BURNT" and grade(miss, miss, red) == "BURNT" and grade(red, red, red, red, red) == "BURNT")
+    assert(grade(gold, miss) == "OVERCOOKED" and grade(miss, miss, red) == "BURNT")
 end
 local easy, hard = { Method = "Boil", Ingredients = { { Quantity = 1 } } }, { Method = "Boil", Ingredients = { { Quantity = 1 }, { Quantity = 1 }, { Quantity = 2 }, { Quantity = 1 } } }
 assert(Kitchen.GetCookSeconds(hard) > 1.8 * Kitchen.GetCookSeconds(easy) and Kitchen.GetDifficulty(hard) > Kitchen.GetDifficulty(easy))
